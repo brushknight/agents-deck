@@ -66,6 +66,7 @@ type peer struct {
 	reachable, asked         bool
 	wake                     chan struct{}
 	client                   *http.Client
+	streams                  *http.Client // attach streams (HTTP/2): StreamClient
 	// Its wall clock against this machine's, from its last hello (clock.go):
 	// skew is how far ahead it is (negative: behind), known once a hello
 	// carried a clock, skewed while that is worth a warning (clock.Skewed).
@@ -166,6 +167,11 @@ func (m *Manager) States() []machines.State {
 // Run keeps the links up until ctx ends: one loop per machine (started and
 // stopped as machines join and leave) and a watch on reachability.
 func (m *Manager) Run(ctx context.Context) {
+	if m.Panes != nil { // no stream outlives a restart: no window stays at a viewer's size
+		if err := m.Panes.GiveBack(); err != nil {
+			log.Printf("node: the agents' windows not given back to tmux's sizing: %v", err)
+		}
+	}
 	m.lmu.Lock()
 	m.tm = current()
 	tm := m.tm
@@ -302,6 +308,26 @@ func (m *Manager) linkClient(name string) (*http.Client, Machine, error) {
 		p.client = c
 	}
 	return p.client, x, nil
+}
+
+// linkStreams is the machine's client for attach streams, kept as
+// linkClient is, so streams share its one connection.
+func (m *Manager) linkStreams(name string) (*http.Client, Machine, error) {
+	x, ok := m.Get(name)
+	if !ok {
+		return nil, Machine{}, errorf("no machine %q", name)
+	}
+	m.lmu.Lock()
+	defer m.lmu.Unlock()
+	p := m.peer(name)
+	if p.streams == nil {
+		c, err := m.StreamClient(x)
+		if err != nil {
+			return nil, x, err
+		}
+		p.streams = c
+	}
+	return p.streams, x, nil
 }
 
 // watch decides who is reachable, tells subscribers when that changed, and

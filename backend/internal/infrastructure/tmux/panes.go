@@ -69,11 +69,39 @@ func (Panes) Type(agent string, keys []byte) error {
 func (Panes) Resize(agent string, cols, rows int) error {
 	w := Exact("a-" + agent)
 	if cols <= 0 || rows <= 0 {
-		_, err := run("set-option", "-w", "-u", "-t", ExactPane("a-"+agent), "window-size", ";", "resize-window", "-A", "-t", w)
+		// resize-window sets window-size to manual: unset it after.
+		_, err := run("resize-window", "-A", "-t", w, ";", "set-option", "-w", "-u", "-t", ExactPane("a-"+agent), "window-size")
 		return paneErr(err)
 	}
 	_, err := run("resize-window", "-t", w, "-x", strconv.Itoa(cols), "-y", strconv.Itoa(rows))
 	return paneErr(err)
+}
+
+// GiveBack gives the window of every agent session (a-<id>) back to tmux's
+// own sizing. Sessions with other names are not the deck's: left alone.
+func (p Panes) GiveBack() error {
+	live, running, err := List()
+	if err != nil || !running {
+		return err
+	}
+	var first error
+	for _, id := range agentSessions(live) {
+		if err := p.Resize(id, 0, 0); err != nil && first == nil && !errors.Is(err, panes.ErrGone) {
+			first = err
+		}
+	}
+	return first
+}
+
+// agentSessions are the agent ids of the deck's own sessions among names.
+func agentSessions(names map[string]bool) []string {
+	var ids []string
+	for name := range names {
+		if id, ok := strings.CutPrefix(name, "a-"); ok && id != "" && !strings.ContainsAny(id, ".:= ") {
+			ids = append(ids, id)
+		}
+	}
+	return ids
 }
 
 // paneErr is panes.ErrGone when tmux has no such session (or no server).

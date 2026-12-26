@@ -928,39 +928,47 @@ other route is `400 {"error": "bad path"}` as above. Resuming an ended agent (`P
 another machine in this terminal; `agentctl attach --view <id>@<tag>` only watches it. agentctl asks
 its own service on the unix socket (`POST /local/attach?agent=&mode=&cols=&rows=` with `Upgrade:
 deck-attach`; only the socket serves it, never the network listener), and the service opens one
-HTTP/2 stream to the agent's machine on the connection the link already keeps (`POST
-/node/v1/attach`): the same TLS 1.3 connection, both node certificates, the other machine's CA pinned.
-No other port and no SSH: the deck holds no SSH keys. The agent's machine checks the stream as it
+HTTP/2 stream to the agent's machine (`POST /node/v1/attach`) on a connection it keeps for streams,
+next to the link's own (which stays on HTTP/1.1): the same listener, TLS 1.3, both node certificates,
+the other machine's CA pinned. A stream connection that answers no ping for 5 seconds is closed, with
+its streams. No other port and no SSH: the deck holds no SSH keys. The agent's machine checks the stream as it
 checks a call: with the scope of who asked here, at most the scope this machine has there. Watching
 needs `view`. Typing needs `act`, as a prompt, an answer or an interrupt do: the terminal runs the
 agent itself, not a shell, and when the agent exits, its terminal and the stream end, so keys reach
 nothing an `act` caller can't already reach. Without `act`, typing is refused with `403` and agentctl
 shows the agent read only. While watching, the screen is cut to the viewer's size and the agent's
 window stays as it is; while typing, the viewer's size is the window's, as for any tmux client, and the
-window goes back to tmux's own sizing when the viewer leaves. Ctrl-Q detaches (and Ctrl-C while
+window goes back to tmux's own sizing when the last typing viewer leaves (and when the deck starts,
+in case a stream was cut short). Ctrl-Q detaches (and Ctrl-C while
 watching).
 
 The stream is frames both ways: a type byte, the payload's length (4 bytes, big-endian) and the
 payload. From the agent's machine: `H` (JSON `{"machine", "agent", "title", "typing"}`, first), `S` (a
 screen: cols, rows, cursor x and y, 2 bytes each, then the lines with their colours, joined by `\n`),
 `P` (a ping, at least every 5 seconds) and `E` (the end, saying why). From the viewer: `K` (keys), `R`
-(its size: cols and rows, 2 bytes each, at most 500 by 200), `Q` (detach) and `P`. Each side checks
+(its size: cols and rows, 2 bytes each, at most 500 by 200), `Q` (detach) and `P` (a ping every 5
+seconds, from the viewer's machine). Each side checks
 what it receives, and the viewer's machine checks both directions before passing a frame on: a screen
 is at most 512 KiB (one past it goes without its colours), a frame from the viewer at most 4 KiB, at
 most 200 frames a second (400 at once) either way, and at most 32 KiB typed a second (64 KiB at once;
 agentctl slows a long paste down to that). Past a limit, the stream ends and both sides say why. A
-screen goes out only when it changed, at most every 100 ms. agentctl draws it on the terminal's other
-screen and keeps only colours and links from it: any other escape sequence from the other machine is
-dropped, so it can't retitle or reprogram this terminal. The stream ends, with a line saying why, when
-the agent ends, when the viewer detaches or goes away, when nothing comes from the agent's machine for
-15 seconds or the connection drops ("the link to attic dropped"), and when either machine removes or
-narrows the other (as any call under way, within a second). A machine out of reach is refused at once
+screen goes out only when it changed, at most every 100 ms (a new size included). agentctl draws it on
+the terminal's other screen and keeps only colours (`ESC [` digits `m`) and links (OSC 8: `ESC ] 8 ;
+params ; URI`, printable ASCII, ended by `ESC \` or BEL) from it: any other escape sequence (one cut
+short included), control character (C1 too) or invalid UTF-8 from the other machine is dropped, so it
+can't retitle, reprogram or set the clipboard of this terminal. The words agentctl prints after the
+stream (why it ended, the agent's title, a refusal) have their control characters dropped too, and
+why it ended is at most 256 bytes. The stream ends, with a line saying why, when the agent ends, when
+the viewer detaches or goes away, when nothing comes from the other side for 15 seconds or the
+connection drops ("the link to attic dropped"), when either machine goes out of reach of the other,
+and when either machine removes or narrows the other (within a second). A machine out of reach is refused at once
 (`503`): a stream never waits in the outbox. The agent's machine serves only its own agents: a request
 for an id with a tag is refused with `400`, and the route that opens a stream to another machine is on
 the unix socket only, so a stream never goes on to a third machine. Both audit logs have it: the
 agent's machine logs `"action": "attach <id>"` when it starts (`asked by local@studio: typing started`)
 and when it ends, with why and, for typing, how much was typed (`typed 120 bytes in 14 frames`), and
-every refusal (`refused: view, needs act`); the viewer's machine logs `"action": "forward attach
+every refusal (`refused: view, needs act`; refusals for too many streams at most once a minute per
+machine, with how many were left out); the viewer's machine logs `"action": "forward attach
 <id>@<tag>"` when it opens and ends.
 
 **State and events.** `GET /v1/machines` says, per machine, whether it is `reachable` (with `rttMs`),

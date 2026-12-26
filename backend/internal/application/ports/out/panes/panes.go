@@ -36,6 +36,11 @@ type Panes interface {
 	Screen(agent string) (Screen, error)
 	// Type sends bytes to the agent's terminal as typed keys.
 	Type(agent string, keys []byte) error
-	// Resize makes the agent's window cols by rows.
+	// Resize makes the agent's window cols by rows; 0 by 0 gives it back
+	// to tmux's own sizing.
 	Resize(agent string, cols, rows int) error
+	// GiveBack gives every window of the deck's own agents back to tmux's
+	// own sizing: a stream cut short by a restart may have left one at a
+	// viewer's size. Other windows are left alone.
+	GiveBack() error
 }

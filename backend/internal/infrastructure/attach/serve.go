@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"io"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -27,6 +28,10 @@ type Stream struct {
 	// Cols and Rows are the viewer's size (Fit); a Size frame changes them.
 	Cols, Rows int
 	Now        func() time.Time // nil: time.Now
+	// Leave is told the stream ended, and whether it resized the window;
+	// it says whether to give the window back now (false while another
+	// typing viewer still holds it). nil: give it back when resized.
+	Leave func(resized bool) bool
 }
 
 // Result is how a stream went.
@@ -40,9 +45,12 @@ type Result struct {
 // most every ScreenEvery), and a ping every PingEvery, go to w, each frame
 // flushed; the viewer's frames come from r. A viewer that goes past a limit
 // (rule.Meter, MaxInputFrame) ends the stream. It ends too when the agent's
-// terminal is gone, when the viewer detaches or its side closes, and when
-// ctx ends. The viewer is told why, in an End frame, when it can still be
-// told. Keys and sizes reach the agent only with Typing.
+// terminal is gone, when the viewer detaches or its side closes, when
+// nothing came from the viewer for DeadAfter (its side pings), and when
+// ctx ends (with ctx's cause as the reason, when it has one). The viewer is
+// told why, in an End frame, when it can still be told. Keys and sizes
+// reach the agent only with Typing. A window this stream resized is given
+// back before Serve returns, after any resize under way (see Leave).
 func Serve(ctx context.Context, s Stream, r io.Reader, w io.Writer, flush func()) Result {
 	now := s.Now
 	if now == nil {
@@ -50,9 +58,21 @@ func Serve(ctx context.Context, s Stream, r io.Reader, w io.Writer, flush func()
 	}
 	cols, rows := rule.ClampSize(s.Cols, s.Rows)
 	var typed, keys atomic.Int64
-	var resized atomic.Bool
+	var heard atomic.Int64 // when the viewer last sent a frame (UnixNano)
+	heard.Store(now().UnixNano())
+	// pmu: a resize from the viewer and the give-back at the end never run
+	// at once, and none runs after the give-back.
+	var pmu sync.Mutex
+	resized, over := false, false
 	defer func() {
-		if resized.Load() { // give the window back to tmux's own sizing
+		pmu.Lock()
+		defer pmu.Unlock()
+		over = true
+		back := resized
+		if s.Leave != nil {
+			back = s.Leave(resized)
+		}
+		if back { // give the window back to tmux's own sizing
 			_ = s.Panes.Resize(s.Agent, 0, 0)
 		}
 	}()
@@ -82,6 +102,7 @@ func Serve(ctx context.Context, s Stream, r io.Reader, w io.Writer, flush func()
 				end(WhyDropped)
 				return
 			}
+			heard.Store(now().UnixNano())
 			n := 0
 			if f.Kind == Keys {
 				n = len(f.Payload)
@@ -104,8 +125,13 @@ func Serve(ctx context.Context, s Stream, r io.Reader, w io.Writer, flush func()
 					end("a size was wrong")
 					return
 				}
-				if s.Typing && s.Panes.Resize(s.Agent, c, rw) == nil {
-					resized.Store(true)
+				if s.Typing {
+					pmu.Lock()
+					if !over {
+						resized = true // before the call: a resize half done is given back too
+						_ = s.Panes.Resize(s.Agent, c, rw)
+					}
+					pmu.Unlock()
 				}
 				select {
 				case <-sizes: // only the latest counts
@@ -138,27 +164,37 @@ func Serve(ctx context.Context, s Stream, r io.Reader, w io.Writer, flush func()
 	ping := time.NewTimer(rule.PingEvery)
 	defer ping.Stop()
 	var last panes.Screen
-	force := true
+	force, poll := true, true
 	for {
-		scr, err := s.Panes.Screen(s.Agent)
-		if errors.Is(err, panes.ErrGone) {
-			return result(WhyEnded)
-		}
-		if err == nil && (force || !scr.Equal(last)) {
-			last, force = scr, false
-			if err := WriteFrame(w, screenFrame(fit(scr, cols, rows))); err != nil {
-				return Result{Why: WhyDropped, Typed: typed.Load(), Keys: keys.Load()}
+		if poll { // at most once per ScreenEvery, whatever the viewer sends
+			poll = false
+			if now().Sub(time.Unix(0, heard.Load())) > rule.DeadAfter {
+				return result(WhyDropped)
 			}
-			flush()
-			ping.Reset(rule.PingEvery)
+			scr, err := s.Panes.Screen(s.Agent)
+			if errors.Is(err, panes.ErrGone) {
+				return result(WhyEnded)
+			}
+			if err == nil && (force || !scr.Equal(last)) {
+				last, force = scr, false
+				if err := WriteFrame(w, screenFrame(fit(scr, cols, rows))); err != nil {
+					return Result{Why: WhyDropped, Typed: typed.Load(), Keys: keys.Load()}
+				}
+				flush()
+				ping.Reset(rule.PingEvery)
+			}
 		}
 		select {
 		case <-ctx.Done():
-			return result(WhyClosed)
+			why := WhyClosed
+			if c := context.Cause(ctx); c != nil && !errors.Is(c, context.Canceled) && !errors.Is(c, context.DeadlineExceeded) {
+				why = c.Error()
+			}
+			return result(why)
 		case why := <-ended:
 			return result(why)
 		case sz := <-sizes:
-			cols, rows, force = sz[0], sz[1], true
+			cols, rows, force = sz[0], sz[1], true // drawn at the next tick
 		case <-ping.C:
 			if err := WriteFrame(w, Frame{Kind: Ping}); err != nil {
 				return Result{Why: WhyDropped, Typed: typed.Load(), Keys: keys.Load()}
@@ -166,6 +202,7 @@ func Serve(ctx context.Context, s Stream, r io.Reader, w io.Writer, flush func()
 			flush()
 			ping.Reset(rule.PingEvery)
 		case <-tick.C:
+			poll = true
 		}
 	}
 }

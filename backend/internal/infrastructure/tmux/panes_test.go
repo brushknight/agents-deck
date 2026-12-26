@@ -14,3 +14,10 @@ func TestParseScreen(t *testing.T) {
 		t.Fatal("a screen without its size")
 	}
 }
+
+func TestAgentSessionsOnlyTheDecks(t *testing.T) {
+	got := agentSessions(map[string]bool{"a-k3f9a2": true, "work": true, "a-": true, "notes-a-x": true, "a-x.y": true})
+	if len(got) != 1 || got[0] != "k3f9a2" {
+		t.Errorf("%v", got)
+	}
+}

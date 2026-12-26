@@ -108,6 +108,8 @@ func (p *pane) Type(_ string, b []byte) error {
 	return nil
 }
 
+func (p *pane) GiveBack() error { return nil }
+
 func (p *pane) Resize(_ string, c, r int) error {
 	p.mu.Lock()
 	p.resizes = append(p.resizes, [2]int{c, r})

@@ -34,6 +34,14 @@ type fakePane struct {
 	gone    bool
 	typed   []byte
 	resizes [][2]int
+	back    int // GiveBack calls
+}
+
+func (p *fakePane) GiveBack() error {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.back++
+	return nil
 }
 
 func (p *fakePane) Screen(agent string) (panes.Screen, error) {
@@ -80,6 +88,13 @@ func attachPair(t *testing.T) (a, b *deck, ra, rb *relay, pane *fakePane, local 
 	old := []time.Duration{rule.ScreenEvery, rule.PingEvery, rule.DeadAfter}
 	rule.ScreenEvery, rule.PingEvery, rule.DeadAfter = 20*time.Millisecond, 200*time.Millisecond, time.Second
 	t.Cleanup(func() { rule.ScreenEvery, rule.PingEvery, rule.DeadAfter = old[0], old[1], old[2] })
+	t.Cleanup(func() { // the streams end (their viewers are closed) before the timings go back
+		for until := time.Now().Add(5 * time.Second); time.Now().Before(until); time.Sleep(10 * time.Millisecond) {
+			if a.s.Node.Attached() == 0 && b.s.Node.Attached() == 0 {
+				return
+			}
+		}
+	})
 	a, b, ra, rb, _ = pair(t)
 	a.s.Node.Exec, b.s.Node.Exec = nil, nil
 	pane = &fakePane{cols: 120, lines: []string{"\x1b[32mclaude\x1b[0m ready", "> "}}
@@ -368,7 +383,8 @@ func TestAttachSilentLinkEnds(t *testing.T) {
 	pane.set("never seen")
 	start := time.Now()
 	why := v.end()
-	if !strings.Contains(why, "stopped answering") || time.Since(start) > 3*rule.DeadAfter {
+	// Whichever notices first: no frame for DeadAfter, or attic out of reach.
+	if !strings.Contains(why, "attic") || !strings.Contains(why, "the link dropped") || time.Since(start) > 3*rule.DeadAfter {
 		t.Fatalf("silent link: %q after %s", why, time.Since(start))
 	}
 }
@@ -420,11 +436,10 @@ func TestAttachEndsWhenTheAgentEnds(t *testing.T) {
 func direct(t *testing.T, a *deck, agent string, mode rule.Mode, body io.Reader) *http.Response {
 	t.Helper()
 	x, _ := a.s.Node.Get("attic")
-	c, err := a.s.Node.Client(x)
+	c, err := a.s.Node.StreamClient(x)
 	if err != nil {
 		t.Fatal(err)
 	}
-	c.Timeout = 0
 	t.Cleanup(c.CloseIdleConnections)
 	q := url.Values{"agent": {agent}, "mode": {string(mode)}, "by": {"local@studio"}, "scope": {"admin"}}
 	req, _ := http.NewRequest("POST", "https://"+x.Address+"/node/v1/attach?"+q.Encode(), body)
@@ -528,6 +543,14 @@ func TestAttachFloodIsBounded(t *testing.T) {
 	if resp := direct(t, a, "k3f9a2", rule.View, pr3); resp.StatusCode != http.StatusTooManyRequests {
 		t.Fatalf("one stream too many: %d", resp.StatusCode)
 	}
+	for range 3 { // refused too, and not each one in the audit log
+		if resp := direct(t, a, "k3f9a2", rule.View, http.NoBody); resp.StatusCode != http.StatusTooManyRequests {
+			t.Fatalf("one stream too many: %d", resp.StatusCode)
+		}
+	}
+	if n := strings.Count(auditOf(b), "refused: too many streams"); n != 1 {
+		t.Errorf("%d audit lines for 4 refusals", n)
+	}
 	for _, pw := range pipes {
 		pw.Close()
 	}
@@ -584,4 +607,50 @@ func TestAttachOnlyMachinesOnHTTP2(t *testing.T) {
 	if resp.StatusCode != http.StatusHTTPVersionNotSupported {
 		t.Fatalf("HTTP/1.1: %d", resp.StatusCode)
 	}
+	// Every other node route still takes HTTP/1.1, and the link's own
+	// client speaks it (a dead connection is given up with its call).
+	c2, _ := a.s.Node.Client(x)
+	t.Cleanup(c2.Transport.(*http.Transport).CloseIdleConnections)
+	for _, c := range []*http.Client{c, c2} {
+		resp, err = c.Get("https://" + x.Address + "/node/v1/hello")
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp.Body.Close()
+		if resp.StatusCode != http.StatusOK || resp.ProtoMajor != 1 {
+			t.Errorf("hello: %d on %s", resp.StatusCode, resp.Proto)
+		}
+	}
+}
+
+// Two typing viewers: the window goes back to tmux's sizing only when the
+// last one leaves; and a deck that starts gives every window back.
+func TestAttachWindowGoesBackWithTheLastTypist(t *testing.T) {
+	_, _, _, _, pane, local := attachPair(t)
+	pane.mu.Lock()
+	back := pane.back
+	pane.mu.Unlock()
+	if back == 0 {
+		t.Errorf("windows not given back when the deck started")
+	}
+	v1, code, msg := open(t, local, "k3f9a2@a", rule.Type, 80, 24)
+	if v1 == nil {
+		t.Fatalf("open: %d %s", code, msg)
+	}
+	v2, code, msg := open(t, local, "k3f9a2@a", rule.Type, 100, 30)
+	if v2 == nil {
+		t.Fatalf("open: %d %s", code, msg)
+	}
+	v1.send(attach.SizeFrame(90, 20))
+	v2.send(attach.SizeFrame(70, 20))
+	waitFor(t, "both resized", 3*time.Second, func() bool { _, r := pane.seen(); return len(r) >= 2 })
+	v1.send(attach.Frame{Kind: attach.Detach})
+	v1.end()
+	time.Sleep(200 * time.Millisecond)
+	if _, r := pane.seen(); r[len(r)-1] == [2]int{0, 0} {
+		t.Errorf("given back while a typist stays: %v", r)
+	}
+	v2.send(attach.Frame{Kind: attach.Detach})
+	v2.end()
+	waitFor(t, "given back", 3*time.Second, func() bool { _, r := pane.seen(); return r[len(r)-1] == [2]int{0, 0} })
 }
