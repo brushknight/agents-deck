@@ -56,6 +56,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/brushknight/agents-deck/backend/internal/application/devices"
 	"github.com/brushknight/agents-deck/backend/internal/domain/clock"
 	"github.com/brushknight/agents-deck/backend/internal/domain/workspace"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/pki"
@@ -138,6 +139,7 @@ func (m *Manager) Remove(ctx context.Context, name string) (told bool, err error
 			return told, err
 		}
 	}
+	m.dropNode(name)
 	return told, nil
 }
 
@@ -145,6 +147,8 @@ func (m *Manager) Remove(ctx context.Context, name string) (told bool, err error
 // every machine it is linked with, and each one is forgotten here. names:
 // the machines it was linked with.
 func (m *Manager) Leave(ctx context.Context) (names []string, err error) {
+	m.removing.Lock() // applyRemovals waits: it would see this machine's removal and leave too
+	defer m.removing.Unlock()
 	list := m.List()
 	if len(list) == 0 {
 		m.clearMembers()
@@ -230,6 +234,7 @@ func (m *Manager) applyRemovals(ctx context.Context) {
 	for _, r := range others {
 		x, ok := m.Get(r.Name)
 		if !ok {
+			m.dropNode(r.Name) // a join that never finished
 			continue
 		}
 		why := "removed from the workspace by " + r.AddedBy
@@ -263,6 +268,15 @@ func (m *Manager) removedHere(ctx context.Context, r workspace.Member) {
 	m.audit(r.AddedBy, "removed", http.StatusOK, "this machine was "+why)
 	log.Printf("node: this machine was %s; it left", why)
 	m.onLeft(why)
+}
+
+// dropNode drops a node device of that name, linked or not (a join that
+// never finished leaves one), so a machine of that name with another CA
+// can join afresh later (devices.AddNode refuses it while one is kept).
+func (m *Manager) dropNode(name string) {
+	if d, ok := m.Devices.Get(name); ok && d.Kind == devices.Node {
+		_ = m.Devices.Remove(name)
+	}
 }
 
 // wakeAll makes every machine's loop go now (the list changed).

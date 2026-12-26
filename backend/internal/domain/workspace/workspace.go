@@ -26,6 +26,7 @@ import (
 	"encoding/json"
 	"errors"
 	"sort"
+	"time"
 
 	"github.com/brushknight/agents-deck/backend/internal/domain/clock"
 )
@@ -93,52 +94,80 @@ func Check(m Member) error {
 	return nil
 }
 
+// Self is whether a record was written by the member itself.
+func (m Member) Self() bool { return m.AddedBy == m.Name }
+
+// TooNew: the record says it was written further ahead of now than any
+// clock may be (clock.MaxAhead). Refused: a record from the future would
+// win every merge until real time caught up.
+func TooNew(m Member, now time.Time) bool {
+	return m.Added.Time().After(now.Add(clock.MaxAhead))
+}
+
 // Merge takes one record into the list. pinned is the CA fingerprint this
 // machine pins for that name, when it is linked with it ("" when not): an
 // added record that names another CA for a machine this one is linked with
-// is refused, whoever wrote it. Otherwise a new name is added, and a record
-// for a name already listed replaces the kept one when it was written later
-// (by its Added timestamp; the HLC orders them the same way on every
-// machine).
+// is refused, whoever wrote it. Otherwise a new name is added. For a name
+// already listed, the member's own record wins over anyone else's (so every
+// machine linked with it ends up with the same one); between two records of
+// the same kind, the later one wins (by its Added timestamp; the HLC orders
+// them the same way on every machine).
 //
 // Removals win: a removal replaces any older record for the name (pinned or
 // not), and a kept removal is replaced only by a newer record that the
-// machine itself didn't write. changed: the list is different now.
+// machine itself didn't write (a fresh join). changed: the list is
+// different now.
 func Merge(list map[string]Member, in Member, pinned string) (changed bool, err error) {
 	if err := Check(in); err != nil {
 		return false, err
 	}
 	have, ok := list[in.Name]
-	if ok && !have.Added.Before(in.Added) {
-		if have.CAFingerprint != in.CAFingerprint && !in.Removed && !have.Removed {
-			return false, ErrOtherCA // older, and about another machine
+	if in.Removed {
+		if ok && !have.Added.Before(in.Added) {
+			return false, nil
 		}
-		return false, nil // older or the same
-	}
-	switch {
-	case in.Removed:
 		if !ok {
 			evictRemoved(list)
 		}
 		list[in.Name] = in
 		return true, nil
-	case pinned != "" && in.CAFingerprint != pinned:
+	}
+	if pinned != "" && in.CAFingerprint != pinned {
 		return false, ErrOtherCA
-	case ok && have.Removed && in.AddedBy == in.Name:
-		return false, nil // its own record doesn't undo its removal
+	}
+	if ok && have.Removed {
+		if in.Self() || !have.Added.Before(in.Added) {
+			return false, nil // its own record, or an older one, doesn't undo its removal
+		}
+		if live(list) >= MaxMembers {
+			return false, ErrFull
+		}
+		list[in.Name] = in
+		return true, nil
+	}
+	switch {
 	case !ok && live(list) >= MaxMembers:
 		return false, ErrFull
-	case ok && !have.Removed && have.CAFingerprint != in.CAFingerprint && pinned != "":
+	case !ok:
+		list[in.Name] = in
+		return true, nil
+	case have.Self() && !in.Self() && have.CAFingerprint == in.CAFingerprint:
+		return false, nil
+	case in.Self() && !have.Self() && have.CAFingerprint == in.CAFingerprint:
+		list[in.Name] = in
+		return true, nil
+	case have.CAFingerprint != in.CAFingerprint && pinned == "" && have.Added.Before(in.Added):
+		// Not linked here: the later record wins (the machine was set up
+		// again with a new CA and added again).
+		list[in.Name] = in
+		return true, nil
+	case have.CAFingerprint != in.CAFingerprint:
 		return false, ErrOtherCA
+	case have.Added.Before(in.Added):
+		list[in.Name] = in
+		return true, nil
 	}
-	// New, newer, or newer than its removal and written by another
-	// machine (a fresh join). Not linked here, a newer record with another
-	// CA wins too: the machine was set up again and added again.
-	if ok && have.Removed && live(list) >= MaxMembers {
-		return false, ErrFull
-	}
-	list[in.Name] = in
-	return true, nil
+	return false, nil
 }
 
 // live counts the members that weren't removed.
@@ -182,6 +211,26 @@ func Prune(list map[string]Member, horizon clock.Timestamp) (changed bool) {
 		}
 	}
 	return changed
+}
+
+// Evict makes room for one record: it drops the oldest record whose name
+// keep doesn't hold (machines this one is linked with, and itself, are
+// kept). false: nothing could go.
+func Evict(list map[string]Member, keep func(name string) bool) bool {
+	victim := ""
+	for n, m := range list {
+		if keep(n) || m.Removed { // removals don't take a member's place
+			continue
+		}
+		if victim == "" || m.Added.Before(list[victim].Added) {
+			victim = n
+		}
+	}
+	if victim == "" {
+		return false
+	}
+	delete(list, victim)
+	return true
 }
 
 // Digest is a short fingerprint of the whole list, the same on every

@@ -68,7 +68,7 @@ func newWatchDeck(t *testing.T, setup ...func(*httptest.Server)) *watchDeck {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := reg.AddNode("attic", access.Admin, pki.SerialHex(cert), pki.Fingerprint(cert.Raw)); err != nil {
+	if err := reg.AddNode("attic", access.Admin, pki.SerialHex(cert), pki.Fingerprint(cert.Raw), ""); err != nil {
 		t.Fatal(err)
 	}
 	wd.certs["attic"], _ = tls.X509KeyPair(certPEM, keyPEM)

@@ -38,6 +38,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"sync"
 	"time"
 
@@ -191,6 +192,9 @@ func (m *Manager) takeMember(r workspace.Member) (bool, error) {
 	if err := devices.ValidName(r.Name); err != nil {
 		return false, err
 	}
+	if workspace.TooNew(r, m.clock()) {
+		return false, errTooNew
+	}
 	writer := m.CA.Cert
 	if r.AddedBy != m.Name {
 		x, ok := m.Get(r.AddedBy)
@@ -217,10 +221,19 @@ func (m *Manager) takeMember(r workspace.Member) (bool, error) {
 	} else if x, ok := m.Get(r.Name); ok {
 		pinned = x.CAFingerprint
 	}
+	linked := map[string]bool{m.Name: true}
+	for _, x := range m.List() {
+		linked[x.Name] = true
+	}
 	m.wmu.Lock()
 	defer m.wmu.Unlock()
 	list := m.loadMembers()
 	changed, err := workspace.Merge(list, r, pinned)
+	if errors.Is(err, workspace.ErrFull) && workspace.Evict(list, func(n string) bool { return linked[n] }) {
+		// A full list never refuses a record: a member that isn't linked
+		// here goes (it comes back with its introduction or its own record).
+		changed, err = workspace.Merge(list, r, pinned)
+	}
 	if err != nil || !changed {
 		return false, err
 	}
@@ -259,6 +272,27 @@ func (m *Manager) takeRemoval(r workspace.Member) (bool, error) {
 	}
 	m.wakeAll()
 	return true, nil
+}
+
+// errTooNew: a record written further ahead than any clock may be.
+var errTooNew = errors.New("the record is dated further ahead than any clock may be")
+
+// errNotItsWriter: a record that neither the member itself nor the machine
+// that introduced it here wrote.
+var errNotItsWriter = errors.New("written by neither the member nor the machine that introduced it")
+
+// mayWrite says whether a record arriving in another machine's list is one
+// this machine takes: written by the member itself, by this machine, or by
+// a machine that introduced the member here. A removal is taken from any
+// writer with admin scope here (takeRemoval).
+func (m *Manager) mayWrite(r workspace.Member) bool {
+	if r.Self() || r.AddedBy == m.Name || r.Removed { // a removal has its own rule (takeRemoval)
+		return true
+	}
+	if r.Name == m.Name {
+		return false
+	}
+	return slices.Contains(m.introducerOf(r.Name), r.AddedBy)
 }
 
 // errUnknownWriter: a record signed by a machine this one isn't linked
@@ -313,6 +347,12 @@ type membersPush struct {
 // record this machine can check is merged; the answer is this machine's
 // digest after it.
 func (m *Manager) ServeMembers(w http.ResponseWriter, r *http.Request, from devices.Device) {
+	if from.Scope != access.Admin {
+		// Not audited: a machine narrowed to act or view sends its list
+		// like any other (it can't tell), once a minute at most.
+		writeErr(w, http.StatusForbidden, from.Name+" may not change the member list on "+m.Name+": that needs admin, it has "+string(from.Scope))
+		return
+	}
 	var in membersPush
 	if err := json.NewDecoder(io.LimitReader(r.Body, 1<<20)).Decode(&in); err != nil || len(in.Members) > 2*(workspace.MaxMembers+workspace.MaxRemoved) {
 		writeErr(w, http.StatusBadRequest, "bad json")
@@ -320,6 +360,9 @@ func (m *Manager) ServeMembers(w http.ResponseWriter, r *http.Request, from devi
 	}
 	taken := 0
 	for _, rec := range in.Members {
+		if !m.mayWrite(rec) {
+			continue // not refused loudly: a machine introduced by others sends their records too
+		}
 		changed, err := m.takeMember(rec)
 		switch {
 		case changed:

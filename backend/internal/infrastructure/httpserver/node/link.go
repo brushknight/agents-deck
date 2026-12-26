@@ -308,6 +308,18 @@ func (m *Manager) linkClient(name string) (*http.Client, Machine, error) {
 	return p.client, x, nil
 }
 
+// dropClient forgets the kept client for a machine (it was forgotten): it
+// holds the certificate from before, which a join again replaces, and the
+// machine's loop may not have stopped yet when it joins again.
+func (m *Manager) dropClient(name string) {
+	m.lmu.Lock()
+	defer m.lmu.Unlock()
+	if p := m.peers[name]; p != nil && p.client != nil {
+		p.client.CloseIdleConnections()
+		p.client = nil
+	}
+}
+
 // watch decides who is reachable, tells subscribers when that changed, and
 // raises machine.ask once per absence.
 func (m *Manager) watch() {

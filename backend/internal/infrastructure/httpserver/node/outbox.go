@@ -202,33 +202,42 @@ func (m *Manager) deliver(ctx context.Context, name string) {
 			return
 		}
 		answers, err := m.send(ctx, name, calls)
+		// An introduction's answer carries a token for the new member: it
+		// goes into that member's outbox first (introduce.go; Enqueue takes
+		// omu). Only then is the introduction taken out of this outbox, so a
+		// stop in between sends it again, and the other machine runs it again
+		// (introductions may run twice) with a new token. One whose token
+		// couldn't be passed on stays, and goes again.
+		stays := map[string]bool{}
+		for _, a := range answers {
+			for _, c := range calls {
+				if c.Key == a.Key && c.Path == introducePath && !m.introduced(name, c, a) {
+					stays[c.Key] = true
+				}
+			}
+		}
 		m.omu.Lock()
 		dir := m.outboxDir(name)
 		_ = os.MkdirAll(filepath.Join(dir, "results"), 0o700)
-		type answered struct {
-			c machines.Call
-			a machines.Answer
-		}
-		var intros []answered
+		done := 0
 		for _, a := range answers {
+			if stays[a.Key] {
+				continue
+			}
 			kept := a
 			for _, c := range calls {
 				if c.Key == a.Key {
-					if c.Path == introducePath {
-						intros = append(intros, answered{c, a})
-						kept = scrubToken(c, a)
-					}
+					kept = scrubToken(c, a)
 					_ = os.Remove(filepath.Join(dir, fmt.Sprintf("%012d.json", c.Seq)))
 				}
 			}
 			_ = writeJSONFile(filepath.Join(dir, "results", a.Key+".json"), kept)
+			done++
 		}
 		m.inflight[name] = nil
 		pruneResults(filepath.Join(dir, "results"), m.clock())
 		m.omu.Unlock()
-		for _, x := range intros {
-			m.introduced(name, x.c, x.a) // introduce.go: enqueues, so after omu
-		}
+		answers = answers[:done]
 		if err != nil || len(answers) < len(calls) {
 			return
 		}
@@ -316,6 +325,18 @@ func (m *Manager) runOnce(from devices.Device, seen map[string]machines.Answer, 
 		}
 		from = d
 	}
+	if nodeCall(c.Path) {
+		// An introduction runs again when it is sent again, and isn't kept
+		// in the seen file: it is safe to run twice (a new token; a token
+		// passed on twice is kept once), and its answer holds a token that
+		// is kept nowhere in the clear (introduce.go).
+		code, body := m.runNodeCall(from, c)
+		a := machines.Answer{Key: c.Key, Code: code, At: m.clock().UTC()}
+		if json.Valid(body) {
+			a.Body = body
+		}
+		return a, nil
+	}
 	if a, ok := seen[c.Key]; ok {
 		if a.Code == 0 {
 			a = m.unsure(c.Key)
@@ -330,9 +351,7 @@ func (m *Manager) runOnce(from devices.Device, seen map[string]machines.Answer, 
 		return machines.Answer{}, errNotKept
 	}
 	code, body := http.StatusNotImplemented, []byte(`{"error":"this machine runs no calls from others"}`)
-	if nodeCall(c.Path) {
-		code, body = m.runNodeCall(from, c) // introduce.go
-	} else if m.Exec != nil {
+	if m.Exec != nil {
 		code, body = m.Exec(from, c)
 	}
 	a := machines.Answer{Key: c.Key, Code: code, At: m.clock().UTC()}

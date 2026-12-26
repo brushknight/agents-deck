@@ -20,6 +20,7 @@ import (
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/machines"
 	"github.com/brushknight/agents-deck/backend/internal/domain/access"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/filestore"
+	"github.com/brushknight/agents-deck/backend/internal/infrastructure/pki"
 )
 
 var studio = devices.Device{Name: "studio", Kind: devices.Node, Scope: access.Admin}
@@ -281,17 +282,21 @@ func TestRemoveWhileMachinesFileCantBeRead(t *testing.T) {
 	}
 	dir := t.TempDir()
 	reg := &devices.Registry{Path: filepath.Join(dir, "devices.json"), Files: filestore.JSON{}}
-	if err := reg.AddNode("studio", access.Admin, "aa01", "fp"); err != nil {
+	if err := reg.AddNode("studio", access.Admin, "aa01", "fp", ""); err != nil {
 		t.Fatal(err)
 	}
-	m := &Manager{Name: "attic", Path: filepath.Join(dir, "machines.json"), Devices: reg,
+	ca, err := pki.LoadOrCreateCA(filepath.Join(dir, "ca.pem"), pki.FileKeystore{Dir: filepath.Join(dir, "keys")}, "attic")
+	if err != nil {
+		t.Fatal(err)
+	}
+	m := &Manager{Name: "attic", CA: ca, Path: filepath.Join(dir, "machines.json"), Devices: reg,
 		Audit: &devices.Audit{Path: filepath.Join(dir, "audit.log")}}
 	m.Dir = dir
-	if err := m.put(Machine{Name: "studio", Address: "192.0.2.10:7341"}); err != nil {
+	if err := m.put(Machine{Name: "studio", Address: "192.0.2.10:7341", CAFingerprint: "fp"}); err != nil {
 		t.Fatal(err)
 	}
 	os.Chmod(m.Path, 0o000)
-	_, err := m.Remove(context.Background(), "studio")
+	_, err = m.Remove(context.Background(), "studio")
 	os.Chmod(m.Path, 0o600)
 	if err == nil {
 		t.Fatal("Remove said it removed studio, but machines.json couldn't be written")

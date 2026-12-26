@@ -3,6 +3,7 @@ package workspace
 import (
 	"errors"
 	"testing"
+	"time"
 
 	"github.com/brushknight/agents-deck/backend/internal/domain/clock"
 )
@@ -68,5 +69,96 @@ func TestDigestFollowsTheRecords(t *testing.T) {
 	b["attic"] = rec("attic", "aa", "studio", 11)
 	if Digest(a) == Digest(b) {
 		t.Fatal("different records, same digest")
+	}
+}
+
+func TestTheMembersOwnRecordWins(t *testing.T) {
+	list := map[string]Member{}
+	_, _ = Merge(list, rec("attic", "aa", "attic", 5), "")
+	if ch, _ := Merge(list, rec("attic", "aa", "studio", 50), ""); ch {
+		t.Fatal("a later record by another machine replaced the member's own")
+	}
+	list = map[string]Member{}
+	_, _ = Merge(list, rec("attic", "aa", "studio", 50), "")
+	if ch, _ := Merge(list, rec("attic", "aa", "attic", 5), ""); !ch || !list["attic"].Self() {
+		t.Fatal("the member's own record didn't replace another machine's")
+	}
+}
+
+func TestTooNewAndEvict(t *testing.T) {
+	now := time.UnixMilli(1_000_000_000)
+	if TooNew(rec("attic", "aa", "attic", now.Add(time.Minute).UnixMilli()), now) {
+		t.Fatal("a minute ahead refused")
+	}
+	if !TooNew(rec("attic", "aa", "attic", now.Add(time.Hour).UnixMilli()), now) {
+		t.Fatal("an hour ahead taken")
+	}
+	list := map[string]Member{"a": rec("a", "aa", "x", 1), "b": rec("b", "bb", "x", 2), "c": rec("c", "cc", "x", 3)}
+	if !Evict(list, func(n string) bool { return n == "a" }) || len(list) != 2 || list["b"].Name != "" {
+		t.Fatalf("evicted the wrong one: %v", list)
+	}
+	if Evict(map[string]Member{"a": rec("a", "aa", "x", 1)}, func(string) bool { return true }) {
+		t.Fatal("evicted a kept record")
+	}
+}
+
+func removal(name, fp, by string, wall int64) Member {
+	return Member{Name: name, CAFingerprint: fp, Removed: true, AddedBy: by,
+		Added: clock.Timestamp{Wall: wall, Node: by}, Sig: []byte{1}}
+}
+
+// A removal wins over older records, pinned or not; an older copy can't
+// bring the machine back, nor can its own record, newer or not; a newer
+// record by another machine (a fresh join) can.
+func TestRemovalWins(t *testing.T) {
+	list := map[string]Member{}
+	_, _ = Merge(list, rec("garage", "gg", "attic", 10), "gg")
+	if ch, err := Merge(list, removal("garage", "gg", "studio", 20), "gg"); !ch || err != nil {
+		t.Fatalf("removal: %v %v", ch, err)
+	}
+	if ch, _ := Merge(list, rec("garage", "gg", "attic", 15), ""); ch {
+		t.Fatal("an older copy brought a removed machine back")
+	}
+	if ch, _ := Merge(list, rec("garage", "gg", "garage", 30), ""); ch {
+		t.Fatal("a removed machine's own record undid its removal")
+	}
+	if ch, _ := Merge(list, removal("garage", "gg", "attic", 5), ""); ch {
+		t.Fatal("an older removal replaced a newer one")
+	}
+	if len(Live(list)) != 0 || len(Sorted(list)) != 1 {
+		t.Fatalf("live %v, all %v", Live(list), Sorted(list))
+	}
+	if ch, err := Merge(list, rec("garage", "g2", "attic", 40), ""); !ch || err != nil || list["garage"].Removed {
+		t.Fatalf("a fresh join: %v %v", ch, err)
+	}
+	// A newer removal wins over a member's own record too.
+	_, _ = Merge(list, rec("garage", "g2", "garage", 41), "")
+	if ch, _ := Merge(list, removal("garage", "g2", "studio", 50), "g2"); !ch {
+		t.Fatal("a newer removal lost to the member's own record")
+	}
+}
+
+func TestRemovalCheckedAndPruned(t *testing.T) {
+	bad := removal("garage", "gg", "studio", 10)
+	bad.CA = "pem"
+	if Check(bad) == nil {
+		t.Fatal("a removal with a CA certificate passed")
+	}
+	list := map[string]Member{}
+	for i := range MaxRemoved + 3 {
+		_, _ = Merge(list, removal(string(rune('a'+i%26))+string(rune('a'+i/26)), "ff", "studio", int64(100+i)), "")
+	}
+	if len(list) != MaxRemoved {
+		t.Fatalf("%d removals kept, want %d", len(list), MaxRemoved)
+	}
+	if _, ok := list["aa"]; ok {
+		t.Fatal("the oldest removal wasn't the one to go")
+	}
+	_, _ = Merge(list, rec("studio", "ss", "studio", 1), "")
+	if !Prune(list, clock.Timestamp{Wall: 1000}) || len(list) != 1 {
+		t.Fatalf("pruned to %v", Sorted(list))
+	}
+	if _, err := Merge(map[string]Member{}, removal("garage", "gg", "studio", 10), ""); err != nil {
+		t.Fatal(err)
 	}
 }

@@ -48,6 +48,9 @@ type Device struct {
 	// and serial boards paired for Wi-Fi (Deck Link CertRequest).
 	CertSerial      string `json:"certSerial,omitempty"`
 	CertFingerprint string `json:"certFingerprint,omitempty"`
+	// NodeCA is a machine's own CA (kind node), its SHA-256: another
+	// machine of the same name can't replace it (AddNode).
+	NodeCA string `json:"nodeCA,omitempty"`
 
 	// Serial boards: what they report in Hello, and whether you approved them.
 	BoardID  string `json:"boardId,omitempty"`  // stable id (MAC or USB serial number)
@@ -377,22 +380,35 @@ func (r *Registry) AddNetwork(name string, scope access.Scope, certSerial, certF
 }
 
 // AddNode records a machine that joined (kind node) with the certificate
-// this machine's CA signed for it. A name already used by another kind of
-// device is refused; joining again replaces the node's certificate.
-func (r *Registry) AddNode(name string, scope access.Scope, certSerial, certFingerprint string) error {
+// this machine's CA signed for it, and the machine's own CA (nodeCA, its
+// SHA-256). A name already used by another kind of device is refused, and
+// so is a node of that name with another CA (ErrOtherNode): another machine
+// can't take a linked machine's place. The same machine joining again (the
+// same CA: a retry of its join) replaces the certificate and keeps the scope
+// it had. A node from before CAs were kept has none, and is replaced.
+func (r *Registry) AddNode(name string, scope access.Scope, certSerial, certFingerprint, nodeCA string) error {
 	if err := ValidName(name); err != nil {
 		return err
 	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.load()
-	if d, ok := r.devices[name]; ok && d.Kind != Node {
+	d, ok := r.devices[name]
+	switch {
+	case ok && d.Kind != Node:
 		return fmt.Errorf("a %s device is already called %q here: rename one of them", d.Kind, name)
+	case ok && d.NodeCA != "" && d.NodeCA != nodeCA:
+		return fmt.Errorf("%w: %q is linked here already, with another CA; remove it first (agentctl machines remove %s)", ErrOtherNode, name, name)
+	case ok && d.NodeCA != "":
+		scope = d.Scope
 	}
 	r.devices[name] = &Device{Name: name, Kind: Node, Scope: scope, Created: time.Now().UTC(),
-		CertSerial: certSerial, CertFingerprint: certFingerprint}
+		CertSerial: certSerial, CertFingerprint: certFingerprint, NodeCA: nodeCA}
 	return r.save()
 }
+
+// ErrOtherNode: a machine of that name is linked already, with another CA.
+var ErrOtherNode = errors.New("another machine has this name here")
 
 // ByCertSerial finds the device holding a certificate: a network device, or
 // a serial board paired for Wi-Fi. ok is false unless it is active (a board

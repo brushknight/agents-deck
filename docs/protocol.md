@@ -746,33 +746,44 @@ joins with a code from B, and A is another member:
 
 1. B and N join as above.
 2. B sends A an introduction: a call in B's outbox for A, `{"method": "POST", "path":
-   "/node/v1/introduce", "body": {"member"}}`, where `member` is N's member record signed by B. It goes
-   like any outbox call: it waits while A is out of reach, survives a restart, and runs on A at most
-   once. `agentctl machines waiting` lists it.
+   "/node/v1/introduce", "body": {"member"}}`, where `member` is N's member record signed by B. It waits
+   while A is out of reach and survives a restart, like any outbox call. Unlike other calls it may run
+   on A more than once: an introduction sent again (a dropped answer, a stop) is run again and gets a
+   new token, and A doesn't keep its answer in `outbox-seen/`. `agentctl machines waiting` lists it.
 3. A checks it: B holds `admin` scope on A (an introduction from a machine narrowed to `act` gets
-   `403`), the record is signed by B's CA as A pins it, and N's name is free on A. A keeps the record
-   and answers `{"token", "expires"}`: a one-time introduction token for N, good for 7 days. When A is
-   linked with N already it answers `{"already": true}`; a name A has with another CA gets `409`.
+   `403`), the record is signed by B's CA as A pins it, and N's name is free on A. Then A keeps the
+   record and answers `{"token", "expires"}`: a one-time introduction token for N, good for 7 days (at
+   most 4 kept per machine). When A is linked with N already it answers `{"already": true}`; a name A
+   has with another CA, or for another kind of device, gets `409` and nothing is kept.
 4. B passes the token to N: a call in B's outbox for N, `{"path": "/node/v1/introduced", "body":
    {"name", "ca", "addresses", "token", "expires"}}`, with A's CA as B pins it and every address B knows
-   for A.
+   for A. B takes the introduction out of its outbox only once this call is in it, so a stop in between
+   sends the introduction again. N keeps a token at most 7 days, whatever `expires` says, and a token it
+   holds already only once.
 5. N joins A: `GET /node/v1/ca` and `POST /node/v1/join` on A, both pinned to A's CA (the listener
    must hold a server certificate from it, as on the link), with `{"token", "proof", "name", "csr",
    "ca", "port"}` in place of a code. `proof` is N's CA key's signature over the token, N's name, its
    certificate request and its CA: the token alone makes nobody N. A checks that the token was given for
    that name and CA, and the proof, then A and N cross-sign as in a join with a code
    (`/node/v1/join/finish`). N tries every address it was given, again with backoff (1 second doubling
-   to 60) while A is out of reach, until the token expires; a refusal ends it, with a line in N's audit
-   log.
+   to 60) while A is out of reach, until the token expires. A join whose last step fails keeps its
+   token, and the next try sends the same request again. A refusal of the join itself ends it, with a
+   line in N's audit log.
 6. A, now linked with N, introduces N to the machines it is linked with, except B. One linked with N
    already answers `{"already": true}`. So two members that each took a machine in while they couldn't
    reach each other still end up linked with both.
 
-Only the machine that took a member in introduces it, never the new machine. A token works once: until
-the join it started finishes, a retry must carry the same certificate request (the answer was lost);
-after that, and for anything else (another name, another CA, another CA's proof, a made-up token), `POST
-/node/v1/join` answers `401`, with `"action": "join"`, `"status": 401` and `"introduction token refused:
-…"` in the audit log. The machine that gave a token keeps only its SHA-256, in `introductions.json`
+Only the machine that took a member in introduces it, never the new machine. That is how a deck behaves,
+not something another machine can check: any member with `admin` scope may introduce. A token works
+once: until the join it started finishes, a retry must carry the same certificate request (the answer
+was lost). Once any join of that name finishes, with a code or a token, every token for the name is
+spent. After that, and for anything else (another name, another CA, another CA's proof, a made-up
+token), `POST /node/v1/join` answers `401`, with `"action": "join"`, `"status": 401` and `"introduction
+token refused: …"` in the audit log. A machine linked under a name keeps its place: a join of that name
+with another CA, with a token or a code, gets `409` before anything is signed (a token used so is
+spent), and the device registry refuses to replace a node with another CA's (each node device keeps its
+machine's CA fingerprint, `nodeCA`). A machine set up again with a new CA is removed first, then joins
+again. The same machine joining again keeps the scope it had. The machine that gave a token keeps only its SHA-256, in `introductions.json`
 (0600); the machine that will use one keeps it there, with the key its certificate request is for,
 until it joined. A token given on the word of a machine that was removed since stops working.
 Introductions are in `audit.log` (`"action": "introduce"`), and the join they lead to says who
@@ -783,12 +794,27 @@ fingerprint), addresses, who wrote the record and when (on that machine's hybrid
 "Clocks"), signed with the writer's CA key. A machine writes its own record when it first joins or is
 joined, and one for every machine it takes in. After a heartbeat, each machine sends its whole list to
 the other (`POST /node/v1/members`) when it changed since it last went there, or once a minute while
+<<<<<<< HEAD
 the other's copy differs. The receiver takes a record only when it can check the signature: written by
 itself or by a machine it is linked with, with that machine's pinned CA. A record from a machine it
 isn't linked with yet is skipped, and comes again. A record that names another CA for a machine it is
 linked with is refused, whoever signed it. For one name, the later record wins, except that a removal
 wins over every older record (see below). The list says who is a member; it gives no access: only a
 node certificate does, from a join with a code or a token. `agentctl machines` shows members this machine isn't linked with yet:
+=======
+the other's copy differs. Only a machine with `admin` scope may send it (`403` otherwise). The receiver
+takes a record only when the member itself wrote it, or the machine that introduced that member here,
+and only when it can check the signature (with its own CA, or the pinned CA of a machine it is linked
+with). A record from a machine it isn't linked with yet is skipped, and comes again. A record that
+names another CA for a machine it is linked with is refused, whoever signed it, and so is one dated
+more than 5 minutes ahead of this machine's clock. For one name, the member's own record wins over
+anyone else's, and otherwise the later record wins. The list holds at most 32 members; when it is full,
+the oldest record of a member not linked here makes room, so a full list never refuses an
+introduction. The list says who is a
+member; it gives no access: only a node certificate does, from a join with a code or a token. A machine
+removed here is dropped from the list here; until removal reaches every member (a later version),
+another member may still list it. `agentctl machines` shows members this machine isn't linked with yet:
+>>>>>>> origin/mm-p3-membership
 `joining (introduced by attic)` while it holds a token for one, `introduced by attic, joins when it can
 reach this machine` while one holds a token for it, and `member, not linked here yet` otherwise
 (`GET /local/machines` `"members"`).
@@ -842,7 +868,7 @@ kind.
 | POST | `/node/v1/members` | nodes | `{"members": [{"name", "caFingerprint", "ca", "addresses", "removed", "addedBy", "added", "sig"}], "digest"}`: the sender's member list; every record this machine can check is merged; answers `{"digest"}`, this machine's after the merge (see "Members and introductions") |
 | POST | `/node/v1/index` | nodes | `{"epoch", "from", "seq", "full", "agents", "removed"}`: the sender's agents (see "Every agent, every machine"); answers `{"epoch", "seq"}`, the seq this machine has |
 | POST | `/node/v1/act` | nodes | one call, now: `{"key", "by", "scope", "method", "path", "body"}` → `{"key", "code", "body", "at"}`; the same keys as the outbox, so a call runs at most once however it came. `503` when this machine can't read or keep the keys now: the call didn't run, and the sender keeps it in its outbox; `403` when the sending machine was removed or revoked here |
-| POST | `/node/v1/outbox` | nodes | `{"calls": [{"key", "seq", "by", "scope", "at", "method", "path", "body"}]}`, oldest first: run in order, each as the caller's `/v1` request (the caller's scope, the audit log with who asked); a key seen before gets its first answer again. Answers `{"answers": [{"key", "code", "body", "at"}]}`, fewer than the calls when this machine couldn't read or keep a key, or the sending machine was removed or revoked while the batch ran: the rest stay in the sender's outbox. Each call is checked against the sending machine as it is then, so a narrowed scope holds for the rest of the batch (and a batch still under way when the machine is removed or revoked is cut within a second, see Revoking). A call with the path `/node/v1/introduce` or `/node/v1/introduced` is an introduction, run by the receiving machine itself for a sender with `admin` scope (see "Members and introductions"), never by its `/v1` API |
+| POST | `/node/v1/outbox` | nodes | `{"calls": [{"key", "seq", "by", "scope", "at", "method", "path", "body"}]}`, oldest first: run in order, each as the caller's `/v1` request (the caller's scope, the audit log with who asked); a key seen before gets its first answer again. Answers `{"answers": [{"key", "code", "body", "at"}]}`, fewer than the calls when this machine couldn't read or keep a key, or the sending machine was removed or revoked while the batch ran: the rest stay in the sender's outbox. Each call is checked against the sending machine as it is then, so a narrowed scope holds for the rest of the batch (and a batch still under way when the machine is removed or revoked is cut within a second, see Revoking). A call with the path `/node/v1/introduce` or `/node/v1/introduced` is an introduction, run by the receiving machine itself for a sender with `admin` scope (see "Members and introductions"), never by its `/v1` API; it runs again when sent again, and its answer isn't kept |
 
 **The link.** Every machine keeps a connection to every other one: it dials the other's listener
 (at the addresses in `machines.json`, see "Addresses"; the other's CA pinned, its own node certificate), sends a heartbeat

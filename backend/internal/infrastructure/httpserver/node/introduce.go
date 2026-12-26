@@ -7,8 +7,9 @@ package node
 //
 //  1. B sends M an introduction: a call in B's outbox for M (path
 //     /node/v1/introduce, body {"member"}: N's record, signed by B). So it
-//     waits there while M is out of reach, survives a restart, and runs on
-//     M at most once.
+//     waits there while M is out of reach and survives a restart. Unlike
+//     other calls it may run on M again when it is sent again (a new
+//     token), and M keeps no copy of its answer (outbox.go runOnce).
 //  2. M checks it: B holds admin scope on M, the record is signed by B's CA
 //     (pinned on M), N's name is free on M or already N with the same CA. M
 //     keeps N's record and answers with a one-time introduction token for N
@@ -29,7 +30,8 @@ package node
 // Protocol decisions:
 //
 //   - Only the machine that took a member in introduces it, never the
-//     newcomer: a machine that is in one workspace and joins another doesn't
+//     newcomer (a convention of this code: any admin member may introduce,
+//     and the receiver can't tell): a machine that is in one workspace and joins another doesn't
 //     merge the two (and a join with a code is refused while this machine
 //     is in a workspace already).
 //   - A token works for IntroTokenTTL (7 days, as long as a receiver
@@ -38,6 +40,12 @@ package node
 //     answer was lost) carries the same certificate request and works again;
 //     any other request with that token is refused. Once the join finishes
 //     the token is gone: a replay gets 401.
+//   - A name linked with another CA keeps its place: such a join gets 409
+//     before anything is signed, and its token is spent (join.go; the
+//     device registry refuses it too). Any finished join spends every token
+//     for its name.
+//   - A join whose join/finish fails keeps its token and goes again with
+//     the same request.
 //   - Tokens are kept as their SHA-256 on the machine that gave them
 //     (introductions.json, 0600); the machine that will use one keeps it,
 //     and the key its certificate request is for, in its own
@@ -271,8 +279,10 @@ func (m *Manager) introduceAll(name, except string) {
 }
 
 // introduced handles M's answer to an introduction this machine sent: the
-// token goes on to the new member, in this machine's outbox for it.
-func (m *Manager) introduced(to string, c machines.Call, a machines.Answer) {
+// token goes on to the new member, in this machine's outbox for it. false:
+// it couldn't be kept there, so the introduction stays in the outbox and
+// goes again.
+func (m *Manager) introduced(to string, c machines.Call, a machines.Answer) bool {
 	var in introduction
 	_ = json.Unmarshal(c.Body, &in)
 	newcomer := in.Member.Name
@@ -281,20 +291,25 @@ func (m *Manager) introduced(to string, c machines.Call, a machines.Answer) {
 		_ = json.Unmarshal(a.Body, &e)
 		m.audit(to, "introduce", a.Code, "introducing "+newcomer+": "+e.Error)
 		log.Printf("node: %s refused the introduction of %s: %s", to, newcomer, e.Error)
-		return
+		return true
 	}
 	var ans introAnswer
 	if json.Unmarshal(a.Body, &ans) != nil || ans.Already || ans.Token == "" {
-		return
+		return true
 	}
 	x, ok := m.Get(to)
 	if !ok {
-		return
+		return true // removed meanwhile
 	}
 	body, _ := json.Marshal(introToken{Name: to, CA: x.CA, Addresses: x.dialable(), Token: ans.Token, Expires: ans.Expires, By: m.Name})
 	if _, err := m.Enqueue(newcomer, m.Name, http.MethodPost, introducedPath, body); err != nil {
-		log.Printf("node: passing %s's token to %s: %v", to, newcomer, briefErr(err))
+		if _, known := m.Get(newcomer); !known {
+			return true // the new member was removed meanwhile: nobody to pass it to
+		}
+		log.Printf("node: passing %s's token to %s: %v; the introduction goes again", to, newcomer, briefErr(err))
+		return false
 	}
+	return true
 }
 
 // scrubToken is an answer as the outbox keeps it for the CLI: without the
@@ -314,7 +329,7 @@ func scrubToken(c machines.Call, a machines.Answer) machines.Answer {
 // ---- the calls a node runs itself ---------------------------------------------------------------
 
 // runNodeCall runs an introduction call another machine sent (through the
-// outbox, at most once).
+// outbox; it may run again when sent again).
 func (m *Manager) runNodeCall(from devices.Device, c machines.Call) (int, []byte) {
 	if from.Scope != access.Admin {
 		m.audit(from.Name, "introduce", http.StatusForbidden, "refused: scope "+string(from.Scope)+", needs admin")
@@ -361,14 +376,6 @@ func (m *Manager) serveIntroduce(from devices.Device, body []byte) (int, any) {
 	if r.Name == m.Name {
 		return http.StatusConflict, fmt.Errorf("%q is this machine's name", r.Name)
 	}
-	if _, err := m.takeMember(r); err != nil {
-		m.audit(from.Name, "introduce", http.StatusBadRequest, "introducing "+r.Name+": "+err.Error())
-		return http.StatusBadRequest, fmt.Errorf("%s's record: %w", r.Name, err)
-	}
-	if m.isRemoved(r.Name) { // removed after the introducer took it in (removal.go)
-		m.audit(from.Name, "introduce", http.StatusConflict, "introducing "+r.Name+": it was removed from the workspace")
-		return http.StatusConflict, fmt.Errorf("%s was removed from the workspace", r.Name)
-	}
 	if linked, err := m.linkedAs(r.Name, r.CAFingerprint); err != nil {
 		return http.StatusConflict, err
 	} else if linked {
@@ -376,6 +383,15 @@ func (m *Manager) serveIntroduce(from devices.Device, body []byte) (int, any) {
 	}
 	if d, ok := m.Devices.Get(r.Name); ok && d.Kind != devices.Node {
 		return http.StatusConflict, fmt.Errorf("a %s device is already called %q on %s", d.Kind, r.Name, m.Name)
+	}
+	// Kept only once the checks passed: a refused introduction leaves nothing.
+	if _, err := m.takeMember(r); err != nil {
+		m.audit(from.Name, "introduce", http.StatusBadRequest, "introducing "+r.Name+": "+err.Error())
+		return http.StatusBadRequest, fmt.Errorf("%s's record: %w", r.Name, err)
+	}
+	if m.isRemoved(r.Name) { // removed after the introducer took it in (removal.go)
+		m.audit(from.Name, "introduce", http.StatusConflict, "introducing "+r.Name+": it was removed from the workspace")
+		return http.StatusConflict, fmt.Errorf("%s was removed from the workspace", r.Name)
 	}
 	b := make([]byte, 24)
 	if _, err := rand.Read(b); err != nil {
@@ -386,6 +402,7 @@ func (m *Manager) serveIntroduce(from devices.Device, body []byte) (int, any) {
 	m.wmu.Lock()
 	f := m.loadIntros()
 	f.Issued = append(f.Issued, issued{Hash: tokenHash(token), Name: r.Name, CAFingerprint: r.CAFingerprint, CA: r.CA, By: from.Name, Expires: exp})
+	f.Issued = keepNewest(f.Issued, r.Name, maxTokensPerName)
 	err := m.saveIntros()
 	m.wmu.Unlock()
 	if err != nil {
@@ -415,6 +432,11 @@ func (m *Manager) serveIntroduced(from devices.Device, body []byte) (int, any) {
 	} else if linked {
 		return http.StatusOK, introAnswer{Already: true}
 	}
+	// A token works at most IntroTokenTTL: an introducer can't make one
+	// that is kept here for longer.
+	if limit := m.clock().Add(IntroTokenTTL).UTC(); t.Expires.IsZero() || t.Expires.After(limit) {
+		t.Expires = limit
+	}
 	keyPEM, csrPEM, err := newKeyAndCSR(m.Name)
 	if err != nil {
 		return http.StatusInternalServerError, err
@@ -422,7 +444,14 @@ func (m *Manager) serveIntroduced(from devices.Device, body []byte) (int, any) {
 	t.By, t.Addresses, t.Key, t.CSR = from.Name, cleanAddresses(t.Addresses), string(keyPEM), string(csrPEM)
 	m.wmu.Lock()
 	f := m.loadIntros()
+	for _, p := range f.Pending {
+		if p.Token == t.Token { // the same token passed on again (sent twice): kept once
+			m.wmu.Unlock()
+			return http.StatusAccepted, map[string]string{"joining": t.Name}
+		}
+	}
 	f.Pending = append(f.Pending, t)
+	f.Pending = keepNewestPending(f.Pending, t.Name, maxTokensPerName)
 	err = m.saveIntros()
 	wake := m.introWake()
 	m.wmu.Unlock()
@@ -554,11 +583,13 @@ func (m *Manager) useToken(ctx context.Context, p introToken) error {
 			continue
 		}
 		req := joinRequest{Token: p.Token, Proof: proof, Name: m.Name, CSR: p.CSR, CA: string(m.CA.PEM), Port: m.DevicePort}
-		_, err := m.joinWith(ctx, addr, ca.Name, theirCA, p.CA, req, []byte(p.Key), p.Addresses)
+		_, err := m.joinWith(ctx, addr, ca.Name, theirCA, p.CA, req, []byte(p.Key), p.Addresses, p.By)
 		var status *statusError
-		if errors.As(err, &status) && status.code >= 400 && status.code < 500 {
+		var finish *finishError
+		if !errors.As(err, &finish) && errors.As(err, &status) && status.code >= 400 && status.code < 500 {
 			return &refusedError{err.Error()}
 		}
+		// A join that didn't finish is tried again with the same request.
 		if err == nil {
 			m.audit(p.Name, "join", http.StatusOK, "joined, introduced by "+p.By+", scope "+string(devices.NodeJoinScope))
 			log.Printf("node: joined %s at %s (introduced by %s)", p.Name, addr, p.By)
@@ -634,3 +665,53 @@ func (e *statusError) Error() string { return e.msg }
 
 // hasToken: a join with a token, not a code.
 func (r joinRequest) hasToken() bool { return strings.TrimSpace(r.Token) != "" }
+
+// maxTokensPerName is how many introduction tokens are kept for one machine
+// at a time, on either side: introductions sent again make new ones.
+const maxTokensPerName = 4
+
+// keepNewest keeps the newest n tokens issued for name (and every other
+// name's).
+func keepNewest(ts []issued, name string, n int) []issued {
+	count := 0
+	for i := len(ts) - 1; i >= 0; i-- {
+		if ts[i].Name != name {
+			continue
+		}
+		if count++; count > n {
+			ts = append(ts[:i], ts[i+1:]...)
+		}
+	}
+	return ts
+}
+
+// keepNewestPending is keepNewest for the tokens held to join name.
+func keepNewestPending(ps []introToken, name string, n int) []introToken {
+	count := 0
+	for i := len(ps) - 1; i >= 0; i-- {
+		if ps[i].Name != name {
+			continue
+		}
+		if count++; count > n {
+			ps = append(ps[:i], ps[i+1:]...)
+		}
+	}
+	return ps
+}
+
+// introducerOf is every member that introduced name here: the one recorded
+// when it was linked with a token, and those whose tokens for it wait.
+func (m *Manager) introducerOf(name string) []string {
+	var out []string
+	if x, ok := m.Get(name); ok && x.IntroducedBy != "" {
+		out = append(out, x.IntroducedBy)
+	}
+	m.wmu.Lock()
+	defer m.wmu.Unlock()
+	for _, t := range m.loadIntros().Issued {
+		if t.Name == name {
+			out = append(out, t.By)
+		}
+	}
+	return out
+}

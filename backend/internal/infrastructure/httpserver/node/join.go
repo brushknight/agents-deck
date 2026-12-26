@@ -121,6 +121,16 @@ func (m *Manager) ServeJoin(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, "the joining machine's CA isn't a CA certificate")
 		return
 	}
+	// A machine linked here under that name with another CA keeps its
+	// place: nothing is signed, and a token for the name is spent.
+	if x, ok := m.Get(req.Name); ok && x.CAFingerprint != pki.Fingerprint(theirCA.Raw) {
+		if by != "" {
+			m.spendToken(req.Name)
+		}
+		m.audit(req.Name, "join", http.StatusConflict, "refused: a machine of that name is linked here with another CA")
+		writeErr(w, http.StatusConflict, fmt.Sprintf("a machine called %q is linked with %s already, with another CA: remove it there first (agentctl machines remove %s)", req.Name, m.Name, req.Name))
+		return
+	}
 	if by == "" {
 		// A fresh join with a code: a record newer than the machine's
 		// removal, before it is linked, so the removal isn't applied to it
@@ -132,7 +142,10 @@ func (m *Manager) ServeJoin(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	if err := m.Devices.AddNode(req.Name, devices.NodeJoinScope, pki.SerialHex(cert), pki.Fingerprint(cert.Raw)); err != nil {
+	if err := m.Devices.AddNode(req.Name, devices.NodeJoinScope, pki.SerialHex(cert), pki.Fingerprint(cert.Raw), pki.Fingerprint(theirCA.Raw)); err != nil {
+		if by != "" && errors.Is(err, devices.ErrOtherNode) {
+			m.spendToken(req.Name)
+		}
 		writeErr(w, http.StatusConflict, err.Error())
 		return
 	}
@@ -153,7 +166,7 @@ func (m *Manager) ServeJoin(w http.ResponseWriter, r *http.Request) {
 	m.pending[req.Name] = pendingKey{keyPEM: keyPEM, expires: m.clock().Add(JoinCodeTTL), by: by}
 	m.mu.Unlock()
 	if err := m.put(Machine{Name: req.Name, Address: net.JoinHostPort(host, port), CA: req.CA,
-		CAFingerprint: pki.Fingerprint(theirCA.Raw), Key: string(keyPEM), Joined: m.clock().UTC()}); err != nil {
+		CAFingerprint: pki.Fingerprint(theirCA.Raw), Key: string(keyPEM), Joined: m.clock().UTC(), IntroducedBy: by}); err != nil {
 		// Not joined: the device goes again, so a try later isn't refused
 		// for a name already taken.
 		_ = m.Devices.Remove(req.Name)
@@ -206,11 +219,10 @@ func (m *Manager) ServeJoinFinish(w http.ResponseWriter, r *http.Request, d devi
 		writeErr(w, http.StatusInternalServerError, err.Error())
 		return
 	}
-	// Linked both ways: this machine took d in, so it introduces it to the
+	// Linked both ways: every token for the name is spent (whichever way it
+	// joined), and this machine, which took d in, introduces it to the
 	// others (introduce.go), all but the one that introduced it here.
-	if p.by != "" {
-		m.spendToken(d.Name)
-	}
+	m.spendToken(d.Name)
 	m.ensureSelf()
 	m.introduceAll(d.Name, p.by)
 	writeJSON(w, http.StatusOK, m.hello())
@@ -236,7 +248,18 @@ func (m *Manager) ServeLeave(w http.ResponseWriter, r *http.Request, d devices.D
 // working at once), then its entry in machines.json. An entry that can't be
 // dropped now (machines.json can't be read or written) is the error: the
 // machine no longer has any rights here, and forgetting it again clears it.
-func (m *Manager) forget(name, why string) error {
+func (m *Manager) forget(name, why string) error { return m.forgetWith(name, why, false) }
+
+// finishError: a join's last step (join/finish) failed; the join may be
+// tried again with the same request.
+type finishError struct{ err error }
+
+func (e *finishError) Error() string { return e.err.Error() }
+func (e *finishError) Unwrap() error { return e.err }
+
+// forgetWith is forget; keepIntros keeps the introduction tokens for and
+// from the machine (a join with a token that didn't finish, tried again).
+func (m *Manager) forgetWith(name, why string, keepIntros bool) error {
 	_ = m.Devices.Remove(name)
 	if err := m.drop(name); err != nil {
 		m.audit(name, "remove", http.StatusInternalServerError, why+"; still in machines.json: "+err.Error())
@@ -244,8 +267,11 @@ func (m *Manager) forget(name, why string) error {
 		return fmt.Errorf("%s's certificate no longer works here, but it is still listed: %w", name, err)
 	}
 	m.forgetRemote(name)
+	m.dropClient(name)
 	m.dropMember(name)
-	m.forgetIntros(name)
+	if !keepIntros {
+		m.forgetIntros(name)
+	}
 	m.audit(name, "remove", http.StatusOK, why)
 	log.Printf("node: %s %s", name, why)
 	return nil
@@ -315,7 +341,7 @@ func (m *Manager) Join(ctx context.Context, address, code string) (Machine, erro
 	}
 	x, err := m.joinWith(ctx, addr, ca.Name, theirCA, ca.CA, joinRequest{
 		Code: secret, Name: m.Name, CSR: string(csrPEM), CA: string(m.CA.PEM), Port: m.DevicePort,
-	}, keyPEM, nil)
+	}, keyPEM, nil, "")
 	if err != nil {
 		return Machine{}, err
 	}
@@ -328,7 +354,11 @@ func (m *Manager) Join(ctx context.Context, address, code string) (Machine, erro
 // checked (theirCA): req carries a code or an introduction token, and the
 // request for keyPEM's certificate there. announced is where else it may be
 // (an introduction's addresses).
-func (m *Manager) joinWith(ctx context.Context, addr, name string, theirCA *x509.Certificate, theirCAPEM string, req joinRequest, keyPEM []byte, announced []string) (Machine, error) {
+//
+// introducedBy is who introduced that machine (a join with a token; "": a
+// code). Such a join that doesn't finish keeps its token here: the next try
+// sends the same request again (introduce.go).
+func (m *Manager) joinWith(ctx context.Context, addr, name string, theirCA *x509.Certificate, theirCAPEM string, req joinRequest, keyPEM []byte, announced []string, introducedBy string) (Machine, error) {
 	base := "https://" + addr
 
 	// 2. Join with the code or token.
@@ -345,11 +375,11 @@ func (m *Manager) joinWith(ctx context.Context, addr, name string, theirCA *x509
 	if err != nil {
 		return Machine{}, fmt.Errorf("%s's certificate request: %w", ans.Name, err)
 	}
-	if err := m.Devices.AddNode(ans.Name, devices.NodeJoinScope, pki.SerialHex(cert), pki.Fingerprint(cert.Raw)); err != nil {
+	if err := m.Devices.AddNode(ans.Name, devices.NodeJoinScope, pki.SerialHex(cert), pki.Fingerprint(cert.Raw), pki.Fingerprint(theirCA.Raw)); err != nil {
 		return Machine{}, err
 	}
 	x := Machine{Name: ans.Name, Address: addr, CA: theirCAPEM, CAFingerprint: pki.Fingerprint(theirCA.Raw),
-		Cert: ans.Cert, Key: string(keyPEM), Joined: m.clock().UTC(), Announced: cleanAddresses(announced)}
+		Cert: ans.Cert, Key: string(keyPEM), Joined: m.clock().UTC(), Announced: cleanAddresses(announced), IntroducedBy: introducedBy}
 	if err := m.put(x); err != nil {
 		_ = m.Devices.Remove(ans.Name) // not joined: a try later isn't refused for the name
 		return Machine{}, err
@@ -361,8 +391,8 @@ func (m *Manager) joinWith(ctx context.Context, addr, name string, theirCA *x509
 		return Machine{}, err
 	}
 	if _, err := post(ctx, client, base+"/node/v1/join/finish", map[string]string{"cert": string(certPEM)}, nil); err != nil {
-		_ = m.forget(x.Name, "join didn't finish: "+err.Error())
-		return Machine{}, fmt.Errorf("joining %s didn't finish: %w", x.Name, err)
+		_ = m.forgetWith(x.Name, "join didn't finish: "+err.Error(), introducedBy != "")
+		return Machine{}, &finishError{fmt.Errorf("joining %s didn't finish: %w", x.Name, err)}
 	}
 	m.ensureSelf()
 	return x, nil
