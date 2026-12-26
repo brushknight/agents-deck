@@ -778,7 +778,7 @@ last known state. `agentctl ls` gets a MACHINE column once another machine has j
 <machine>`.
 
 **Acting on another machine's agent.** Every `/v1/agents/<id>@<tag>/…` call (answer, prompt and the
-queue, interrupt, stop, rename; reading its queue too) is checked against the caller's scope on this
+queue, interrupt, dismiss, resume, focus, rank, project; reading its queue too) is checked against the caller's scope on this
 machine, then sent to the machine that runs the agent as the same call on its own id, over this
 machine's connection (`POST /node/v1/act`), with who asked and the scope they hold here. There it runs
 with that machine's normal checks, against the caller's scope (at most the scope this machine has
@@ -791,21 +791,29 @@ an answer to a question that has moved on). A rank or project change runs the ed
 the calling agent is known, before it is sent.
 
 **When that machine is out of reach.** A call that only makes sense now is refused at once: an
-answer (the question may be gone by the time the machine is back), an interrupt, and a prompt in any
-mode but `queue`. The caller gets `503` and words that name the machine and since when, the same on
-the web, `agentctl`, MCP and Deck Link: `{"error": "attic is out of reach since 14:02, so the prompt
-was not sent. Queue it instead (mode queue): it waits up to 24 h and goes in when attic is back"}`
-(the time is the deck's own clock time, with the date when it wasn't today; no time while the
-link hasn't decided yet). When the machine looked
-reachable but didn't answer in time, the words say that it may or may not have gone in, to check the
-agent first. Every other call (a queued prompt, a queue cancel, rank, project, focus, stop) waits in
-this machine's outbox and the caller gets `202 {"waiting": "<machine>", "position": 2, "key": "…"}`
-(an MCP tool says `waiting: <machine> is out of reach, …`, never that it was done); it goes out in
-order when the machine is back, and its answer is kept under its key (`agentctl machines waiting`
-lists waiting calls and recent answers; `agentctl machines cancel <key>` takes one back before it
-goes). A call waits 24 hours at most: after that it is taken out unsent, and its answer is `504`
-`"<machine> was out of reach for 24 h, so this call was not sent"`. Reading (`GET`) never waits:
-`503` while the machine is out of reach. Both machines' audit logs record the call and who asked (`<caller>@<machine>`); a refused
+answer (the question may be gone by the time the machine is back), an interrupt, a prompt in any mode
+but `queue`, a dismiss (it stops the agent), a resume, a focus and a handoff. The caller gets `503`
+and words that name the machine and since when, the same on the web, MCP and Deck Link:
+`{"error": "attic is out of reach since 14:02, so the prompt was not sent. Queue it instead (mode
+queue): it waits up to 24 h and goes in when attic is back"}` (the time is the deck's own clock time,
+with the date when it wasn't today; no time while the link hasn't decided yet; it is kept on disk,
+`away/<machine>`, so a restart of this deck doesn't reset it). When the machine looks reachable and
+the call still doesn't run, the words say what happened: it never left (out of reach, as above), it
+left and no answer came back in time (it may or may not have gone in: check the agent first), or the
+other machine answered `503` because it can't keep which calls ran right now (it was not run: try
+again in a moment). Any other answer from that machine, such as its `403` when this machine is no
+longer in its workspace, comes back as it is.
+
+Every other call (a queued prompt, a queue cancel, rank, project, hat, move, attention, pet/hatch)
+waits in this machine's outbox and the caller gets `202 {"waiting": "<machine>", "position": 2,
+"key": "…"}` (an MCP tool says `waiting: <machine> is out of reach, …`, never that it was done). While
+calls wait for a machine, a new one goes behind them even once the machine is reachable again, so
+they reach it in the order they were made. They go out in order when the machine is back, and each
+answer is kept under its key (`agentctl machines waiting` lists waiting calls and recent answers;
+`agentctl machines cancel <key>` takes one back before it goes). A call waits 24 hours at most, by
+this machine's clock: after that it is taken out unsent, and its answer is `504` `"<machine> was out
+of reach for 24 h, so this call was not sent"`. Reading (`GET`) never waits: `503` while the machine
+is out of reach. Both machines' audit logs record the call and who asked (`<caller>@<machine>`); a refused
 call is recorded here only (`"status": 503`).
 Only an id the deck makes and one of the API's calls for an agent are sent, without a query (no call
 for an agent reads one): a path with a `?`, `#`, `%`, `..` or an empty part in it, or any other route,

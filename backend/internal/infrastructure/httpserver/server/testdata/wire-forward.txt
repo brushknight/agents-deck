@@ -1741,13 +1741,13 @@ local PUT /v1/agents/k3f9a2@a/rank {"rank": 25}
   studio {"device":"local","action":"forward PUT /v1/agents/k3f9a2@a/rank","status":202,"detail":"waits for attic, key <key>"}
   studio {"device":"local","action":"PUT /v1/agents/k3f9a2@a/rank","status":202}
 local POST /v1/agents/k3f9a2@a/dismiss
-  -> 202
+  -> 503
   Agents-Deck-Version: 0.6.0
   Content-Length: the body's
   Content-Type: application/json
-  body: {"key":"<key>","position":3,"waiting":"attic"}
-  studio {"device":"local","action":"forward POST /v1/agents/k3f9a2@a/dismiss","status":202,"detail":"waits for attic, key <key>"}
-  studio {"device":"local","action":"POST /v1/agents/k3f9a2@a/dismiss","status":202}
+  body: {"error":"attic is out of reach since <hh:mm>, so the stop was not sent. Try again once attic is back"}
+  studio {"device":"local","action":"forward POST /v1/agents/k3f9a2@a/dismiss","status":503,"detail":"to attic: attic is out of reach since <hh:mm>, so the stop was not sent. Try again once attic is back"}
+  studio {"device":"local","action":"POST /v1/agents/k3f9a2@a/dismiss","status":503}
 local POST /v1/agents/k3f9a2@a/dismiss%3F/interrupt
   -> 400
   Agents-Deck-Version: 0.6.0
@@ -1801,7 +1801,7 @@ net:desk-panel POST /v1/agents/k3f9a2@a/prompt {"text":"later","mode":"queue"}
   Referrer-Policy: no-referrer
   X-Content-Type-Options: nosniff
   X-Frame-Options: DENY
-  body: {"key":"<key>","position":4,"waiting":"attic"}
+  body: {"key":"<key>","position":3,"waiting":"attic"}
   studio {"device":"desk-panel","action":"forward POST /v1/agents/k3f9a2@a/prompt","status":202,"detail":"waits for attic, key <key>"}
   studio {"device":"desk-panel","action":"POST /v1/agents/k3f9a2@a/prompt","status":202}
 net:desk-panel GET /v1/agents/k3f9a2@a/queue
@@ -1893,7 +1893,7 @@ net:desk-boss POST /v1/agents/k3f9a2@a/prompt {"text":"later","mode":"queue"}
   Referrer-Policy: no-referrer
   X-Content-Type-Options: nosniff
   X-Frame-Options: DENY
-  body: {"key":"<key>","position":5,"waiting":"attic"}
+  body: {"key":"<key>","position":4,"waiting":"attic"}
   studio {"device":"desk-boss","action":"forward POST /v1/agents/k3f9a2@a/prompt","status":202,"detail":"waits for attic, key <key>"}
   studio {"device":"desk-boss","action":"POST /v1/agents/k3f9a2@a/prompt","status":202}
 net:desk-boss GET /v1/agents/k3f9a2@a/queue
@@ -1916,11 +1916,11 @@ net:desk-boss PUT /v1/agents/k3f9a2@a/rank {"rank": 25}
   Referrer-Policy: no-referrer
   X-Content-Type-Options: nosniff
   X-Frame-Options: DENY
-  body: {"key":"<key>","position":6,"waiting":"attic"}
+  body: {"key":"<key>","position":5,"waiting":"attic"}
   studio {"device":"desk-boss","action":"forward PUT /v1/agents/k3f9a2@a/rank","status":202,"detail":"waits for attic, key <key>"}
   studio {"device":"desk-boss","action":"PUT /v1/agents/k3f9a2@a/rank","status":202}
 net:desk-boss POST /v1/agents/k3f9a2@a/dismiss
-  -> 202
+  -> 503
   Cache-Control: no-store
   Content-Length: the body's
   Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
@@ -1928,9 +1928,9 @@ net:desk-boss POST /v1/agents/k3f9a2@a/dismiss
   Referrer-Policy: no-referrer
   X-Content-Type-Options: nosniff
   X-Frame-Options: DENY
-  body: {"key":"<key>","position":7,"waiting":"attic"}
-  studio {"device":"desk-boss","action":"forward POST /v1/agents/k3f9a2@a/dismiss","status":202,"detail":"waits for attic, key <key>"}
-  studio {"device":"desk-boss","action":"POST /v1/agents/k3f9a2@a/dismiss","status":202}
+  body: {"error":"attic is out of reach since <hh:mm>, so the stop was not sent. Try again once attic is back"}
+  studio {"device":"desk-boss","action":"forward POST /v1/agents/k3f9a2@a/dismiss","status":503,"detail":"to attic: attic is out of reach since <hh:mm>, so the stop was not sent. Try again once attic is back"}
+  studio {"device":"desk-boss","action":"POST /v1/agents/k3f9a2@a/dismiss","status":503}
 net:desk-boss POST /v1/agents/k3f9a2@a/dismiss%3F/interrupt
   -> 400
   Cache-Control: no-store
@@ -1988,7 +1988,7 @@ web POST /v1/agents/k3f9a2@a/prompt {"text":"later","mode":"queue"}
   Referrer-Policy: no-referrer
   X-Content-Type-Options: nosniff
   X-Frame-Options: DENY
-  body: {"key":"<key>","position":8,"waiting":"attic"}
+  body: {"key":"<key>","position":6,"waiting":"attic"}
   studio {"device":"web","action":"forward POST /v1/agents/k3f9a2@a/prompt","status":202,"detail":"waits for attic, key <key>"}
   studio {"device":"web","action":"POST /v1/agents/k3f9a2@a/prompt","status":202}
 web GET /v1/agents/k3f9a2@a/queue
@@ -2011,11 +2011,11 @@ web PUT /v1/agents/k3f9a2@a/rank {"rank": 25}
   Referrer-Policy: no-referrer
   X-Content-Type-Options: nosniff
   X-Frame-Options: DENY
-  body: {"key":"<key>","position":9,"waiting":"attic"}
+  body: {"key":"<key>","position":7,"waiting":"attic"}
   studio {"device":"web","action":"forward PUT /v1/agents/k3f9a2@a/rank","status":202,"detail":"waits for attic, key <key>"}
   studio {"device":"web","action":"PUT /v1/agents/k3f9a2@a/rank","status":202}
 web POST /v1/agents/k3f9a2@a/dismiss
-  -> 202
+  -> 503
   Cache-Control: no-store
   Content-Length: the body's
   Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
@@ -2023,9 +2023,9 @@ web POST /v1/agents/k3f9a2@a/dismiss
   Referrer-Policy: no-referrer
   X-Content-Type-Options: nosniff
   X-Frame-Options: DENY
-  body: {"key":"<key>","position":10,"waiting":"attic"}
-  studio {"device":"web","action":"forward POST /v1/agents/k3f9a2@a/dismiss","status":202,"detail":"waits for attic, key <key>"}
-  studio {"device":"web","action":"POST /v1/agents/k3f9a2@a/dismiss","status":202}
+  body: {"error":"attic is out of reach since <hh:mm>, so the stop was not sent. Try again once attic is back"}
+  studio {"device":"web","action":"forward POST /v1/agents/k3f9a2@a/dismiss","status":503,"detail":"to attic: attic is out of reach since <hh:mm>, so the stop was not sent. Try again once attic is back"}
+  studio {"device":"web","action":"POST /v1/agents/k3f9a2@a/dismiss","status":503}
 web POST /v1/agents/k3f9a2@a/dismiss%3F/interrupt
   -> 400
   Cache-Control: no-store
@@ -2055,7 +2055,7 @@ as:mcp:chief/a1b2c3 POST /v1/agents/k3f9a2@a/prompt {"text":"run the tests","mod
   studio {"device":"mcp:chief/a1b2c3","action":"POST /v1/agents/k3f9a2@a/prompt","status":503}
 as:mcp:chief/a1b2c3 POST /v1/agents/k3f9a2@a/prompt {"text":"later","mode":"queue"}
   -> 202
-  body: {"key":"<key>","position":11,"waiting":"attic"}
+  body: {"key":"<key>","position":8,"waiting":"attic"}
   studio {"device":"mcp:chief/a1b2c3","action":"forward POST /v1/agents/k3f9a2@a/prompt","status":202,"detail":"waits for attic, key <key>"}
   studio {"device":"mcp:chief/a1b2c3","action":"POST /v1/agents/k3f9a2@a/prompt","status":202}
 as:mcp:chief/a1b2c3 GET /v1/agents/k3f9a2@a/queue
@@ -2064,14 +2064,14 @@ as:mcp:chief/a1b2c3 GET /v1/agents/k3f9a2@a/queue
   studio {"device":"mcp:chief/a1b2c3","action":"forward GET /v1/agents/k3f9a2@a/queue","status":503,"detail":"to attic: attic is out of reach"}
 as:mcp:chief/a1b2c3 PUT /v1/agents/k3f9a2@a/rank {"rank": 25}
   -> 202
-  body: {"key":"<key>","position":12,"waiting":"attic"}
+  body: {"key":"<key>","position":9,"waiting":"attic"}
   studio {"device":"mcp:chief/a1b2c3","action":"forward PUT /v1/agents/k3f9a2@a/rank","status":202,"detail":"waits for attic, key <key>"}
   studio {"device":"mcp:chief/a1b2c3","action":"PUT /v1/agents/k3f9a2@a/rank","status":202}
 as:mcp:chief/a1b2c3 POST /v1/agents/k3f9a2@a/dismiss
-  -> 202
-  body: {"key":"<key>","position":13,"waiting":"attic"}
-  studio {"device":"mcp:chief/a1b2c3","action":"forward POST /v1/agents/k3f9a2@a/dismiss","status":202,"detail":"waits for attic, key <key>"}
-  studio {"device":"mcp:chief/a1b2c3","action":"POST /v1/agents/k3f9a2@a/dismiss","status":202}
+  -> 503
+  body: {"error":"attic is out of reach since <hh:mm>, so the stop was not sent. Try again once attic is back"}
+  studio {"device":"mcp:chief/a1b2c3","action":"forward POST /v1/agents/k3f9a2@a/dismiss","status":503,"detail":"to attic: attic is out of reach since <hh:mm>, so the stop was not sent. Try again once attic is back"}
+  studio {"device":"mcp:chief/a1b2c3","action":"POST /v1/agents/k3f9a2@a/dismiss","status":503}
 as:mcp:chief/a1b2c3 POST /v1/agents/k3f9a2@a/dismiss%3F/interrupt
   -> 400
   body: {"error":"bad path"}
@@ -2082,14 +2082,15 @@ as:mcp:chief/a1b2c3 POST /v1/agents/k3f9a2@a/dismiss%3F/interrupt
 local GET /local/outbox
   -> 200
   Agents-Deck-Version: 0.6.0
+  Content-Length: the body's
   Content-Type: application/json
-  body: 1967 bytes, sha256 11505951254f09c0d3cc756b206fa9789f0d58971cbbe2f9b5df495276aa77d0
+  body: 1454 bytes, sha256 71e2c6b2117ce2807086e5c84518728bbaf329bf639c7b73e3adc6e33068bd6a
 local GET /local/machines
   -> 200
   Agents-Deck-Version: 0.6.0
   Content-Length: the body's
   Content-Type: application/json
-  body: {"machines":[{"name":"attic","reachable":false,"awaySince":"<now>","version":"0.6.0","waiting":13,"address":"127.0.0.1:<port>","joined":"<now>","lastSeen":"<now>","scope":"admin"}],"name":"studio"}
+  body: {"machines":[{"name":"attic","reachable":false,"awaySince":"<now>","version":"0.6.0","waiting":9,"address":"127.0.0.1:<port>","joined":"<now>","lastSeen":"<now>","scope":"admin"}],"name":"studio"}
 local POST /local/outbox/cancel {"key":"<key>"}
   -> 204
   Agents-Deck-Version: 0.6.0
@@ -2104,5 +2105,6 @@ local POST /local/outbox/cancel {"key":"<key>"}
 local GET /local/outbox
   -> 200
   Agents-Deck-Version: 0.6.0
+  Content-Length: the body's
   Content-Type: application/json
-  body: 1805 bytes, sha256 aa6bb4c95167b719e45e1651288e0a084487000b2c434288a1abdca796677f73
+  body: 1292 bytes, sha256 2f55c2453c0f520c1694271afaaa575ea40d019eacf6691d6ed682f76a33405d

@@ -134,7 +134,7 @@ func (s *Service) Forward(ctx context.Context, by access.Caller, method, urlPath
 	switch {
 	case errors.As(err, &away) && method != "GET":
 		// Reads keep their short "<machine> is out of reach".
-		words := machine.Refusal(name, rest, away.Since.In(p.zone()), p.now(), away.NoAnswer)
+		words := machine.Refusal(name, rest, away.Why, away.Since.In(p.zone()), p.now())
 		return Sent{Machine: name}, &AwayError{Machine: name, Err: errors.New(words)}
 	case err != nil:
 		return Sent{Machine: name}, &AwayError{Machine: name, Err: err}

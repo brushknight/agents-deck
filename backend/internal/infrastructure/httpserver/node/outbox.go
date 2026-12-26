@@ -15,6 +15,7 @@ package node
 //	outbox-seen/<machine>.json           keys this machine ran for <machine>, with the answers
 
 import (
+	"bytes"
 	"context"
 	"crypto/rand"
 	"encoding/hex"
@@ -25,11 +26,13 @@ import (
 	"io/fs"
 	"log"
 	"net/http"
+	"net/http/httptrace"
 	"os"
 	"path/filepath"
 	"sort"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/brushknight/agents-deck/backend/internal/application/devices"
@@ -372,40 +375,97 @@ func (m *Manager) unsure(key string) machines.Answer {
 	return machines.Answer{Key: key, Code: http.StatusConflict, Body: b, At: m.clock().UTC()}
 }
 
+// ActTimeout is how long a live call waits for the other machine's answer.
+var ActTimeout = 30 * time.Second
+
 // Forward runs a call on another machine: now, over this machine's dial,
-// when it is reachable. When it isn't (or the live call doesn't get
-// through), a call that may wait (the away rule, domain/machine.MayWait)
-// waits in the outbox, with the same key so it can't run twice; queued is
-// the waiting call and its place in line. One that may not wait is not
-// kept: *machines.OutOfReach, with since when.
+// when it is reachable. When it isn't (or the live call doesn't run), a
+// call that may wait (the away rule, domain/machine.MayWait) waits in the
+// outbox, with the same key so it can't run twice; queued is the waiting
+// call and its place in line. One that may not wait is not kept:
+// *machines.OutOfReach, saying why.
 func (m *Manager) Forward(ctx context.Context, machine string, call machines.Call, wait bool) (a machines.Answer, queued *machines.Call, position int, err error) {
 	k := make([]byte, 8)
 	if _, err := rand.Read(k); err != nil {
 		return machines.Answer{}, nil, 0, err
 	}
 	call.Key = hex.EncodeToString(k)
-	tried := false // the call went out live: it may have run there
-	if m.reachable(machine) {
-		c, x, err := m.linkClient(machine)
-		if err == nil {
-			cctx, cancel := context.WithTimeout(ctx, 30*time.Second)
-			call.At = m.clock().UTC()
-			_, err = post(cctx, c, "https://"+x.Address+"/node/v1/act", call, &a)
-			cancel()
-			if err == nil {
-				return a, nil, 0, nil
-			}
-			tried = true
+	why := machinerule.Away
+	// A call that may wait goes behind the ones already waiting, never past
+	// them: the machine shows as reachable again (its heartbeat answered)
+	// before the outbox has been sent, and a live call then would overtake
+	// the older queued prompts.
+	if m.reachable(machine) && !(wait && m.Pending(machine) > 0) {
+		var done bool
+		a, done, why = m.act(ctx, machine, call)
+		if done {
+			return a, nil, 0, nil
 		}
 	}
 	if !wait {
-		return machines.Answer{}, nil, 0, &machines.OutOfReach{Machine: machine, Since: m.awaySince(machine), NoAnswer: tried}
+		since := time.Time{}
+		if why == machinerule.Away {
+			since = m.awaySince(machine)
+		}
+		return machines.Answer{}, nil, 0, &machines.OutOfReach{Machine: machine, Since: since, Why: why}
 	}
 	c, err := m.enqueue(machine, call)
 	if err != nil {
 		return machines.Answer{}, nil, 0, err
 	}
 	return machines.Answer{}, &c, m.Pending(machine), nil
+}
+
+// act sends one call live (POST /node/v1/act). done: the other machine
+// answered for the call, and a is that answer; that includes a refusal
+// such as its 403 when this machine is no longer in its workspace, which
+// goes back to the caller as it is. Else why says what happened, which
+// decides the words for a call that may not wait:
+//   - the request never left (no connection, TLS failed): Away;
+//   - it left and no answer came back in time (or not one that reads): NoAnswer,
+//     it may have run there;
+//   - the machine said 503, it can't keep which calls ran: NotKept, it did not run.
+func (m *Manager) act(ctx context.Context, machine string, call machines.Call) (a machines.Answer, done bool, why machinerule.Why) {
+	c, x, err := m.linkClient(machine)
+	if err != nil {
+		return a, false, machinerule.Away
+	}
+	call.At = m.clock().UTC()
+	b, err := json.Marshal(call)
+	if err != nil {
+		return a, false, machinerule.Away
+	}
+	cctx, cancel := context.WithTimeout(ctx, ActTimeout)
+	defer cancel()
+	var wrote atomic.Bool
+	cctx = httptrace.WithClientTrace(cctx, &httptrace.ClientTrace{WroteRequest: func(httptrace.WroteRequestInfo) { wrote.Store(true) }})
+	req, _ := http.NewRequestWithContext(cctx, http.MethodPost, "https://"+x.Address+"/node/v1/act", bytes.NewReader(b))
+	req.Header.Set("Content-Type", "application/json")
+	resp, err := c.Do(req)
+	if err != nil {
+		if wrote.Load() {
+			return a, false, machinerule.NoAnswer
+		}
+		return a, false, machinerule.Away
+	}
+	defer resp.Body.Close()
+	body, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+	switch {
+	case err != nil:
+		return a, false, machinerule.NoAnswer
+	case resp.StatusCode == http.StatusServiceUnavailable:
+		return a, false, machinerule.NotKept
+	case resp.StatusCode >= 300:
+		a = machines.Answer{Key: call.Key, Code: resp.StatusCode, At: m.clock().UTC()}
+		if json.Valid(body) {
+			a.Body = body
+		}
+		return a, true, 0
+	}
+	if json.Unmarshal(body, &a) != nil {
+		return machines.Answer{}, false, machinerule.NoAnswer
+	}
+	return a, true, 0
 }
 
 // awaySince is when this machine last reached name, while it can't; zero

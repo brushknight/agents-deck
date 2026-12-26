@@ -90,8 +90,8 @@ func TestMachinesListedOverHTTP(t *testing.T) {
 	ra.down()
 	rb.down()
 	waitFor(t, "attic out of reach", node.AwayAfter+time.Second, func() bool { return !reachable(a, "attic") })
-	if w := post(t, h, "/v1/agents/k3f9a2@a/dismiss", ``); w.Code != http.StatusAccepted {
-		t.Fatalf("dismiss while apart: %d %s", w.Code, w.Body)
+	if w := post(t, h, "/v1/agents/k3f9a2@a/move", `{"slot":3}`); w.Code != http.StatusAccepted {
+		t.Fatalf("move while apart: %d %s", w.Code, w.Body)
 	}
 	for _, path := range []string{"/local/machines", "/v1/machines"} {
 		var l machinesList
@@ -110,7 +110,7 @@ func TestMachinesListedOverHTTP(t *testing.T) {
 		t.Fatalf("GET /local/outbox: %d %+v", code, outbox)
 	}
 	if o := outbox.Outbox[0]; o.Machine != "attic" || len(o.Waiting) != 1 || o.Waiting[0].Method != "POST" ||
-		o.Waiting[0].Path != "/v1/agents/k3f9a2/dismiss" || o.Waiting[0].By != "local@studio" || o.Waiting[0].Key == "" {
+		o.Waiting[0].Path != "/v1/agents/k3f9a2/move" || o.Waiting[0].By != "local@studio" || o.Waiting[0].Key == "" {
 		t.Fatalf("waiting for attic: %+v", o)
 	}
 }

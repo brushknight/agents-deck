@@ -12,6 +12,8 @@ import (
 	"context"
 	"encoding/json"
 	"time"
+
+	"github.com/brushknight/agents-deck/backend/internal/domain/machine"
 )
 
 // State is what this machine knows about another one right now
@@ -69,14 +71,14 @@ type Machines interface {
 	Forward(ctx context.Context, machine string, c Call, wait bool) (a Answer, waiting *Call, position int, err error)
 }
 
-// OutOfReach: a call that may not wait was not sent, because Machine can't
-// be reached. Since is when it went out of reach (zero: not known yet).
-// NoAnswer: the link looked up and the call went, but no answer came back
-// in time, so it may have run there.
+// OutOfReach: a call that may not wait did not run, and was not kept.
+// Since is when Machine went out of reach (zero: not known yet, or it looked
+// reachable); Why says what happened (the call never left, it got no answer
+// in time, or the machine couldn't keep which calls ran).
 type OutOfReach struct {
-	Machine  string
-	Since    time.Time
-	NoAnswer bool
+	Machine string
+	Since   time.Time
+	Why     machine.Why
 }
 
 func (e *OutOfReach) Error() string { return e.Machine + " is out of reach" }

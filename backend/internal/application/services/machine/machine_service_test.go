@@ -63,7 +63,7 @@ func TestService_ForwardSendsWhoAskedAndTheirScope(t *testing.T) {
 func TestService_ForwardWhileApart(t *testing.T) {
 	f := &fakeMachines{away: true}
 	by := access.Caller{Kind: access.KindLocal}.Holding(access.Admin, access.Local)
-	sent, err := service(f).Forward(context.Background(), by, "POST", "/v1/agents/b7c1d0@a/dismiss", "b7c1d0@a", body(""))
+	sent, err := service(f).Forward(context.Background(), by, "POST", "/v1/agents/b7c1d0@a/move", "b7c1d0@a", body(`{"slot":3}`))
 	if err != nil || sent.Waiting == nil || sent.Position != 1 || sent.Machine != "attic" {
 		t.Fatalf("change: %+v %v", sent, err)
 	}
@@ -73,7 +73,7 @@ func TestService_ForwardWhileApart(t *testing.T) {
 		t.Fatalf("read: %v", err)
 	}
 	f.fail = errors.New("disk full")
-	if _, err := service(f).Forward(context.Background(), by, "POST", "/v1/agents/b7c1d0@a/dismiss", "b7c1d0@a", body("")); !errors.As(err, &away) {
+	if _, err := service(f).Forward(context.Background(), by, "POST", "/v1/agents/b7c1d0@a/move", "b7c1d0@a", body(`{"slot":3}`)); !errors.As(err, &away) {
 		t.Fatalf("outbox failed: %v", err)
 	}
 }

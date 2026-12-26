@@ -126,9 +126,9 @@ func TestIndexSingleMachineUnchanged(t *testing.T) {
 func TestRemoteAgentActionWaits(t *testing.T) {
 	_, b, _, _, _ := pair(t)
 	w := httptest.NewRecorder()
-	b.s.UnixHandler(nil).ServeHTTP(w, httptest.NewRequest("POST", "/v1/agents/k3f9a2@s/dismiss", nil))
+	b.s.UnixHandler(nil).ServeHTTP(w, httptest.NewRequest("POST", "/v1/agents/k3f9a2@s/move", strings.NewReader(`{"slot":3}`)))
 	if w.Code != http.StatusAccepted || !strings.Contains(w.Body.String(), `"waiting":"studio"`) {
-		t.Fatalf("dismiss: %d %s", w.Code, w.Body)
+		t.Fatalf("move: %d %s", w.Code, w.Body)
 	}
 	w = httptest.NewRecorder()
 	b.s.UnixHandler(nil).ServeHTTP(w, httptest.NewRequest("POST", "/v1/agents/k3f9a2@s/interrupt", nil))
