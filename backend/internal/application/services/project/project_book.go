@@ -257,7 +257,7 @@ func (b *Book) FirstPrompt(s Started, send agentsvc.FirstSend, q agentsvc.FirstQ
 // ---- MCP's view of the list (controller.ProjectBook) -------------------------------
 
 func info(p project.Project) controller.ProjectInfo {
-	i := controller.ProjectInfo{ID: p.ID, Name: p.Name, Folders: p.Paths, Tool: p.Tool, Account: p.Account}
+	i := controller.ProjectInfo{ID: p.ID, Name: p.Name, Folders: p.Paths, Tool: p.Tool, Account: p.Account, Tags: p.Tags}
 	for _, f := range p.Elsewhere {
 		i.Elsewhere = append(i.Elsewhere, controller.MachineFolder{Machine: f.Machine, Folder: f.Folder})
 	}

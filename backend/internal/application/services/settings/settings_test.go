@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/brushknight/agents-deck/backend/internal/domain/placement"
 	"io"
 	"maps"
 	"strings"
@@ -387,5 +388,50 @@ func TestOnAway(t *testing.T) {
 	s.Workspace, s.WorkspaceOff = nil, "the shared feed (feed.db) can't be opened"
 	if _, err := patch(s, `{"onAway":"ask"}`); err == nil || cfg.cfg["onAway"] != "nothing" {
 		t.Fatalf("while the feed is off: %v, config %v", err, cfg.cfg["onAway"])
+	}
+}
+
+type placementFake struct {
+	r placement.Rules
+}
+
+func (p *placementFake) Placement() placement.Rules { return p.r }
+func (p *placementFake) SetStartOn(m string) error  { p.r.Default = m; return nil }
+func (p *placementFake) SetStartTag(t, m string) error {
+	if p.r.Tags == nil {
+		p.r.Tags = map[string]string{}
+	}
+	if m == "" {
+		delete(p.r.Tags, t)
+	} else {
+		p.r.Tags[t] = m
+	}
+	return nil
+}
+
+// Where new agents start: a workspace setting naming one of its machines.
+func TestPlacementSettings(t *testing.T) {
+	s, _, _, _ := rig()
+	if _, err := patch(s, `{"startOn":"attic"}`); err == nil {
+		t.Fatal("set with no workspace")
+	}
+	p := &placementFake{}
+	s.Placement, s.Machines = p, func() []string { return []string{"studio", "attic"} }
+	if _, err := patch(s, `{"startOn":"attic","startByTag":{"ios":"studio","web":"attic"}}`); err != nil {
+		t.Fatal(err)
+	}
+	if st := s.Now(); st.StartOn != "attic" || st.StartByTag["ios"] != "studio" || len(st.StartByTag) != 2 {
+		t.Fatalf("%+v %+v", st.StartOn, st.StartByTag)
+	}
+	if _, err := patch(s, `{"startByTag":{"web":null},"startOn":""}`); err != nil || len(p.r.Tags) != 1 || p.r.Default != "" {
+		t.Fatalf("%v %+v", err, p.r)
+	}
+	for _, bad := range []string{`{"startOn":"cellar"}`, `{"startByTag":{"ios":"cellar"}}`, `{"startByTag":{"a tag":"attic"}}`} {
+		if _, err := patch(s, bad); err == nil {
+			t.Errorf("%s passed", bad)
+		}
+	}
+	if s.Now().StartByTag == nil {
+		t.Error("startByTag is null, want {}")
 	}
 }

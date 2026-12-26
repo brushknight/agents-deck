@@ -141,6 +141,8 @@ the project index), so a change made on another machine redraws the screens here
 | `link` | `pairs` | set of `<id>@<machine> <id>@<machine>`, the smaller first | add wins |
 | `map` | `spot/<id>@<machine>` | `{"x", "y", "hand", "laid", "project"}` | register per tile, ranked (below) |
 | `setting` | `onAway` | `"ask"` or `"nothing"` | register |
+| `setting` | `startOn` | a machine's name: where new agents of a project start | register |
+| `setting` | `startByTag/<tag>` | a machine's name: where agents of projects with the tag start | register, one per tag |
 
 - **Map tiles rank before they are timed.** A spot placed by hand (`hand`) or laid out by Tidy up
   (`laid`), and a removed one, rank 2 (only the agent's own machine removes a spot: `save` and Tidy

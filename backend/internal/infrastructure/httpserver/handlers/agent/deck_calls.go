@@ -60,6 +60,10 @@ func startCall(ctx context.Context, b *bus.Bus, by access.Caller, _, _ string, b
 		out["machine"] = s.Machine
 		note += " on " + s.Machine
 	}
+	if s.Why != "" {
+		out["why"] = s.Why
+		note += " (" + s.Why + ")"
+	}
 	return httpapi.Answer{Code: http.StatusAccepted, Body: out, Note: note}
 }
 

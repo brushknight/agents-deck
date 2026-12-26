@@ -400,7 +400,7 @@ var mcpTools = []Tool{
 			"title":   prop("string", "Name on the deck (default: the project's or the folder's name)."),
 			"account": prop("string", "claude only: the Claude account to run in, when several are set up (default: the project's, or the default one)."),
 			"prompt":  prop("string", "The first task to send once it is ready (optional)."),
-			"machine": prop("string", "The machine of the workspace to start it on, its name or tag (default: this computer, or for a project with no folder here, a machine that has one; list_agents shows each agent's machine)."),
+			"machine": prop("string", "The machine of the workspace to start it on, its name or tag (default: for a project, the machine the workspace's rules pick among those with a folder of it, and the result's why says why; else this computer. list_agents shows each agent's machine)."),
 		})},
 	{Name: "list_sessions", Title: "List other sessions",
 		Description: "Claude sessions running on this computer that the deck didn't start (in other terminals, or in the background), " +
@@ -852,6 +852,9 @@ func toolStartAgent(s *Server, who devices.Device, a mcpArgs) (string, error) {
 	if started.Machine != "" {
 		log.Printf("mcp: %s started agent %s (%s) on %s", who.Name, id, tool, started.Machine)
 		res := map[string]any{"agent_id": id, "machine": started.Machine, "started": true, "prompted": started.Prompted}
+		if started.Why != "" {
+			res["why"] = started.Why
+		}
 		if started.Prompted {
 			res["note"] = started.Machine + " types in the first prompt once the agent is ready, or queues it while the agent asks something first"
 		} else {
@@ -862,7 +865,11 @@ func toolStartAgent(s *Server, who devices.Device, a mcpArgs) (string, error) {
 	st, _ := s.d().Ctl.(controller.Starter)
 	log.Printf("mcp: %s started agent %s (%s)", who.Name, id, tool)
 	if first == "" {
-		return asJSON(map[string]any{"agent_id": id, "started": true, "note": "started; send it a task with send_prompt once list_agents shows it idle"}), nil
+		res := map[string]any{"agent_id": id, "started": true, "note": "started; send it a task with send_prompt once list_agents shows it idle"}
+		if started.Why != "" {
+			res["why"] = started.Why
+		}
+		return asJSON(res), nil
 	}
 	// As every start (agentsvc.SendFirst): typed in once it is ready, or
 	// queued while it asks something first, as POST /v1/agents/{id}/prompt.

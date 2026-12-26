@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"slices"
 	"strings"
 	"text/tabwriter"
 	"time"
@@ -23,7 +24,12 @@ const machinesUsage = `usage: agentctl machines                      the machine
        agentctl machines remove <name>        take a machine out (it is told when it can be reached)
        agentctl machines leave                take this machine out of the workspace
        agentctl machines waiting              calls waiting for a machine out of reach, and recent answers
-       agentctl machines cancel <key>         take a waiting call back before it goes`
+       agentctl machines cancel <key>         take a waiting call back before it goes
+       agentctl machines start-on [<machine> | here]
+                                              where new agents of a project start (with a folder
+                                              there); here: the machine you start them from
+       agentctl machines start-on --tag <tag> <machine> | none
+                                              agents of projects with the tag start on the machine`
 
 func machinesCmd(args []string) error {
 	if len(args) == 0 {
@@ -100,6 +106,8 @@ func machinesCmd(args []string) error {
 		}
 		fmt.Println("cancelled: it won't be sent")
 		return nil
+	case "start-on":
+		return startOnCmd(args[1:])
 	case "leave":
 		var r struct{ Left []string }
 		if err := callTimeout("POST", "/local/machines/leave", nil, &r, 60*time.Second); err != nil {
@@ -179,4 +187,58 @@ func scopeWords(s string) string {
 		return "answer and prompt agents (act)"
 	}
 	return s
+}
+
+// startOnCmd is agentctl machines start-on: the workspace's rules for
+// where new agents of a project start (PATCH /admin/v1/settings startOn,
+// startByTag); with no rule given, it shows them.
+func startOnCmd(args []string) error {
+	var set map[string]any
+	switch {
+	case len(args) == 0:
+	case len(args) == 1 && !strings.HasPrefix(args[0], "-"):
+		m := args[0]
+		if m == "here" {
+			m = ""
+		}
+		set = map[string]any{"startOn": m}
+	case len(args) == 3 && (args[0] == "--tag" || args[0] == "-tag"):
+		m := args[2]
+		if m == "none" {
+			m = ""
+		}
+		set = map[string]any{"startByTag": map[string]string{args[1]: m}}
+	default:
+		return errors.New(machinesUsage)
+	}
+	var st struct {
+		StartOn    string
+		StartByTag map[string]string
+	}
+	if set != nil {
+		var res struct{ Settings json.RawMessage }
+		if err := adminCall("PATCH", "/admin/v1/settings", set, &res); err != nil {
+			return err
+		}
+		if json.Unmarshal(res.Settings, &st) != nil {
+			return adminCall("GET", "/admin/v1/settings", nil, &st)
+		}
+	} else if err := adminCall("GET", "/admin/v1/settings", nil, &st); err != nil {
+		return err
+	}
+	if st.StartOn == "" {
+		fmt.Println("new agents of a project start on the machine you start them from, when it has a folder of the project")
+	} else {
+		fmt.Printf("new agents of a project start on %s, when it has a folder of the project\n", st.StartOn)
+	}
+	tags := make([]string, 0, len(st.StartByTag))
+	for t := range st.StartByTag {
+		tags = append(tags, t)
+	}
+	slices.Sort(tags)
+	for _, t := range tags {
+		fmt.Printf("projects tagged %s start on %s\n", t, st.StartByTag[t])
+	}
+	fmt.Println("otherwise: the machine with a folder of the project and the fewest agents running")
+	return nil
 }

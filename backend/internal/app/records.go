@@ -216,6 +216,7 @@ func (m *RecordsModule) admin(adm *admin.Admin) {
 	}
 	adm.ProjectStore = m.Projects
 	adm.Workspace = m.Settings
+	adm.Placement = m.Settings
 	adm.FolderProblem = m.Projects.Unusable
 }
 
@@ -295,6 +296,7 @@ func (m *RecordsModule) watch(r *runner, srv *server.Server, adm *admin.Admin, c
 		return
 	}
 	w := m.settle(adm, configOnAway)
+	srv.Placement = m.Settings.Placement // where new agents of a project start
 	events := srv.Notifier()
 	r.run("shared records", w.Run)
 	r.run("shared records: machines", func(ctx context.Context) {

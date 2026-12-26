@@ -23,6 +23,7 @@ import (
 	"syscall"
 	"text/tabwriter"
 	"time"
+	"unicode/utf8"
 
 	"github.com/brushknight/agents-deck/backend/internal/application/devices"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/controller"
@@ -52,8 +53,9 @@ Agents
   agentctl new [dir] -p <project> [--on <machine>]
   agentctl new <dir> --on <machine>
                                  start it in a project's folder (dir picks one of them), or on
-                                 another machine of the workspace (dir: a full path there). A
-                                 project with no folder here starts where it has one
+                                 another machine of the workspace (dir: a full path there). With
+                                 no --on, a project's agent starts where the workspace's rules say
+                                 (agentctl machines start-on), and it says why
   agentctl restart <agent>... [--force] [--dry-run] | --all-idle [--dry-run]
                                  restart agents on their own conversation (claude --resume), so their
                                  connectors and tools load again; idle ones only unless --force. It
@@ -159,9 +161,10 @@ Everything else
   agentctl status [--json]       is the service running, does it start at login, where are its files
   agentctl doctor                is this computer ready to run agents: shell, tmux, tools, service,
                                  linger (Linux), network; says how to fix what's missing
-  agentctl machines [invite | join <address> <code> | remove <name> | leave]
+  agentctl machines [invite | join <address> <code> | remove <name> | leave | start-on]
                                  the machines of a multi-node workspace: list them, make a one-time
-                                 join code, join another machine's workspace, take one out
+                                 join code, join another machine's workspace, take one out, say
+                                 where new agents of a project start
   agentctl telegram [--bridge <id>] [setup | chats | link <agent> [--chat <c>] | unlink [--chat <c>] |
                     answers telegram|mirror --chat <c> | approve [--chat <c>] [--yes] | deny [--chat <c>] |
                     ack [<alert>] | drop [--chat <c>] | forget --chat <c> | pair | user <id> | off]
@@ -472,19 +475,26 @@ func startVia(dir, proj, on, title, tool, account string, detached bool) error {
 		return fmt.Errorf("give the folder's full path on %s: agentctl new <folder> --on %s", on, on)
 	}
 	var res struct {
-		ID, Machine, Folder string
-		Prompted            bool
+		ID, Machine, Folder, Why string
+		Prompted                 bool
 	}
 	body := map[string]string{"project": proj, "folder": folder, "title": title, "tool": tool, "account": account, "machine": on}
 	if err := callTimeout("POST", "/v1/agents", body, &res, resumeTimeout); err != nil {
 		return err
 	}
+	why := ""
+	if res.Why != "" { // where a project's new agent starts, when no machine was named
+		why = " (" + printable(oneLine(res.Why)) + ")"
+	}
 	if res.Machine != "" {
-		fmt.Printf("started %s on %s in %s\n", res.ID, res.Machine, res.Folder)
+		fmt.Printf("started %s on %s in %s%s\n", res.ID, res.Machine, res.Folder, why)
 		if !detached {
 			fmt.Printf("it runs on %s: open it there with agentctl attach, or follow it here with agentctl ls\n", res.Machine)
 		}
 		return nil
+	}
+	if why != "" {
+		fmt.Fprintf(os.Stderr, "starting %s here in %s%s\n", res.ID, res.Folder, why)
 	}
 	if detached {
 		fmt.Println(res.ID)
@@ -955,6 +965,18 @@ func listName(s string) string {
 		return "-"
 	}
 	return s
+}
+
+// printable is s without control characters (C0, DEL, C1): words that
+// can come from another machine (a project's name) carry no escape
+// sequence to this terminal.
+func printable(s string) string {
+	return strings.Map(func(r rune) rune {
+		if r < 0x20 || r == 0x7f || r >= 0x80 && r <= 0x9f || r == utf8.RuneError {
+			return -1
+		}
+		return r
+	}, s)
 }
 
 // oneLine joins a text's lines and runs of spaces.

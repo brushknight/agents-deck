@@ -117,6 +117,13 @@ type Settings struct {
 	// is out of reach for a while, "ask" or "nothing". A workspace
 	// setting: the same on every machine.
 	OnAway string `json:"onAway"`
+
+	// StartOn is the machine new agents of a project start on when it
+	// has a folder there; "" for the machine they are started from. A
+	// workspace setting (placement.Rules).
+	StartOn string `json:"startOn"`
+	// StartByTag sends the agents of projects with a tag to a machine.
+	StartByTag map[string]string `json:"startByTag"`
 }
 
 // Now is every setting as config.json and this computer have it now.
@@ -155,6 +162,14 @@ func (s *Service) Now() Settings {
 	st.Wifi.SSID = s.host.WifiSSID()
 	st.CLI = s.machine.CLI.State()
 	st.OnAway = OnAwayOf(cfg, s.Workspace)
+	st.StartByTag = map[string]string{}
+	if s.Placement != nil {
+		r := s.Placement.Placement()
+		st.StartOn = r.Default
+		for t, m := range r.Tags {
+			st.StartByTag[t] = m
+		}
+	}
 	if s.host.HasRegistry() {
 		st.Magic = s.host.Magic().WithDefaults()
 	}

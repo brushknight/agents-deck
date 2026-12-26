@@ -189,6 +189,9 @@ type ProjectInfo struct {
 	// Elsewhere is its folders on the other machines of the workspace, as
 	// written there; Folders are this machine's.
 	Elsewhere []MachineFolder `json:"elsewhere,omitempty"`
+	// Tags are its tags (`ios`, `web`): where its new agents start can
+	// follow them (placement).
+	Tags []string `json:"tags,omitempty"`
 }
 
 // MachineFolder is a project folder on another machine of the workspace.

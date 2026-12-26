@@ -75,7 +75,10 @@ func (s *Server) linkService() *linksvc.Service {
 // startParts is what start and restart work on: what the controller can do,
 // and the project list.
 func (s *Server) startParts() agentsvc.StartParts {
-	p := agentsvc.StartParts{Projects: s.Projects, Machines: s.machinesPart()}
+	p := agentsvc.StartParts{Projects: s.Projects, Machines: s.machinesPart(), Placement: s.Placement}
+	if s.Node != nil {
+		p.Load = s.agentsOn
+	}
 	p.Starter, _ = s.Ctl.(controller.Starter)
 	if p.Starter != nil {
 		p.First = s.firstLater
@@ -175,3 +178,22 @@ func (t busTraffic) Agent(ctx context.Context, by access.Caller, id string) {
 // LockWait is dispatchWait: how long a command from a transport with no
 // client to end it waits for an agent another action holds (MCP's Core).
 func (s *Server) LockWait() time.Duration { return dispatchWait }
+
+// agentsOn is how many agents run on each machine of the workspace, as
+// this deck knows them (its own under its name): a new agent of a project
+// goes to the one with the fewest when no rule picks another.
+func (s *Server) agentsOn() map[string]int {
+	self := s.machineService().Self()
+	n := map[string]int{}
+	for _, a := range s.DeckModel().Snapshot().Agents {
+		if a.Status == model.Exited || a.Lost {
+			continue
+		}
+		m := a.Machine
+		if m == "" {
+			m = self
+		}
+		n[m]++
+	}
+	return n
+}
