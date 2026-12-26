@@ -790,7 +790,7 @@ class _AgentDetailState extends State<AgentDetail> {
               MachineLetter(
                 key: const Key('agent-machine'),
                 name: a.machine,
-                color: a.machineColor,
+                color: machineColorIndex(a.machineColor),
                 off: !a.reachable,
                 size: 16,
               ),

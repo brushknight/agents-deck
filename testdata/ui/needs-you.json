@@ -124,6 +124,11 @@
       "asksYou": false,
       "onNeedsYouScreen": true,
       "ask": null
+    },
+    "idle-machine-tie": {
+      "asksYou": false,
+      "onNeedsYouScreen": false,
+      "ask": null
     }
   }
 }

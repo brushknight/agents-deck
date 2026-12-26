@@ -93,7 +93,7 @@ struct Agent {
   char account[16];         // TILE: its Claude account's name; "" while only one is set up
   uint8_t accountColor;     // index into kHatColors
   // TILE, multi-machine: its machine's letter (the name's first, upper case;
-  // 0 on a deck of one), that machine's colour (0..7, kMachineRgb in
+  // 0 on a deck of one), that machine's colour (0..7, machineRgb in
   // deck_ui.h), remote (it runs on another machine) and gone (that machine
   // is out of reach: this is its last known state, drawn grey).
   char machineLetter;

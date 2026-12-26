@@ -107,11 +107,11 @@ const deck_tile_t *deck_tiles_first_waiting(const deck_tiles_t *t);
 /* The index of the tile's primary option, or -1. */
 int deck_tile_primary(const deck_tile_t *tile);
 
-/* "running", "waiting", ... for logs and small screens. */
 /* A machine's colour as 0xRRGGBB, the same palette as every other screen
  * (docs/protocol.md, Machines); out of range gives colour 0. */
 uint32_t deck_machine_rgb(uint8_t color);
 
+/* "running", "waiting", ... for logs and small screens. */
 const char *deck_status_name(agentsdeck_link_v1_Status status);
 
 #ifdef __cplusplus

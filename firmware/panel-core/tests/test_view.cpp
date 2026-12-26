@@ -72,6 +72,16 @@ int main() {
     assert(c.waiting == 2 && c.error == 1 && c.hungry == 1 && c.running == 5);
   }
 
+  // The 1.8" header leaves out agents of a machine out of reach (their
+  // status is only the last known one).
+  {
+    Fleet f = fleetOf({mk("a", Status::Running), mk("b", Status::Waiting), mk("c", Status::Running), mk("d", Status::Waiting)});
+    f.agents[2].gone = f.agents[3].gone = true;
+    const Counts all = countFleet(f), live = countReachable(f);
+    assert(all.running == 2 && all.waiting == 2);
+    assert(live.running == 1 && live.waiting == 1);
+  }
+
   // button hold
   {
     Fleet f = fleetOf({mk("a", Status::Running), mk("b", Status::Waiting), mk("c", Status::Idle)});

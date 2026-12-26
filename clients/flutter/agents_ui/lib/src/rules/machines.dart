@@ -50,7 +50,7 @@ extension MachinesOf on AgentsState {
       final had = byName[a.machine];
       byName[a.machine] = DeckMachine(
         name: a.machine,
-        color: had?.color ?? a.machineColor,
+        color: had?.color ?? machineColorIndex(a.machineColor),
         reachable: (had?.reachable ?? true) && a.reachable,
       );
     }
@@ -69,10 +69,14 @@ extension MachinesOf on AgentsState {
       ? null
       : DeckMachine(
           name: a.machine,
-          color: a.machineColor,
+          color: machineColorIndex(a.machineColor),
           reachable: a.reachable,
         );
 }
+
+/// A machine's colour number as screens draw it: 0 to 7, anything else 0
+/// (the web's colorOf and the boards do the same; [machineColorOf] draws it).
+int machineColorIndex(int n) => n >= 0 && n < 8 ? n : 0;
 
 /// Its machine is out of reach: the deck shows its last known state, grey,
 /// and says so. It still counts in "Needs you" when it asks.

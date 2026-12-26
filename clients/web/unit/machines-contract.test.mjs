@@ -36,7 +36,7 @@ function machinesNow() {
     const away = m.awayOf(a);
     agents[a.id] = {
       letter: m.letterOf(a.machine),
-      color: a.machineColor || 0,
+      color: m.colorOf(a.machineColor),
       away,
       tile: away ? m.awayWord(ms) : words.tileMeta(a, NOW),
     };

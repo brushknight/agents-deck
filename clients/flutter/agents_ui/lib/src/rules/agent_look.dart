@@ -76,7 +76,7 @@ class AgentLook {
   /// A tile whose machine is out of reach, whatever its status.
   static const away = AgentLook(
     fill: DeckHud.panel,
-    body: DeckTokens.edge,
+    body: DeckTokens.rule,
     label: DeckHud.dim,
     meta: DeckHud.dim,
     chip: DeckTokens.rule,

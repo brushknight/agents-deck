@@ -216,7 +216,7 @@ static inline void greyOut(Canvas& c, int x, int y, int w, int h, uint16_t bg) {
       const uint16_t v = c.dec(p);
       const int r = (v >> 11) * 255 / 31, g = ((v >> 5) & 63) * 255 / 63, b = (v & 31) * 255 / 31;
       const uint8_t l = (uint8_t)((r * 54 + g * 183 + b * 19) >> 8);
-      p = c.enc(blend565(bg, rgb565(l, l, l), 8));
+      p = c.enc(blend565(bg, rgb565(l, l, l), 7));
     }
 }
 

@@ -1117,14 +1117,11 @@ static inline void listHeader(Canvas& c, const SquareSpec& S, const Theme& T, co
   if (wifi) wifiMark(c, T, x0 + textW(hf, "agents") + 26, ty + hf.cellH * 3 / 4, ble);
   if (ui && ui->att) listMarks(c, S, T, *ui);
   char buf[48];
+  const Counts n = countReachable(f);
   if (link == LinkState::Lost) snprintf(buf, sizeof buf, "offline");
-  else {
-    const Counts n = countFleet(f);
-    snprintf(buf, sizeof buf, "%u wait" DECK_DOT "%u run", (unsigned)n.waiting, (unsigned)n.running);
-  }
+  else snprintf(buf, sizeof buf, "%u wait" DECK_DOT "%u run", (unsigned)n.waiting, (unsigned)n.running);
   const Font& rf = *S.hud;
   const int w = textW(rf, buf);
-  const Counts n = countFleet(f);
   c.text(rf, S.w - x0 - w, (S.headerH - rf.cellH) / 2 + 3, buf, link == LinkState::Lost || n.waiting ? T.accent : T.dim);
 }
 
