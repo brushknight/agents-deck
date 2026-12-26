@@ -19,10 +19,13 @@ cleanup() {
 		[ -f "$f" ] || continue
 		pid=$(basename "$f")
 		case "$pid" in '' | *[!0-9]* | 0 | 1) continue ;; esac
-		# Only if that process is still one of ours: an agentctl (any build) serve.
-		if ps -o command= -p "$pid" 2>/dev/null | grep -q "agentctl[^ ]* serve"; then
-			kill -KILL -- "-$pid" 2>/dev/null || true
-		fi
+		# Only if that process is still one of ours: an agentctl (any build)
+		# serve, working in a folder of this run (each deck works in its home).
+		ps -o command= -p "$pid" 2>/dev/null | grep -q "agentctl[^ ]* serve" || continue
+		cwd=$(readlink "/proc/$pid/cwd" 2>/dev/null || lsof -a -p "$pid" -d cwd -Fn 2>/dev/null | sed -n 's/^n//p')
+		case "$cwd" in
+			"$root"/*) kill -KILL -- "-$pid" 2>/dev/null || true ;;
+		esac
 	done
 	for f in "$root"/tmux/*; do
 		[ -f "$f" ] || continue

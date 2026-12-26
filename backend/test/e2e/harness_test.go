@@ -140,7 +140,9 @@ func writeStub() error {
 	}
 	stub := `#!/bin/sh
 # e2e tmux stub: only servers under the run's folder, named the one way the
-# deck names them (-L name or -S path, each a word of its own).
+# deck names them (-L name or -S path, each a word of its own). Before the
+# command only -L, -S and -V pass: any other flag (some take a value, such
+# as -f) is refused, and so is a path with "..".
 root="` + run.root + `"
 refuse() { echo "e2e tmux stub: $*" >&2; exit 97; }
 case "$TMUX_TMPDIR" in
@@ -152,8 +154,8 @@ named= expect=
 for a in "$@"; do
   if [ -n "$expect" ]; then
     case "$expect" in
-      L) named=1 ;;
-      S) case "$a" in "$root"/*) named=1 ;; *) refuse "-S $a is outside the run's folder" ;; esac ;;
+      L) case "$a" in */* | *..* | '') refuse "-L $a: a server name, not a path" ;; esac; named=1 ;;
+      S) case "$a" in *..*) refuse "-S $a: no .. in the path" ;; "$root"/*) named=1 ;; *) refuse "-S $a is outside the run's folder" ;; esac ;;
     esac
     expect=
     continue
@@ -162,8 +164,7 @@ for a in "$@"; do
     -L) expect=L ;;
     -S) expect=S ;;
     -V) named=1; break ;;
-    --) break ;;
-    -?) ;;
+    -?) refuse "flag $a: the deck only gives -L, -S or -V before the command" ;;
     -*) refuse "joined or bundled flags ($a): give -L or -S and its value as two words" ;;
     *) break ;;
   esac

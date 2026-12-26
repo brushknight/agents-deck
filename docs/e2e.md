@@ -37,7 +37,8 @@ Flags (after `-args`), each also an environment variable:
   there ([install.md](install.md)); it logs `keys: files in <folder> (test deck)`.
 - Each deck has its own tmux server (`tmux -L e2e-<n>`) under its own `TMUX_TMPDIR` in the run's
   folder. Its tmux is a stub (`AGENTSTERM_TMUX_BIN`, honoured under the test guard only) that refuses
-  any server outside the run's folder, `-S/path` and bundled flags, and notes each call it lets
+  any server outside the run's folder, a path with `..`, `-S/path`, bundled flags and any flag but
+  `-L`, `-S` and `-V`, and notes each call it lets
   through; a deck that starts an agent without going through it fails the run. An `-before` binary
   from before the stub existed runs the real tmux, still inside its own `TMUX_TMPDIR`.
 - `HOME` is the deck's own folder, `TMUX` is unset, `updates` is off, and agents are shell agents
