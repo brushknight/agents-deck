@@ -152,7 +152,9 @@ func Sync(ctx context.Context, folder string, w handover.Work, from string) stri
 // Git is this package as the agent service asks for it (agent.GitWork).
 type Git struct{}
 
-func (Git) State(ctx context.Context, folder string) (handover.Work, error) { return State(ctx, folder) }
+func (Git) State(ctx context.Context, folder string) (handover.Work, error) {
+	return State(ctx, folder)
+}
 func (Git) Sync(ctx context.Context, folder string, w handover.Work, from string) string {
 	return Sync(ctx, folder, w, from)
 }
