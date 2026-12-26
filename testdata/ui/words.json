@@ -191,6 +191,15 @@
         "word": "idle",
         "line": ""
       }
+    },
+    "waiting-machine-away": {
+      "tile": "allow run command?",
+      "pill": "needs you · 3m",
+      "mapTip": {
+        "state": "waiting",
+        "word": "waiting",
+        "line": "Run this command? rsync -a quarry/ backup/"
+      }
     }
   }
 }

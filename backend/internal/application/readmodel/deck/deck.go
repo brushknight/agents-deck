@@ -33,6 +33,7 @@ type Model struct {
 	Limits      Limits
 	Notices     model.NoticeSource // call Touch on the store when its answer changes
 	Machine     Machine
+	Color       MachineColor // this machine's colour, on its own agents
 	Remote      Remote
 	StuckAfter  StuckRule
 	Magic       Trick // nil: the trick is off for everyone
@@ -108,6 +109,9 @@ func (m *Model) snapshot(withRemote bool) model.State {
 		agents[i].Reachable = true
 		if m.Machine != nil {
 			agents[i].Machine = m.Machine.MachineName()
+		}
+		if m.Color != nil {
+			agents[i].MachineColor = m.Color.MachineColor()
 		}
 	}
 	sort.Slice(agents, func(i, j int) bool { return agents[i].Slot < agents[j].Slot })

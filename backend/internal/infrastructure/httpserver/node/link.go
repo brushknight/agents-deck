@@ -157,9 +157,10 @@ func (m *Manager) States() []machines.State {
 		m.tm = current()
 	}
 	out := make([]machines.State, 0, len(names))
+	colors := colorsOf(m.Name, names)
 	for _, x := range names {
 		p := m.peer(x.Name)
-		s := machines.State{Name: x.Name, Reachable: p.reachable, Version: p.version, Waiting: m.Pending(x.Name)}
+		s := machines.State{Name: x.Name, Reachable: p.reachable, Version: p.version, Waiting: m.Pending(x.Name), Color: colors[x.Name]}
 		if p.reachable {
 			s.RTTMs = int(p.rtt.Milliseconds())
 		} else {

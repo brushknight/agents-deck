@@ -6,8 +6,8 @@ import (
 	"testing"
 )
 
-// docs/protocol.md's Management API table and the routes in Handler are the
-// same list (and kept apart from the /v1 table the Deck Link parity test reads).
+// docs/protocol.md's Management API table and the routes in Handler (and
+// the machines' routes beside it) are the same list (and kept apart from the /v1 table the Deck Link parity test reads).
 func TestDocsListEveryCall(t *testing.T) {
 	doc, err := os.ReadFile("../../../../../docs/protocol.md")
 	if err != nil {
@@ -24,6 +24,15 @@ func TestDocsListEveryCall(t *testing.T) {
 	routed := map[string]bool{}
 	for _, m := range regexp.MustCompile(`mux\.HandleFunc\("((?:GET|POST|PATCH|DELETE) /admin/v1/[^"]+)"`).FindAllStringSubmatch(string(src), -1) {
 		routed[m[1]] = true
+	}
+	// The workspace's machines are local.MachinesRoutes, under /admin/v1 too
+	// (app/listeners mounts them beside Handler).
+	machines, err := os.ReadFile("../local/machines.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, m := range regexp.MustCompile(`mux\.HandleFunc\("(GET|POST) "\+prefix\+"(/[^"]+)"`).FindAllStringSubmatch(string(machines), -1) {
+		routed[m[1]+" /admin/v1"+m[2]] = true
 	}
 	if len(routed) < 15 {
 		t.Fatalf("found only %d routes", len(routed))

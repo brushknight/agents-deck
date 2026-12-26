@@ -23,6 +23,10 @@ test('every address opens the page it names', () => {
     '#telegram/x': ['telegram', ''],
     '#boards': ['boards', ''],
     '#boards/add': ['boards', 'add'],
+    '#machines': ['machines', ''],
+    '#machines/invite': ['machines', 'invite'],
+    '#machines/join': ['machines', 'join'],
+    '#machines/x': ['machines', ''],
     '#network': ['network', ''],
     '#general': ['general', ''],
     '#updates': ['updates', ''],
@@ -46,7 +50,7 @@ test('every address opens the page it names', () => {
     '#agent/a/b': ['agent', 'a/b'],
   };
   for (const [hash, want] of Object.entries(cases)) assert.deepEqual(parseHash(hash), want, hash);
-  assert.deepEqual(PAGES, ['home', 'agents', 'map', 'telegram', 'boards', 'network', 'general', 'updates', 'troubleshoot', 'about']);
+  assert.deepEqual(PAGES, ['home', 'agents', 'map', 'telegram', 'boards', 'machines', 'network', 'general', 'updates', 'troubleshoot', 'about']);
 });
 
 test('opening a page shows its section, lights its menu entry and names the window', () => {

@@ -98,6 +98,8 @@ that name).
 | setup steps (a new board) | `molecules/SetupSteps.js` | none | | AppMapV4-network |
 | board not answering (BOOT and RST) | `molecules/BootHelp.js` | none | | AppMapV4-network |
 | magic trick | `organisms/MagicTrick.js` | none | | AppMapV4-network |
+| machine letter | `atoms/MachineLetter.js` `MachineLetter` (on tiles, Needs you rows, By machine headers, Panel view's header, an agent's details, the Machines page; the colour is the service's) | none | | MN2P3-home, MN2P3-panel |
+| machine out of reach and back | `organisms/MachineBanner.js` `MachineBanner` (over Home), grey tiles in `organisms/AgentTile.js`; the Machines page `pages/MachinesPage.js` `MachinesPage` | none | | MN2P3-home-drop, MN2P3-home-back, MN2P3-drawer, MN2P3-machines, MN2P3-machines-join |
 
 ## Today
 

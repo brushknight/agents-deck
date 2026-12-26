@@ -127,6 +127,17 @@ type LimitsFunc func() []model.Limits
 
 func (f LimitsFunc) Limits() []model.Limits { return f() }
 
+// MachineColor is this machine's colour in its workspace, 0 to 7: 0
+// without other machines (domain/machine ColorsOf).
+type MachineColor interface {
+	MachineColor() int
+}
+
+// MachineColorFunc is a MachineColor source.
+type MachineColorFunc func() int
+
+func (f MachineColorFunc) MachineColor() int { return f() }
+
 // MachineFunc is a Machine source.
 type MachineFunc func() string
 

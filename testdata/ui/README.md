@@ -5,7 +5,7 @@ the status pill, and on the web map the tooltip's word. These files hold them fo
 
 | file | what |
 |---|---|
-| `agents.json` | a `GET /v1/state` with one agent per case: every status, each kind of prompt (permission with and without context, question with and without options, free text), hungry, lost, resumable, subagents, idle and exited at several ages, error with and without a message, starting, and a status the deck doesn't know yet. `server.time` is the fixed "now". Names are made up. |
+| `agents.json` | a `GET /v1/state` with one agent per case: every status, each kind of prompt (permission with and without context, question with and without options, free text), hungry, lost, resumable, subagents, idle and exited at several ages, error with and without a message, starting, a status the deck doesn't know yet, and an agent asking on another machine that is out of reach (`reachable: false`: it still asks you and stays in Needs you; the web dashboard lays the service's away word over its tile and row). `server.time` is the fixed "now". Names are made up. |
 | `words.json` | for each agent, its tile line (`tile`), its pill (`pill`) and the web map's tooltip (`mapTip`: its state, word and line; `null` where the map shows none) |
 | `needs-you.json` | for each agent, whether it asks you (`asksYou`: the orange count), whether it is on the "Needs you" screen (`onNeedsYouScreen`), and for one that asks, the short question its row shows (`ask`) |
 

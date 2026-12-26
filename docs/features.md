@@ -522,6 +522,28 @@ network.
 The calls behind the page are the management API, `/admin/v1` ([protocol.md](protocol.md#management-api-adminv1)):
 on this computer only, never on the network.
 
+## Machines in the browser
+
+In a workspace of more than one machine, the dashboard shows which machine each agent runs on:
+
+- Every tile and Needs you row has the machine's letter, in its colour. The colours come from the
+  service, so every machine, the browser and boards show the same one.
+- Home has **By machine** next to All and By project: a section per machine.
+- When a machine is out of reach, its agents' tiles turn grey and dashed and say so. One that asks you
+  something stays in Needs you, with its machine's letter grey and "out of reach" after its question, so
+  you never lose sight of it; an answer waits and goes out once the machine is back. A banner over Home says since when, how many were waiting on you and how
+  many calls wait to go out. **Do nothing** hides it until the next time (Machines, When a machine is
+  out of reach, Ask me). When the machine is back, a note says so and how many waiting calls went out.
+- An agent on another machine says where it runs in its details. Its terminal is on that machine, so
+  Open in terminal is off.
+- Agents, Projects shows a project's folders on the other machines, by machine.
+
+**Machines** (in the menu under Hardware, where this machine can be in a workspace) lists the machines
+with their version, agents, accounts and how fast they answer. **Invite a machine** makes a one-time code (a new one cancels the one before it)
+and the line to run on the new machine. **Join a workspace** checks the other machine as you type its
+address and code: Join turns on only once its fingerprint matches the code, so no one in the middle can
+pose as it.
+
 ## Settings
 
 `agentctl get` lists them; `agentctl set <key> <value>` changes them.
