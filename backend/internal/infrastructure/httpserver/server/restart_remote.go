@@ -31,7 +31,7 @@ func nodeCall(route string) (httpapi.Call, bool) {
 	if route == (agentrestart.AgentRestartCommand{}).Name() {
 		return restartFromMachine, true
 	}
-	return nil, false
+	return handoverCall(route)
 }
 
 // restartFromMachine: POST /v1/agents/<id>/restart from another machine,

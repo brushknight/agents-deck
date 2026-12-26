@@ -9,6 +9,7 @@ package server
 
 import (
 	"context"
+	agentsvc "github.com/brushknight/agents-deck/backend/internal/application/services/agent"
 	"io/fs"
 	"net/http"
 	"sync"
@@ -124,10 +125,15 @@ type Server struct {
 	// through them (runFromMachine). nil: such a call answers 404.
 	AgentCalls map[string]httpapi.Call
 	// nodeWired: WireNode has run (serve calls it before anything starts).
-	nodeWired  bool
-	held       stash    // the magic trick: what the receiver holds (stash.go)
-	queue      delivery // typing queued prompts in (queue.go)
-	busOnce    sync.Once
+	nodeWired bool
+	held      stash    // the magic trick: what the receiver holds (stash.go)
+	queue     delivery // typing queued prompts in (queue.go)
+	busOnce   sync.Once
+	movesOnce sync.Once
+	moves     *agentsvc.Moves // handing agents over between machines (handover.go)
+	// Git is how a handover reads and moves a folder's work (gitwork);
+	// nil: git itself. Tests set a fake.
+	Git        agentsvc.GitWork
 	bus        *bus.Bus // the commands (commands.go)
 	routesOnce sync.Once
 	routes     []busRoute // the bus's /v1 routes, for Need (devices.go)

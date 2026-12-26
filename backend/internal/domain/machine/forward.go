@@ -25,9 +25,13 @@ var agentCalls = map[string]bool{
 // through a listener: restarting an agent is on the management API
 // (/admin/v1, this computer only), so no board or phone can ask for it,
 // but the machine that runs the agent takes it from another machine of
-// the workspace, for a caller with admin on both. Such a call never waits
-// for a machine out of reach.
-var nodeCalls = map[string]bool{"restart": true}
+// the workspace, for a caller with admin on both; and handing an agent
+// over to the machine that asks for it. Such a call never waits for a
+// machine out of reach.
+var nodeCalls = map[string]bool{
+	"restart":         true,
+	"handover/export": true, "handover/read": true, "handover/done": true, // handing an agent over (domain/handover)
+}
 
 // NodeCall says whether rest is a call for an agent that only another
 // machine sends (nodeCalls).

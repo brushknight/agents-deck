@@ -303,3 +303,30 @@ func mkdirs(root *os.Root, name, base string) error {
 	}
 	return nil
 }
+
+// Files is this package as the agent service asks for it (agent.SessionFiles).
+type Files struct{}
+
+// List lists the conversation of session whose transcript is transcript,
+// under the projects folder dir.
+func (Files) List(dir, transcript, session string) ([]handover.File, error) {
+	s, err := Locate(dir, transcript, session)
+	if err != nil {
+		return nil, err
+	}
+	return s.Files(session)
+}
+
+// Read reads a part of the file f of the conversation at transcript.
+func (Files) Read(dir, transcript string, f handover.File, off int64) ([]byte, error) {
+	rel, err := filepath.Rel(dir, transcript)
+	if err != nil || !filepath.IsLocal(rel) {
+		return nil, errors.New("the transcript isn't in the account's projects folder")
+	}
+	return Source{Dir: dir, Rel: rel}.Read(f, off)
+}
+
+// Write writes a conversation another machine sent (Write).
+func (Files) Write(dir, cwd string, m handover.Manifest, fetch func(i int, off int64) ([]byte, error)) (string, error) {
+	return Write(dir, cwd, m, fetch)
+}
