@@ -119,12 +119,17 @@ func TestJoinViaAnyMember(t *testing.T) {
 			}
 		}
 	}
-	// Nothing waits any more: the tokens were used and forgotten.
-	for _, d := range []*deck{a, b, c} {
-		if j, e := d.s.Node.Introductions(); len(j)+len(e) != 0 {
-			t.Errorf("%s still has introductions: %v %v", d.s.Node.Name, j, e)
+	// Nothing waits any more: the tokens were used and forgotten. A token
+	// passed on again while the first one's join ran is dropped on the
+	// next turn of garage's loop, so this waits for it.
+	waitFor(t, "no introductions left", 5*time.Second, func() bool {
+		for _, d := range []*deck{a, b, c} {
+			if j, e := d.s.Node.Introductions(); len(j)+len(e) != 0 {
+				return false
+			}
 		}
-	}
+		return true
+	})
 }
 
 // A member out of reach when someone joins gets the introduction when it

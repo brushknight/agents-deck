@@ -123,7 +123,7 @@ func TestRefusedIntroductionKeepsNoRecord(t *testing.T) {
 	from := linkAs(t, member, introducer, access.Admin)
 	linkAs(t, member, testManager(t, "garage"), access.Admin) // garage, linked with its CA
 	other := testCA(t, t.TempDir(), "garage")                 // another garage
-	r, err := introducer.record("garage", string(other.PEM), nil)
+	r, err := introducer.record("garage", string(other.PEM), nil, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -168,14 +168,14 @@ func TestFullMemberListMakesRoom(t *testing.T) {
 	m := testManager(t, "studio")
 	m.ensureSelf()
 	for i := range workspace.MaxMembers - 1 {
-		if _, err := m.addMember(fmt.Sprintf("old-%02d", i), string(testCA(t, t.TempDir(), "x").PEM), nil); err != nil {
+		if _, err := m.addMember(fmt.Sprintf("old-%02d", i), string(testCA(t, t.TempDir(), "x").PEM), nil, false); err != nil {
 			t.Fatal(err)
 		}
 	}
 	if n := len(m.Members()); n != workspace.MaxMembers {
 		t.Fatalf("%d members", n)
 	}
-	if _, err := m.addMember("garage", string(testCA(t, t.TempDir(), "garage").PEM), nil); err != nil {
+	if _, err := m.addMember("garage", string(testCA(t, t.TempDir(), "garage").PEM), nil, false); err != nil {
 		t.Fatalf("a full list refused a record: %v", err)
 	}
 	names := map[string]bool{}

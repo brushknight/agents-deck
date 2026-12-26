@@ -51,7 +51,11 @@ type Member struct {
 	// Removed: the machine was removed (or left): this record is the
 	// removal, written and signed by whoever removed it (the machine itself
 	// when it left). It carries no CA certificate and no addresses.
-	Removed bool            `json:"removed,omitempty"`
+	Removed bool `json:"removed,omitempty"`
+	// Fresh: written by the member that took the machine in with a join
+	// code (an admin's fresh invitation). Only such a record, newer than a
+	// removal, undoes it (Undoes).
+	Fresh   bool            `json:"fresh,omitempty"`
 	AddedBy string          `json:"addedBy"` // who wrote (and signed) this record
 	Added   clock.Timestamp `json:"added"`   // when, on the writer's clock
 	Sig     []byte          `json:"sig"`     // AddedBy's CA over Signed()
@@ -114,8 +118,8 @@ func TooNew(m Member, now time.Time) bool {
 // them the same way on every machine).
 //
 // Removals win: a removal replaces any older record for the name (pinned or
-// not), and a kept removal is replaced only by a newer record that the
-// machine itself didn't write (a fresh join). changed: the list is
+// not), and a kept removal is replaced only by a newer record from a fresh
+// join with a code (Undoes). changed: the list is
 // different now.
 func Merge(list map[string]Member, in Member, pinned string) (changed bool, err error) {
 	if err := Check(in); err != nil {
@@ -126,8 +130,8 @@ func Merge(list map[string]Member, in Member, pinned string) (changed bool, err 
 		if ok && !have.Added.Before(in.Added) {
 			return false, nil
 		}
-		if !ok {
-			evictRemoved(list)
+		if !ok && !roomForRemoval(list, in) {
+			return false, nil // older than every removal kept, and no room
 		}
 		list[in.Name] = in
 		return true, nil
@@ -136,8 +140,8 @@ func Merge(list map[string]Member, in Member, pinned string) (changed bool, err 
 		return false, ErrOtherCA
 	}
 	if ok && have.Removed {
-		if in.Self() || !have.Added.Before(in.Added) {
-			return false, nil // its own record, or an older one, doesn't undo its removal
+		if !Undoes(in, have) {
+			return false, nil // only a fresh join's newer record undoes a removal
 		}
 		if live(list) >= MaxMembers {
 			return false, ErrFull
@@ -170,6 +174,16 @@ func Merge(list map[string]Member, in Member, pinned string) (changed bool, err 
 	return false, nil
 }
 
+// Undoes says whether a record undoes a removal kept for its name: only a
+// newer record from a fresh join with a code (Fresh), written by the member
+// that took the machine in, not by the machine itself. A record written by
+// a machine that saw the removal (its clock is past it) for any other
+// reason, such as introducing a machine whose token join finished late,
+// doesn't.
+func Undoes(in, removal Member) bool {
+	return !in.Removed && in.Fresh && !in.Self() && removal.Added.Before(in.Added)
+}
+
 // live counts the members that weren't removed.
 func live(list map[string]Member) int {
 	n := 0
@@ -181,24 +195,28 @@ func live(list map[string]Member) int {
 	return n
 }
 
-// evictRemoved makes room for one more removal: the oldest goes when
-// MaxRemoved are kept.
-func evictRemoved(list map[string]Member) {
-	var oldest *Member
-	n := 0
-	for _, m := range list {
+// roomForRemoval makes room for one more removal when MaxRemoved are
+// kept: the oldest goes, unless in is older still (then in is the one
+// dropped: false).
+func roomForRemoval(list map[string]Member, in Member) bool {
+	oldest, n := "", 0
+	for name, m := range list {
 		if !m.Removed {
 			continue
 		}
 		n++
-		if oldest == nil || m.Added.Before(oldest.Added) {
-			m := m
-			oldest = &m
+		if oldest == "" || m.Added.Before(list[oldest].Added) {
+			oldest = name
 		}
 	}
-	if n >= MaxRemoved && oldest != nil {
-		delete(list, oldest.Name)
+	if n < MaxRemoved {
+		return true
 	}
+	if in.Added.Before(list[oldest].Added) {
+		return false
+	}
+	delete(list, oldest)
+	return true
 }
 
 // Prune drops the removals written before horizon (RemovedTTL ago): by

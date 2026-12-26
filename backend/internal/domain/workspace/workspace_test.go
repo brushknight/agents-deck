@@ -128,7 +128,9 @@ func TestRemovalWins(t *testing.T) {
 	if len(Live(list)) != 0 || len(Sorted(list)) != 1 {
 		t.Fatalf("live %v, all %v", Live(list), Sorted(list))
 	}
-	if ch, err := Merge(list, rec("garage", "g2", "attic", 40), ""); !ch || err != nil || list["garage"].Removed {
+	again := rec("garage", "g2", "attic", 40)
+	again.Fresh = true
+	if ch, err := Merge(list, again, ""); !ch || err != nil || list["garage"].Removed {
 		t.Fatalf("a fresh join: %v %v", ch, err)
 	}
 	// A newer removal wins over a member's own record too.
@@ -160,5 +162,40 @@ func TestRemovalCheckedAndPruned(t *testing.T) {
 	}
 	if _, err := Merge(map[string]Member{}, removal("garage", "gg", "studio", 10), ""); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// A record written after the removal by a machine that saw it (its clock
+// is past the removal) doesn't undo it, unless it comes from a fresh join
+// with a code. A removal older than every kept one, with the list of
+// removals full, is the one dropped.
+func TestOnlyAFreshJoinUndoesARemoval(t *testing.T) {
+	list := map[string]Member{}
+	_, _ = Merge(list, removal("garage", "gg", "attic", 20), "")
+	late := rec("garage", "gg", "studio", 30) // studio introduces garage after its token join finished
+	if ch, _ := Merge(list, late, ""); ch || !list["garage"].Removed {
+		t.Fatal("a later record from a token join undid the removal")
+	}
+	fresh := late
+	fresh.Fresh = true
+	if ch, _ := Merge(list, fresh, ""); !ch || list["garage"].Removed {
+		t.Fatal("a fresh join with a code didn't undo the removal")
+	}
+	old := rec("garage", "gg", "studio", 10)
+	old.Fresh = true
+	list2 := map[string]Member{"garage": removal("garage", "gg", "attic", 20)}
+	if ch, _ := Merge(list2, old, ""); ch {
+		t.Fatal("a fresh join from before the removal undid it")
+	}
+
+	full := map[string]Member{}
+	for i := range MaxRemoved {
+		_, _ = Merge(full, removal(string(rune('a'+i%26))+string(rune('a'+i/26)), "ff", "studio", int64(100+i)), "")
+	}
+	if ch, _ := Merge(full, removal("garage", "gg", "studio", 50), ""); ch {
+		t.Fatal("a removal older than every kept one evicted a newer one")
+	}
+	if _, ok := full["aa"]; !ok || len(full) != MaxRemoved {
+		t.Fatalf("kept %d, oldest still there: %v", len(full), ok)
 	}
 }

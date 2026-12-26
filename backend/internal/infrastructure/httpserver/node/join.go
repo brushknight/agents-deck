@@ -131,11 +131,18 @@ func (m *Manager) ServeJoin(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusConflict, fmt.Sprintf("a machine called %q is linked with %s already, with another CA: remove it there first (agentctl machines remove %s)", req.Name, m.Name, req.Name))
 		return
 	}
+	if by != "" && m.isRemoved(req.Name) {
+		// Removed since it was introduced: a token doesn't bring it back
+		// (removal.go); only a fresh join with a code does.
+		m.audit(req.Name, "join", http.StatusConflict, "refused: removed from the workspace since it was introduced")
+		writeErr(w, http.StatusConflict, fmt.Sprintf("%q was removed from the workspace: only a new join code brings it back", req.Name))
+		return
+	}
 	if by == "" {
-		// A fresh join with a code: a record newer than the machine's
-		// removal, before it is linked, so the removal isn't applied to it
-		// (removal.go).
-		m.revive(req.Name, req.CA, nil)
+		// applyRemovals waits while a fresh join replaces a removal: it would
+		// drop the new device before revive's record is in.
+		m.removing.Lock()
+		defer m.removing.Unlock()
 	}
 	cert, certPEM, err := m.CA.SignCSR(req.Name, []byte(req.CSR))
 	if err != nil {
@@ -148,6 +155,16 @@ func (m *Manager) ServeJoin(w http.ResponseWriter, r *http.Request) {
 		}
 		writeErr(w, http.StatusConflict, err.Error())
 		return
+	}
+	if by == "" {
+		// A fresh join with a code: a record newer than the machine's
+		// removal, before it is linked, so the removal isn't applied to it
+		// (removal.go).
+		if err := m.revive(req.Name, req.CA, nil); err != nil {
+			_ = m.Devices.Remove(req.Name)
+			writeErr(w, http.StatusInternalServerError, err.Error())
+			return
+		}
 	}
 	keyPEM, csrPEM, err := newKeyAndCSR(m.Name)
 	if err != nil {
@@ -212,6 +229,13 @@ func (m *Manager) ServeJoinFinish(w http.ResponseWriter, r *http.Request, d devi
 	theirCA, _ := parseCert([]byte(x.CA))
 	if theirCA == nil || cert.CheckSignatureFrom(theirCA) != nil || !keyMatches(p.keyPEM, cert) {
 		writeErr(w, http.StatusBadRequest, "that certificate isn't for the key this machine asked about, or isn't from "+d.Name+"'s CA")
+		return
+	}
+	if m.isRemoved(d.Name) {
+		// Removed while its join was under way (the removal came between
+		// join and join/finish): not linked, and nobody is told of it.
+		_ = m.forget(d.Name, "removed from the workspace before its join finished")
+		writeErr(w, http.StatusConflict, d.Name+" was removed from the workspace before its join finished")
 		return
 	}
 	x.Cert = b.Cert

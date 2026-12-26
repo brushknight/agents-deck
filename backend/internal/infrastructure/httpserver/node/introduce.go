@@ -261,7 +261,9 @@ func (m *Manager) introduceAll(name, except string) {
 	if !ok {
 		return
 	}
-	r, err := m.addMember(name, x.CA, x.dialable())
+	// A machine taken in with a code: an admin's fresh invitation, which
+	// undoes an earlier removal (workspace.Undoes); with a token, it doesn't.
+	r, err := m.addMember(name, x.CA, x.dialable(), except == "")
 	if err != nil {
 		log.Printf("node: %s's member record not kept: %v", name, briefErr(err))
 		return
@@ -378,6 +380,11 @@ func (m *Manager) serveIntroduce(from devices.Device, body []byte) (int, any) {
 	if r.Name == m.Name {
 		return http.StatusConflict, fmt.Errorf("%q is this machine's name", r.Name)
 	}
+	if rm, ok := m.listed(r.Name); ok && rm.Removed && !workspace.Undoes(r, rm) {
+		// Checked before anything is taken (removal.go).
+		m.audit(from.Name, "introduce", http.StatusConflict, "introducing "+r.Name+": it was removed from the workspace")
+		return http.StatusConflict, fmt.Errorf("%s was removed from the workspace", r.Name)
+	}
 	if linked, err := m.linkedAs(r.Name, r.CAFingerprint); err != nil {
 		return http.StatusConflict, err
 	} else if linked {
@@ -390,10 +397,6 @@ func (m *Manager) serveIntroduce(from devices.Device, body []byte) (int, any) {
 	if _, err := m.takeMember(r); err != nil {
 		m.audit(from.Name, "introduce", http.StatusBadRequest, "introducing "+r.Name+": "+err.Error())
 		return http.StatusBadRequest, fmt.Errorf("%s's record: %w", r.Name, err)
-	}
-	if m.isRemoved(r.Name) { // removed after the introducer took it in (removal.go)
-		m.audit(from.Name, "introduce", http.StatusConflict, "introducing "+r.Name+": it was removed from the workspace")
-		return http.StatusConflict, fmt.Errorf("%s was removed from the workspace", r.Name)
 	}
 	b := make([]byte, 24)
 	if _, err := rand.Read(b); err != nil {

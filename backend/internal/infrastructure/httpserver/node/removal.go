@@ -49,16 +49,21 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"log"
 	"net"
 	"net/http"
+	"os"
+	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
 	"github.com/brushknight/agents-deck/backend/internal/application/devices"
 	"github.com/brushknight/agents-deck/backend/internal/domain/clock"
 	"github.com/brushknight/agents-deck/backend/internal/domain/workspace"
+	"github.com/brushknight/agents-deck/backend/internal/infrastructure/filestore"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/pki"
 )
 
@@ -159,6 +164,7 @@ func (m *Manager) Leave(ctx context.Context) (names []string, err error) {
 	if err != nil {
 		return nil, err
 	}
+	m.keepLeftCAs(list)
 	if _, err := m.takeMember(r); err != nil {
 		return nil, err
 	}
@@ -261,6 +267,7 @@ func (m *Manager) removedHere(ctx context.Context, r workspace.Member) {
 	if r.AddedBy == m.Name {
 		why = "left the workspace"
 	}
+	m.keepLeftCAs(list)
 	for _, x := range list {
 		m.tell(ctx, x, []workspace.Member{r}, leaveLeft)
 		_ = m.forget(x.Name, "forgotten: this machine was "+why)
@@ -289,16 +296,19 @@ func (m *Manager) wakeAll() {
 }
 
 // revive writes a fresh record for a machine that joined with a code while
-// the list holds its removal: newer, so it wins everywhere.
-func (m *Manager) revive(name, caPEM string, addresses []string) {
+// the list holds its removal: newer, and Fresh, so it wins everywhere.
+func (m *Manager) revive(name, caPEM string, addresses []string) error {
 	if r, ok := m.listed(name); !ok || !r.Removed {
-		return
+		return nil
 	}
-	if _, err := m.addMember(name, caPEM, addresses); err != nil {
-		log.Printf("node: %s joined again, but its new member record isn't kept: %v", name, briefErr(err))
-		return
+	if _, err := m.addMember(name, caPEM, addresses, true); err != nil {
+		return fmt.Errorf("%s was removed, and its new member record can't be kept now: %w", name, err)
+	}
+	if m.isRemoved(name) {
+		return fmt.Errorf("%s was removed, and its new member record didn't replace the removal", name)
 	}
 	log.Printf("node: %s joined again after it was removed", name)
+	return nil
 }
 
 // isRemoved: the list holds a removal of name.
@@ -399,9 +409,17 @@ func (m *Manager) ServeRemoved(w http.ResponseWriter, r *http.Request) {
 	m.wmu.Lock()
 	list := m.loadMembers()
 	rec, ok := list[in.Name]
-	if !ok || !rec.Removed || rec.CAFingerprint != fp {
-		rec, ok = list[m.Name]
-		ok = ok && rec.Removed
+	ok = ok && rec.Removed && rec.CAFingerprint == fp
+	if !ok {
+		// This machine left (or was removed): its own removal, only for a
+		// machine it was linked with then. Not audited: those machines
+		// ask until they hear it.
+		self, left := list[m.Name]
+		if left && self.Removed && m.leftCA(fp) {
+			m.wmu.Unlock()
+			writeJSON(w, http.StatusOK, map[string]any{"removal": self})
+			return
+		}
 	}
 	m.wmu.Unlock()
 	if !ok {
@@ -411,6 +429,51 @@ func (m *Manager) ServeRemoved(w http.ResponseWriter, r *http.Request) {
 	}
 	m.audit(in.Name, "removed", http.StatusOK, "told it of the removal of "+rec.Name+" by "+rec.AddedBy)
 	writeJSON(w, http.StatusOK, map[string]any{"removal": rec})
+}
+
+// leftFile keeps, once this machine left, the CAs of the machines it was
+// linked with then: the only ones its own removal is told to.
+const leftFile = "left.json"
+
+// keepLeftCAs notes the CAs of the machines this machine is leaving.
+func (m *Manager) keepLeftCAs(list []Machine) {
+	m.wmu.Lock()
+	defer m.wmu.Unlock()
+	cas := m.loadLeftCAs()
+	for _, x := range list {
+		if x.CAFingerprint != "" && !slices.Contains(cas, x.CAFingerprint) {
+			cas = append(cas, x.CAFingerprint)
+		}
+	}
+	if len(cas) > 2*workspace.MaxMembers { // the latest are the ones left last
+		cas = cas[len(cas)-2*workspace.MaxMembers:]
+	}
+	m.left = cas
+	if err := os.MkdirAll(m.stateDir(), 0o700); err == nil {
+		_ = writeJSONFile(filepath.Join(m.stateDir(), leftFile), map[string][]string{"cas": cas})
+	}
+}
+
+// loadLeftCAs reads left.json once. wmu held.
+func (m *Manager) loadLeftCAs() []string {
+	if m.left == nil {
+		var f struct {
+			CAs []string `json:"cas"`
+		}
+		_ = filestore.ReadJSONKeep(filepath.Join(m.stateDir(), leftFile), &f)
+		m.left = append([]string{}, f.CAs...)
+	}
+	return m.left
+}
+
+// leftCA: this machine was linked with a machine of that CA when it left.
+// wmu held.
+func (m *Manager) leftCA(fp string) bool { return slices.Contains(m.loadLeftCAs(), fp) }
+
+// forgetLeftCAs: this machine joins a workspace again.
+func (m *Manager) forgetLeftCAs() {
+	m.left = []string{}
+	_ = os.Remove(filepath.Join(m.stateDir(), leftFile))
 }
 
 // errNotAdmin: a removal written by a machine without admin scope here.

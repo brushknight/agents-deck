@@ -68,6 +68,9 @@ type workspaceState struct {
 	// OnLeft runs when this machine leaves the workspace or is removed
 	// (removal.go, onLeft); nil: nothing.
 	OnLeft func(why string)
+	// left: the CAs of the machines this one was linked with when it left
+	// (removal.go, left.json); nil: not read yet.
+	left []string
 }
 
 // membersSent: the digest last sent to a machine, when, and the digest it
@@ -134,13 +137,14 @@ func (m *Manager) Removals() []workspace.Member {
 }
 
 // record writes and signs a record about a machine, by this machine.
-func (m *Manager) record(name, caPEM string, addresses []string) (workspace.Member, error) {
+// fresh: this machine took it in with a join code (workspace.Undoes).
+func (m *Manager) record(name, caPEM string, addresses []string, fresh bool) (workspace.Member, error) {
 	ca, err := parseCert([]byte(caPEM))
 	if err != nil {
 		return workspace.Member{}, fmt.Errorf("%s's CA: %w", name, err)
 	}
 	r := workspace.Member{Name: name, CAFingerprint: pki.Fingerprint(ca.Raw), CA: caPEM,
-		Addresses: cleanAddresses(addresses), AddedBy: m.Name, Added: m.HLC().Now()}
+		Addresses: cleanAddresses(addresses), Fresh: fresh, AddedBy: m.Name, Added: m.HLC().Now()}
 	if r.Sig, err = m.CA.Sign(pki.PurposeMember, r.Signed()); err != nil {
 		return workspace.Member{}, err
 	}
@@ -157,8 +161,8 @@ func (m *Manager) announced() []string {
 
 // addMember writes a record about a machine (this one, or one it took in)
 // and keeps it.
-func (m *Manager) addMember(name, caPEM string, addresses []string) (workspace.Member, error) {
-	r, err := m.record(name, caPEM, addresses)
+func (m *Manager) addMember(name, caPEM string, addresses []string, fresh bool) (workspace.Member, error) {
+	r, err := m.record(name, caPEM, addresses, fresh)
 	if err != nil {
 		return r, err
 	}
@@ -175,7 +179,7 @@ func (m *Manager) ensureSelf() {
 	if ok {
 		return
 	}
-	if _, err := m.addMember(m.Name, string(m.CA.PEM), m.announced()); err != nil {
+	if _, err := m.addMember(m.Name, string(m.CA.PEM), m.announced(), false); err != nil {
 		log.Printf("node: this machine's member record not kept: %v", briefErr(err))
 	}
 }
@@ -334,6 +338,7 @@ func (m *Manager) clearMembers() {
 func (m *Manager) wipeMembers() {
 	m.wmu.Lock()
 	defer m.wmu.Unlock()
+	m.forgetLeftCAs()
 	m.members, m.sent = map[string]workspace.Member{}, nil
 	_ = os.Remove(filepath.Join(m.stateDir(), membersFile))
 }

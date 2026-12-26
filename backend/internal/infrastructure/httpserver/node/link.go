@@ -66,6 +66,7 @@ type peer struct {
 	reachable, asked         bool
 	wake                     chan struct{}
 	client                   *http.Client
+	clientCert               string // the certificate client shows (Machine.Cert)
 	// Its wall clock against this machine's, from its last hello (clock.go):
 	// skew is how far ahead it is (negative: behind), known once a hello
 	// carried a clock, skewed while that is worth a warning (clock.Skewed).
@@ -297,13 +298,19 @@ func (m *Manager) linkClient(name string) (*http.Client, Machine, error) {
 	m.lmu.Lock()
 	defer m.lmu.Unlock()
 	p := m.peer(name)
+	if p.client != nil && p.clientCert != x.Cert {
+		// Joined again since: the kept client shows the certificate from
+		// before, which that machine no longer lets in.
+		p.client.CloseIdleConnections()
+		p.client = nil
+	}
 	if p.client == nil {
 		c, err := m.Client(x)
 		if err != nil {
 			return nil, x, err
 		}
 		c.Timeout = 0 // each call sets its own deadline
-		p.client = c
+		p.client, p.clientCert = c, x.Cert
 	}
 	return p.client, x, nil
 }
