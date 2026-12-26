@@ -146,6 +146,7 @@ func TestRenameKeepsOwnFolders(t *testing.T) {
 		must(t, err)
 		f, err := feed.New(db, clock.New(name, w.now), w.now)
 		must(t, err)
+		sealed(f, name)
 		return f
 	}
 	f := open("studio")
@@ -266,6 +267,7 @@ func TestRenameChainAfterALostPin(t *testing.T) {
 		must(t, err)
 		f, err := feed.New(db, clock.New(name, w.now), w.now)
 		must(t, err)
+		sealed(f, name)
 		return f
 	}
 	f := open("alpha")

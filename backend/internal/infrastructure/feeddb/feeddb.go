@@ -11,8 +11,9 @@
 //
 // Tables:
 //
-//	meta(k, v)       epoch, seq (the last change's number), schema
-//	entries(...)     one row per entry (replica.Entry), seq indexed
+//	meta(k, v)       epoch, seq (the last change's number), schema, sealed
+//	entries(...)     one row per entry (replica.Entry) with its seals (JSON),
+//	                 seq indexed
 //	peers(name, ...) per other machine: what it confirmed (acked), and what
 //	                 this machine has of its copy (recv_epoch, recv_seq)
 //	retired(epoch)   copies of machines that were forgotten: never taken in again
@@ -28,6 +29,7 @@ import (
 	"crypto/rand"
 	"database/sql"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/url"
@@ -79,6 +81,8 @@ CREATE TABLE IF NOT EXISTS entries (
 	rm_logical  INTEGER NOT NULL DEFAULT 0,
 	rm_node     TEXT    NOT NULL DEFAULT '',
 	seq         INTEGER NOT NULL,
+	seal        TEXT,
+	rm_seal     TEXT,
 	PRIMARY KEY (kind, coll, key, elem, tag_wall, tag_logical, tag_node)
 );
 CREATE INDEX IF NOT EXISTS entries_seq ON entries (seq);
@@ -156,7 +160,57 @@ func (d *DB) init() error {
 		}
 	}
 	d.epoch = epoch
+	if err := sealColumns(tx); err != nil {
+		return err
+	}
 	return tx.Commit()
+}
+
+// sealColumns adds the seal columns to a file made before entries were
+// sealed, and drops the seals an older build may have left stale.
+//
+// An older build reads and writes this file as it is (the layout version
+// stays 1): it doesn't know the seal columns, so an entry it changes keeps
+// the seal of the version it replaced, which no longer fits. Every change
+// gets the next seq, and this build keeps in meta "sealed" the last seq it
+// wrote: a row past it was changed by an older build since, and its seals
+// go. The machine that wrote it seals it again (feed.UseSeals), and the
+// others send their sealed copies again (Resend).
+func sealColumns(tx *sql.Tx) error {
+	for _, c := range []string{"seal", "rm_seal"} {
+		var n int
+		if err := tx.QueryRow(`SELECT count(*) FROM pragma_table_info('entries') WHERE name = ?`, c).Scan(&n); err != nil {
+			return err
+		}
+		if n == 0 {
+			if _, err := tx.Exec(`ALTER TABLE entries ADD COLUMN ` + c + ` TEXT`); err != nil {
+				return err
+			}
+		}
+	}
+	seq, err := seqOf(tx)
+	if err != nil {
+		return err
+	}
+	sealed, ok, err := getMeta(tx, "sealed")
+	if err != nil {
+		return err
+	}
+	if ok {
+		upto, _ := strconv.ParseInt(sealed, 10, 64)
+		if seq > upto {
+			r, err := tx.Exec(`UPDATE entries SET seal = NULL, rm_seal = NULL WHERE seq > ? AND (seal IS NOT NULL OR rm_seal IS NOT NULL)`, upto)
+			if err != nil {
+				return err
+			}
+			if n, _ := r.RowsAffected(); n > 0 {
+				if _, err := tx.Exec(`UPDATE peers SET acked = 0, recv_seq = 0`); err != nil {
+					return err
+				}
+			}
+		}
+	}
+	return setMeta(tx, "sealed", strconv.FormatInt(seq, 10))
 }
 
 type querier interface {
@@ -260,20 +314,42 @@ func (d *DB) Latest() (clock.Timestamp, error) {
 	return best, nil
 }
 
-const columns = `kind, coll, key, elem, wall, logical, node, value, deleted, rm_wall, rm_logical, rm_node, seq`
+const columns = `kind, coll, key, elem, wall, logical, node, value, deleted, rm_wall, rm_logical, rm_node, seq, seal, rm_seal`
 
 type scanner interface{ Scan(dest ...any) error }
 
 func scan(r scanner) (replica.Entry, int64, error) {
 	var e replica.Entry
-	var value sql.NullString
+	var value, seal, rmSeal sql.NullString
 	var seq int64
 	err := r.Scan(&e.Kind, &e.Collection, &e.Key, &e.Elem, &e.Stamp.Wall, &e.Stamp.Logical, &e.Stamp.Node,
-		&value, &e.Deleted, &e.Removed.Wall, &e.Removed.Logical, &e.Removed.Node, &seq)
+		&value, &e.Deleted, &e.Removed.Wall, &e.Removed.Logical, &e.Removed.Node, &seq, &seal, &rmSeal)
 	if value.Valid {
 		e.Value = []byte(value.String)
 	}
+	e.Seal, e.RmSeal = unsealCol(seal), unsealCol(rmSeal)
 	return e, seq, err
+}
+
+// sealCol is a seal as kept in its column (JSON; NULL: none).
+func sealCol(s *replica.Seal) any {
+	if s == nil {
+		return nil
+	}
+	b, _ := json.Marshal(s)
+	return string(b)
+}
+
+// unsealCol reads a seal column back; one that doesn't parse is none.
+func unsealCol(v sql.NullString) *replica.Seal {
+	if !v.Valid {
+		return nil
+	}
+	var s replica.Seal
+	if json.Unmarshal([]byte(v.String), &s) != nil {
+		return nil
+	}
+	return &s
 }
 
 func (d *DB) list(query string, args ...any) ([]replica.Entry, error) {
@@ -359,22 +435,24 @@ func (d *DB) Merge(entries []replica.Entry, from *repository.FeedSource) (int, e
 		if len(out.Value) > 0 {
 			value = string(out.Value)
 		}
-		_, err = tx.Exec(`INSERT INTO entries (kind, coll, key, elem, tag_wall, tag_logical, tag_node, wall, logical, node, value, deleted, rm_wall, rm_logical, rm_node, seq)
-			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+		_, err = tx.Exec(`INSERT INTO entries (kind, coll, key, elem, tag_wall, tag_logical, tag_node, wall, logical, node, value, deleted, rm_wall, rm_logical, rm_node, seq, seal, rm_seal)
+			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 			ON CONFLICT (kind, coll, key, elem, tag_wall, tag_logical, tag_node) DO UPDATE SET
 				wall = excluded.wall, logical = excluded.logical, node = excluded.node, value = excluded.value,
 				deleted = excluded.deleted, rm_wall = excluded.rm_wall, rm_logical = excluded.rm_logical,
-				rm_node = excluded.rm_node, seq = excluded.seq`,
+				rm_node = excluded.rm_node, seq = excluded.seq, seal = excluded.seal, rm_seal = excluded.rm_seal`,
 			id.Kind, id.Collection, id.Key, id.Elem, t.Wall, t.Logical, t.Node,
 			out.Stamp.Wall, out.Stamp.Logical, out.Stamp.Node, value, out.Deleted,
-			out.Removed.Wall, out.Removed.Logical, out.Removed.Node, seq)
+			out.Removed.Wall, out.Removed.Logical, out.Removed.Node, seq, sealCol(out.Seal), sealCol(out.RmSeal))
 		if err != nil {
 			return 0, err
 		}
 	}
 	if changed > 0 {
-		if err := setMeta(tx, "seq", strconv.FormatInt(seq, 10)); err != nil {
-			return 0, err
+		for _, k := range []string{"seq", "sealed"} { // sealed: sealColumns
+			if err := setMeta(tx, k, strconv.FormatInt(seq, 10)); err != nil {
+				return 0, err
+			}
 		}
 	}
 	if from != nil {
@@ -388,9 +466,23 @@ func (d *DB) Merge(entries []replica.Entry, from *repository.FeedSource) (int, e
 	return changed, tx.Commit()
 }
 
-// sameRegister: two writes of one register are the same write.
+// sameRegister: two writes of one register are the same write, both
+// sealed or both not (a copy without the seal gets the sealed one again).
 func sameRegister(a, b replica.Entry) bool {
-	return a.Stamp == b.Stamp && a.Deleted == b.Deleted && string(a.Value) == string(b.Value)
+	return a.Stamp == b.Stamp && a.Deleted == b.Deleted && string(a.Value) == string(b.Value) &&
+		(a.Seal != nil) == (b.Seal != nil)
+}
+
+// Unsealed is the entries with a part node wrote and no seal on it.
+func (d *DB) Unsealed(node string) ([]replica.Entry, error) {
+	return d.list(`WHERE (node = ? AND seal IS NULL) OR (kind = ? AND deleted = 1 AND rm_node = ? AND rm_seal IS NULL) ORDER BY seq`,
+		node, replica.SetAdd, node)
+}
+
+// Refetch: every other machine sends everything again.
+func (d *DB) Refetch() error {
+	_, err := d.db.Exec(`UPDATE peers SET recv_seq = 0`)
+	return err
 }
 
 // Rules is the merge rules this file was last opened with (0: none kept).
@@ -505,10 +597,10 @@ func (d *DB) Collect(seen int64, drop func(e replica.Entry) bool) (int, error) {
 	for rows.Next() {
 		var rowid int64
 		var e replica.Entry
-		var value sql.NullString
+		var value, seal, rmSeal sql.NullString
 		var seq int64
 		if err := rows.Scan(&rowid, &e.Kind, &e.Collection, &e.Key, &e.Elem, &e.Stamp.Wall, &e.Stamp.Logical, &e.Stamp.Node,
-			&value, &e.Deleted, &e.Removed.Wall, &e.Removed.Logical, &e.Removed.Node, &seq); err != nil {
+			&value, &e.Deleted, &e.Removed.Wall, &e.Removed.Logical, &e.Removed.Node, &seq, &seal, &rmSeal); err != nil {
 			rows.Close()
 			return 0, err
 		}

@@ -73,6 +73,14 @@ type FeedRepository interface {
 	// has of each one's copy (Received) to nothing in that copy: each is
 	// sent everything again and sends everything again. Epochs are kept.
 	Resend() error
+	// Unsealed is the entries with a part node wrote and no seal on it:
+	// its stamp, or an add's removal (replica.Seal). Merging them back
+	// sealed keeps the seals.
+	Unsealed(node string) ([]replica.Entry, error)
+	// Refetch sets what this machine has of each other machine's copy
+	// (Received) to nothing in that copy: each sends everything again.
+	// Acked and epochs are kept.
+	Refetch() error
 	// Reset drops every entry and everything known of other machines, and
 	// names the copy anew: this machine starts with an empty feed.
 	Reset() error

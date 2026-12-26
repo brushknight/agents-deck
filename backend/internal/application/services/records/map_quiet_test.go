@@ -37,6 +37,7 @@ func randomQuiet(t *testing.T, seed int64) {
 		must(t, err)
 		f, err := feed.New(db, clock.New(name, w.now), w.now)
 		must(t, err)
+		sealed(f, name)
 		t.Cleanup(func() { _ = f.Close() })
 		nodes[i] = &rnode{name, w, f}
 	}

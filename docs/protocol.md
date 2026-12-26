@@ -763,7 +763,7 @@ are in `audit.log` (`"action": "join"`, `"remove"`).
 | GET | `/node/v1/hello` | nodes | `{"name", "version", "fingerprint", "clock": {"wall", "logical", "node"}, "wall", "started"}`: `clock` is the machine's hybrid logical clock, `wall` its wall clock (Unix milliseconds); both absent from a machine on 0.8.0 or older (see "Clocks"). `started`: when its service started (Unix milliseconds), so a restart shows; absent from older versions |
 | POST | `/node/v1/leave` | nodes | `{"why"}`: the caller forgot this machine, because it `"removed"` it or `"left"` (none from 0.8.0 or older); it is forgotten here too, and when removed, this machine's shared feed starts empty |
 | POST | `/node/v1/index` | nodes | `{"epoch", "from", "seq", "full", "agents", "removed"}`: the sender's agents (see "Every agent, every machine"); answers `{"epoch", "seq"}`, the seq this machine has |
-| POST | `/node/v1/feed` | nodes | `{"epoch", "from", "seq", "haveEpoch", "have", "entries": [{"kind", "coll", "key", "elem", "ts", "value", "deleted", "removed"}]}`: a batch of the sender's shared feed, at most 200 entries and about 8 MiB, sent without HTML escapes (see "The shared feed"); a value's 64 KiB counts `\u003c` and the like as the one character they stand for; `haveEpoch` and `have` say what the sender has of this machine's feed. Answers `{"epoch", "seq"}`, the seq of the sender's copy this machine has everything up to. `409` while the sender's clock readings are more than 5 minutes ahead of this machine's clock; `410` for a copy from before the sender left this workspace (the sender then starts its feed empty); `400` for a batch this version can't read; nothing is kept on any of them. `404` from a machine that keeps no feed |
+| POST | `/node/v1/feed` | nodes | `{"epoch", "from", "seq", "haveEpoch", "have", "entries": [{"kind", "coll", "key", "elem", "ts", "value", "deleted", "removed", "seal", "rmSeal"}]}`: a batch of the sender's shared feed, at most 200 entries and about 8 MiB, sent without HTML escapes (see "The shared feed"); a value's 64 KiB counts `\u003c` and the like as the one character they stand for; `haveEpoch` and `have` say what the sender has of this machine's feed. Answers `{"epoch", "seq"}`, the seq of the sender's copy this machine has everything up to. `409` while the sender's clock readings are more than 5 minutes ahead of this machine's clock; `410` for a copy from before the sender left this workspace (the sender then starts its feed empty); `400` for a batch this version can't read; nothing is kept on any of them. `404` from a machine that keeps no feed |
 | POST | `/node/v1/act` | nodes | one call, now: `{"key", "by", "scope", "method", "path", "body"}` → `{"key", "code", "body", "at"}`; the same keys as the outbox, so a call runs at most once however it came. `503` when this machine can't read or keep the keys now: the call didn't run, and the sender keeps it in its outbox; `403` when the sending machine was removed or revoked here |
 | POST | `/node/v1/outbox` | nodes | `{"calls": [{"key", "seq", "by", "scope", "at", "method", "path", "body"}]}`, oldest first: run in order, each as the caller's `/v1` request (the caller's scope, the audit log with who asked); a key seen before gets its first answer again. Answers `{"answers": [{"key", "code", "body", "at"}]}`, fewer than the calls when this machine couldn't read or keep a key, or the sending machine was removed or revoked while the batch ran: the rest stay in the sender's outbox. Each call is checked against the sending machine as it is then, so a narrowed scope holds for the rest of the batch (and a batch still under way when the machine is removed or revoked is cut within a second, see Revoking) |
 
@@ -839,11 +839,36 @@ ranks) sends its whole copy to every machine again on its first start, and has e
 again; a machine that comes back on another version is sent the whole copy again too, once. So two
 copies merged under different rules end up the same. Entries go as they are, and merging them is order-free
 and idempotent, so a machine passes on what it took in from a third one: two machines that can't
-reach each other still end up the same through a third. A tombstone is dropped once every machine of
+reach each other still end up the same through a third.
+
+**Seals on the shared feed.** Every entry is signed by the machine that wrote it, so the machine its
+stamp names is the one that wrote it, and no member can write in another's name. Each machine has a
+feed key (Ed25519), made the first time it runs with its certificate authority and kept with the CA key (the Keychain on
+macOS, a `0600` file elsewhere); its CA signs its name and the key's public half, and that binding goes
+with every seal (`seal`: `{"k", "b", "s"}`, the public key, the CA's binding and the signature, base64).
+A register's seal covers its collection, key, stamp, whether it is deleted and its value (compacted,
+with `\u003c` and the like read as the characters they stand for, so a value sent with or without
+HTML escapes checks the same); an add's covers its collection, key, element and stamp; removing an add
+is sealed apart by the machine that removed it (`rmSeal`, over the add and the removal's time). A
+machine checks every entry it takes in against the CA it trusts for the machine the stamp names (its
+own, or the one pinned when they joined) and leaves out one that doesn't check: a forged stamp, an
+entry with no seal (from an older version, or passed on by one), or one from a machine it doesn't
+know: not met yet, or removed, so a removed machine's new entries are left out wherever it is no longer
+trusted. Each is a line in the audit log (`feed-drop`) and the service log, at most once every 10
+minutes for each machine and reason, with how many were left out since. The rest of the batch is
+taken in as usual. A relayed entry keeps its writer's seal and is checked against the writer, not the
+relay. When a machine learns a new member (a join), every machine sends it everything again, so what
+it left out for not knowing the writer comes in. A machine's entries from before it had a feed key
+(written before it was in a workspace, or by an earlier version) are sealed on its first start with
+one, and go to every machine again; a sealed copy of a write replaces an unsealed one. In a workspace
+with an older version, the older machine still takes in what the others write; the others leave out
+what it writes until it is updated. A record only one machine may write (its own folders in a project)
+and the agent map's "placed by the agent's own machine" rank count a write as that machine's only
+when it is sealed (or written here). A tombstone is dropped once every machine of
 the workspace has confirmed it and it is at least 30 days old; a machine out of reach holds
 tombstones back until it returns or is removed. A machine that joins a workspace keeps its feed, and
 it merges into the workspace's: any machine may be the one that joins, and every batch is taken in as
-it comes. Three things keep a deleted value from coming back after its tombstone is dropped: a
+it comes (each entry once its seal checks). Three things keep a deleted value from coming back after its tombstone is dropped: a
 machine's feed starts empty when it leaves a workspace or is removed from one; a copy from before a
 machine left is refused (`410`), and a machine that gets `410` (removed while out of reach) starts
 its feed empty and is sent everything again, losing its writes not yet delivered to any machine; and

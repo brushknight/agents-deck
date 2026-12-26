@@ -28,6 +28,7 @@ import (
 	"log"
 	"slices"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/repository"
@@ -51,6 +52,34 @@ type Clock interface {
 	Now() clock.Timestamp
 	Observe(remote clock.Timestamp) (clock.Timestamp, error)
 	Restore(kept clock.Timestamp)
+}
+
+// Sealer seals this machine's writes (pki.FeedSealer): what in an entry
+// this machine wrote, its stamp or an add's removal, and isn't sealed yet.
+type Sealer interface {
+	Name() string
+	Seal(e *replica.Entry)
+}
+
+// Verifier checks the seals of a batch's entries from another machine
+// (pki.FeedVerifier): for each, nil when each part is sealed by the
+// machine it names, else replica.ErrUnsealed, ErrUnknownWriter or
+// ErrBadSeal.
+type Verifier interface {
+	Verify(es []replica.Entry) []error
+}
+
+// seals is what UseSeals set.
+type seals struct {
+	sealer   Sealer   // nil: this machine's writes go unsealed
+	verifier Verifier // nil: every entry taken in as it comes (no workspace, tests)
+}
+
+func (s *Service) sealsNow() seals {
+	if p := s.seals.Load(); p != nil {
+		return *p
+	}
+	return seals{}
 }
 
 // Errors from Apply.
@@ -97,7 +126,9 @@ type Service struct {
 	// (replica.TombstoneTTL; tests shorten it).
 	TTL time.Duration
 
-	mu           sync.Mutex // one change at a time: a write here, or a batch in
+	mu           sync.Mutex            // one change at a time: a write here, or a batch in
+	seals        atomic.Pointer[seals] // nil: none set (UseSeals); readers look without the lock
+	dropped      func(peer string, why error, e replica.Entry)
 	changed      []func(collections []string)
 	peerReset    func(peer string)
 	reported     map[string]int64 // what each machine last said it has of this copy (Batch.Have)
@@ -156,6 +187,70 @@ func (s *Service) Resend(peer string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return s.repo.SetAcked(peer, 0)
+}
+
+// UseSeals has this machine seal what it writes (sealer; nil: unsealed)
+// and check the seals of what it takes in (verifier; nil: no check). Its
+// own entries kept unsealed (written before it had a seal: before it was
+// in a workspace, or by an earlier build) are sealed now, and go to every
+// machine again. Call it once, before the feed is used between machines.
+func (s *Service) UseSeals(sealer Sealer, verifier Verifier) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.seals.Store(&seals{sealer: sealer, verifier: verifier})
+	if sealer == nil {
+		return nil
+	}
+	es, err := s.repo.Unsealed(sealer.Name())
+	if err != nil || len(es) == 0 {
+		return err
+	}
+	for i := range es {
+		sealer.Seal(&es[i])
+	}
+	n, err := s.repo.Merge(es, nil)
+	if err == nil && n > 0 {
+		log.Printf("feed: %d entries this machine wrote before it sealed them are sealed now", n)
+	}
+	return err
+}
+
+// OnDropped sets what is told of each entry Apply leaves out because its
+// seal doesn't hold (Verifier): the machine that sent it, why, and the
+// entry. Called under the feed's lock: it must not wait, nor use the feed.
+// Set it before the feed is used.
+func (s *Service) OnDropped(fn func(peer string, why error, e replica.Entry)) {
+	s.mu.Lock()
+	s.dropped = fn
+	s.mu.Unlock()
+}
+
+// Refetch has every other machine send everything again: for entries left
+// out because their writer wasn't known here yet (replica.ErrUnknownWriter),
+// once this machine learns a new member. What this machine has of each
+// copy goes to nothing; the next batch from each starts over.
+func (s *Service) Refetch() error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.repo.Refetch()
+}
+
+// proven: e's stamp names the machine that wrote it, as far as this
+// machine can tell: it is sealed (every seal kept was checked when it was
+// taken in), or this machine wrote it itself, or seals aren't checked here.
+func (s *Service) proven(e replica.Entry) bool {
+	return e.Seal != nil || s.sealsNow().verifier == nil || e.Stamp.Node == s.me()
+}
+
+// me is this machine's name, as its clock stamps it ("": unknown).
+func (s *Service) me() string {
+	if sl := s.sealsNow().sealer; sl != nil {
+		return sl.Name()
+	}
+	if n, ok := s.clk.(interface{ Node() string }); ok {
+		return n.Node()
+	}
+	return ""
 }
 
 // OnChange adds fn to what is told, after a change was kept, which
@@ -373,10 +468,13 @@ func (s *Service) List(collection string) (map[string]json.RawMessage, error) {
 	return out, nil
 }
 
-// Stamped is a register's value and when it was written.
+// Stamped is a register's value and when it was written. Proven: its
+// stamp names the machine that wrote it (sealed, or written here), not
+// only claims to.
 type Stamped struct {
-	Value json.RawMessage
-	Stamp clock.Timestamp
+	Value  json.RawMessage
+	Stamp  clock.Timestamp
+	Proven bool
 }
 
 // ListStamped is List with when each register was written.
@@ -393,7 +491,7 @@ func (s *Service) ListStamped(collection string) (map[string]Stamped, error) {
 	out := map[string]Stamped{}
 	for _, e := range es {
 		if !e.Deleted {
-			out[e.Key] = Stamped{Value: e.Value, Stamp: e.Stamp}
+			out[e.Key] = Stamped{Value: e.Value, Stamp: e.Stamp, Proven: s.proven(e)}
 		}
 	}
 	return out, nil
@@ -442,7 +540,8 @@ func (s *Service) Members(collection, key string) ([]string, error) {
 }
 
 // Member is an element of a set with who added it: the machines (Node of
-// each live add's stamp) whose adds keep it in.
+// each live add's stamp) whose adds keep it in, counted only where that is
+// proven (sealed, or added here).
 type Member struct {
 	Elem string
 	By   []string
@@ -463,7 +562,7 @@ func (s *Service) MembersBy(collection, key string) ([]Member, error) {
 	}
 	by := map[string][]string{}
 	for _, a := range adds {
-		if a.Kind == replica.SetAdd && !a.Deleted && !slices.Contains(by[a.Elem], a.Stamp.Node) {
+		if a.Kind == replica.SetAdd && !a.Deleted && s.proven(a) && !slices.Contains(by[a.Elem], a.Stamp.Node) {
 			by[a.Elem] = append(by[a.Elem], a.Stamp.Node)
 		}
 	}
@@ -581,8 +680,12 @@ func (s *Service) write(build func() ([]replica.Entry, error)) error {
 	s.mu.Lock()
 	es, err := build()
 	if err == nil {
-		for _, e := range es {
-			if err = replica.Check(e); err != nil {
+		sealer := s.sealsNow().sealer
+		for i := range es {
+			if sealer != nil {
+				sealer.Seal(&es[i])
+			}
+			if err = replica.Check(es[i]); err != nil {
 				break
 			}
 		}
@@ -768,14 +871,33 @@ func (s *Service) Apply(peer string, b Batch) (have int64, err error) {
 			return seq, ErrClockAhead
 		}
 	}
-	n, err := s.repo.Merge(b.Entries, &repository.FeedSource{Peer: peer, Epoch: b.Epoch, Seq: b.Upto})
+	// Each entry's seals are checked against the machines it names; one
+	// that doesn't hold is left out, and told (OnDropped). The batch
+	// still counts as taken in: an entry from a writer not known here
+	// yet comes again when one is (Refetch), and the rest never will be
+	// taken in.
+	keep := b.Entries
+	if v := s.sealsNow().verifier; v != nil {
+		keep = make([]replica.Entry, 0, len(b.Entries))
+		errs := v.Verify(b.Entries)
+		for i, e := range b.Entries {
+			if errs[i] != nil {
+				if s.dropped != nil {
+					s.dropped(peer, errs[i], e)
+				}
+				continue
+			}
+			keep = append(keep, e)
+		}
+	}
+	n, err := s.repo.Merge(keep, &repository.FeedSource{Peer: peer, Epoch: b.Epoch, Seq: b.Upto})
 	fns := s.notify()
 	s.mu.Unlock()
 	if err != nil {
 		return seq, err
 	}
 	if n > 0 {
-		tell(fns, b.Entries)
+		tell(fns, keep)
 	}
 	return b.Upto, nil
 }

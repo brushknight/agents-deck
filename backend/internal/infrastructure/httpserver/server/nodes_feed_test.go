@@ -17,6 +17,7 @@ import (
 	"github.com/brushknight/agents-deck/backend/internal/domain/replica"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/feeddb"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/httpserver/node"
+	"github.com/brushknight/agents-deck/backend/internal/infrastructure/pki"
 )
 
 // withFeed gives deck d a shared feed in its folder, as serve does.
@@ -32,6 +33,12 @@ func withFeed(t *testing.T, d *deck) *feed.Service {
 	}
 	t.Cleanup(func() { _ = f.Close() })
 	d.s.Node.Feed = f
+	// Its feed key in its own key folder, bound by its CA, as serve does.
+	sealer, err := pki.LoadFeedSealer(pki.FileKeystore{Dir: filepath.Join(d.dir, "keys")}, d.s.Node.CA, d.s.Node.Name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	d.s.Node.FeedSealer = sealer
 	d.s.Node.WireFeed()
 	return f
 }
