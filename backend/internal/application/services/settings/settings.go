@@ -25,6 +25,9 @@ const (
 
 	SessionsPick = "pick" // Claude sessions started elsewhere join when you add them
 	SessionsAuto = "auto" // each one joins the deck by itself
+
+	OnAwayAsk     = "ask"     // a card asks what to do when a machine is out of reach for a while
+	OnAwayNothing = "nothing" // nothing is asked
 )
 
 // Stuck after, in minutes (config.json "stuckAfter"; 0 turns it off).
@@ -109,6 +112,11 @@ type Settings struct {
 	} `json:"wifi"`
 
 	CLI clilink.State `json:"cli"`
+
+	// OnAway: what the screens do when another machine of the workspace
+	// is out of reach for a while, "ask" or "nothing". A workspace
+	// setting: the same on every machine.
+	OnAway string `json:"onAway"`
 }
 
 // Now is every setting as config.json and this computer have it now.
@@ -146,10 +154,26 @@ func (s *Service) Now() Settings {
 	st.NetworkRunning = s.host.NetworkRunning()
 	st.Wifi.SSID = s.host.WifiSSID()
 	st.CLI = s.machine.CLI.State()
+	st.OnAway = OnAwayOf(cfg, s.Workspace)
 	if s.host.HasRegistry() {
 		st.Magic = s.host.Magic().WithDefaults()
 	}
 	return st
+}
+
+// OnAwayOf is the workspace's onAway: what the workspace settings hold
+// (w, nil for none), else config.json's (kept before the shared feed, or
+// on a deck without one), else "ask".
+func OnAwayOf(cfg map[string]any, w Workspace) string {
+	if w != nil {
+		if v := w.OnAway(); oneOf(v, OnAwayAsk, OnAwayNothing) {
+			return v
+		}
+	}
+	if v := str(cfg, "onAway", ""); oneOf(v, OnAwayAsk, OnAwayNothing) {
+		return v
+	}
+	return OnAwayAsk
 }
 
 func str(cfg map[string]any, key, def string) string {

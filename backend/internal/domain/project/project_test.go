@@ -111,3 +111,41 @@ func TestClean(t *testing.T) {
 		t.Errorf("claude, an account and no hat: %v", err)
 	}
 }
+
+func TestTags(t *testing.T) {
+	got, err := CleanTags([]string{" iOS ", "web", "ios", "", "a.b_c-1"})
+	if err != nil || !reflect.DeepEqual(got, []string{"ios", "web", "a.b_c-1"}) {
+		t.Fatalf("CleanTags: %v %v", got, err)
+	}
+	for _, bad := range []string{"two words", "a/b", strings.Repeat("x", 33), "émoji"} {
+		if _, err := CleanTags([]string{bad}); err == nil {
+			t.Errorf("tag %q passed", bad)
+		}
+	}
+	many := make([]string, MaxTags+1)
+	for i := range many {
+		many[i] = "t" + strings.Repeat("x", i)
+	}
+	if _, err := CleanTags(many); err == nil {
+		t.Error("too many tags passed")
+	}
+}
+
+// A project with folders on another machine only is fine here: it needs a
+// folder somewhere. An alias finds it as its id does.
+func TestFoldersElsewhereAndAliases(t *testing.T) {
+	p, err := Clean(Project{Name: "shop", Elsewhere: []Folder{{Machine: "attic", Folder: "/srv/shop"}}}, home{})
+	if err != nil || p.Folder != "" || len(p.Folders) != 0 {
+		t.Fatalf("Clean: %+v %v", p, err)
+	}
+	if _, err := Clean(Project{Name: "shop"}, home{}); err == nil {
+		t.Fatal("a project with no folder anywhere passed")
+	}
+	list := []Project{{ID: "p1", Name: "shop", Aliases: []string{"p9"}}, {ID: "p2", Name: "p9"}}
+	if Find(list, "p9") != 1 || Find(list, "P9") != 1 {
+		t.Fatal("a name beats an alias")
+	}
+	if Find([]Project{list[0]}, "p9") != 0 {
+		t.Fatal("an alias doesn't find its project")
+	}
+}

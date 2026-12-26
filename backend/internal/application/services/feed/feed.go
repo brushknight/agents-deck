@@ -1,11 +1,12 @@
 // Package feed is the workspace's shared feed: state that any machine of
 // the workspace may change, replicated to all of them, merged by HLC
 // timestamps (domain/clock) with the rules in domain/replica. Projects,
-// links between agents, the map and workspace settings move onto it in a
-// later PR; this one is the feed itself, with a generic API:
+// links between agents, the map and workspace settings live on it
+// (services/records); this package is the feed itself, with a generic API:
 //
 //   - registers, last writer wins: Put, Delete, Get, List;
-//   - add-wins sets: Add, Remove, Members.
+//   - add-wins sets: Add, Remove, Members;
+//   - several changes at once: Do.
 //
 // Every change, made here or taken in from another machine, gets the next
 // number (Seq) of this machine's copy. Each other machine is sent what it
@@ -77,7 +78,7 @@ type Service struct {
 	TTL time.Duration
 
 	mu      sync.Mutex // one change at a time: a write here, or a batch in
-	changed func(collections []string)
+	changed []func(collections []string)
 }
 
 // New opens the feed kept in repo, on this machine's clock clk, reading
@@ -95,14 +96,28 @@ func New(repo repository.FeedRepository, clk Clock, now func() time.Time) (*Serv
 	return &Service{repo: repo, clk: clk, now: now, TTL: replica.TombstoneTTL}, nil
 }
 
-// OnChange sets what is told, after a change was kept, which collections
-// it touched: a write here or entries taken in from another machine. The
-// link wakes on it to send the change on; screens will redraw on it. Set
-// it before the feed is used.
+// OnChange adds fn to what is told, after a change was kept, which
+// collections it touched: a write here or entries taken in from another
+// machine. The link wakes on it to send the change on; the shared records
+// (services/records) reload on it, and the screens redraw. fn is called on
+// the writer's goroutine, after the feed's lock is let go, but maybe while
+// the writer holds locks of its own: it must not wait, and must not write
+// to the feed. Add listeners before the feed is used.
 func (s *Service) OnChange(fn func(collections []string)) {
 	s.mu.Lock()
-	s.changed = fn
+	s.changed = append(s.changed, fn)
 	s.mu.Unlock()
+}
+
+// tell calls every listener with the collections es touched.
+func tell(fns []func([]string), es []replica.Entry) {
+	if len(fns) == 0 {
+		return
+	}
+	c := collections(es)
+	for _, fn := range fns {
+		fn(c)
+	}
 }
 
 // Close closes the feed's file.
@@ -193,6 +208,94 @@ func (s *Service) Members(collection, key string) ([]string, error) {
 	return replica.Members(adds), nil
 }
 
+// ---- several changes at once -------------------------------------------------------------------
+
+// Op is one change for Do: PutOp, DeleteOp, AddOp or RemoveOp.
+type Op struct {
+	kind       opKind
+	collection string
+	key        string
+	elem       string
+	value      any
+}
+
+type opKind int
+
+const (
+	opPut opKind = iota + 1
+	opDelete
+	opAdd
+	opRemove
+)
+
+// PutOp is Put as one change of a Do.
+func PutOp(collection, key string, value any) Op {
+	return Op{kind: opPut, collection: collection, key: key, value: value}
+}
+
+// DeleteOp is Delete as one change of a Do.
+func DeleteOp(collection, key string) Op { return Op{kind: opDelete, collection: collection, key: key} }
+
+// AddOp is Add as one change of a Do.
+func AddOp(collection, key, elem string) Op {
+	return Op{kind: opAdd, collection: collection, key: key, elem: elem}
+}
+
+// RemoveOp is Remove as one change of a Do. It marks the adds kept before
+// the Do, not one made earlier in the same Do.
+func RemoveOp(collection, key, elem string) Op {
+	return Op{kind: opRemove, collection: collection, key: key, elem: elem}
+}
+
+// Do makes the changes ops at once: kept in one transaction, each with a
+// later timestamp than the one before it (so elements added in one Do keep
+// their order in Members), and told to OnChange once. Another machine may
+// still take them in over two batches. Nothing is kept when one of them
+// can't be.
+func (s *Service) Do(ops ...Op) error {
+	if len(ops) == 0 {
+		return nil
+	}
+	values := make([][]byte, len(ops))
+	for i, op := range ops {
+		if op.kind == opPut {
+			b, err := json.Marshal(op.value)
+			if err != nil {
+				return err
+			}
+			values[i] = b
+		}
+	}
+	return s.write(func() ([]replica.Entry, error) {
+		var es []replica.Entry
+		for i, op := range ops {
+			switch op.kind {
+			case opPut:
+				es = append(es, replica.Entry{Kind: replica.Register, Collection: op.collection, Key: op.key, Stamp: s.clk.Now(), Value: values[i]})
+			case opDelete:
+				es = append(es, replica.Entry{Kind: replica.Register, Collection: op.collection, Key: op.key, Stamp: s.clk.Now(), Deleted: true})
+			case opAdd:
+				es = append(es, replica.Entry{Kind: replica.SetAdd, Collection: op.collection, Key: op.key, Elem: op.elem, Stamp: s.clk.Now()})
+			case opRemove:
+				adds, err := s.repo.Adds(op.collection, op.key)
+				if err != nil {
+					return nil, err
+				}
+				live := false
+				for _, a := range adds {
+					live = live || a.Elem == op.elem && !a.Deleted
+				}
+				if live {
+					es = append(es, replica.Remove(adds, op.elem, s.clk.Now())...)
+				}
+			default:
+				return nil, errors.New("feed: an empty Op")
+			}
+		}
+		return es, nil
+	})
+}
+
 // write keeps the entries build returns, under the lock, and tells
 // OnChange.
 func (s *Service) write(build func() ([]replica.Entry, error)) error {
@@ -209,10 +312,10 @@ func (s *Service) write(build func() ([]replica.Entry, error)) error {
 	if err == nil && len(es) > 0 {
 		n, err = s.repo.Merge(es, nil)
 	}
-	fn := s.changed
+	fns := s.changed
 	s.mu.Unlock()
-	if err == nil && n > 0 && fn != nil {
-		fn(collections(es))
+	if err == nil && n > 0 {
+		tell(fns, es)
 	}
 	return err
 }
@@ -301,13 +404,13 @@ func (s *Service) Apply(peer string, b Batch) (have int64, err error) {
 		}
 	}
 	n, err := s.repo.Merge(b.Entries, &repository.FeedSource{Peer: peer, Epoch: b.Epoch, Seq: b.Upto})
-	fn := s.changed
+	fns := s.changed
 	s.mu.Unlock()
 	if err != nil {
 		return seq, err
 	}
-	if n > 0 && fn != nil {
-		fn(collections(b.Entries))
+	if n > 0 {
+		tell(fns, b.Entries)
 	}
 	return b.Upto, nil
 }

@@ -26,7 +26,11 @@ import (
 // settingsService is the settings service over this API's config.json.
 func (a *Admin) settingsService() *settingssvc.Service {
 	machine := settingssvc.Machine{Login: adminLogin{a}, Tray: adminTray{a}, CLI: adminCLI{a}}
-	return settingssvc.NewService(adminConfig{a}, settingsHost{a}, machine, adminAccounts{}, time.Now)
+	s := settingssvc.NewService(adminConfig{a}, settingsHost{a}, machine, adminAccounts{}, time.Now)
+	if a.Workspace != nil {
+		s.Workspace = a.Workspace
+	}
+	return s
 }
 
 // getSettings: GET /admin/v1/settings.

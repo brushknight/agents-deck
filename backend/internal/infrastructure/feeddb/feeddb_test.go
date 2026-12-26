@@ -433,3 +433,34 @@ func TestOnChangeTellsCollections(t *testing.T) {
 		t.Fatalf("OnChange told for a batch that changed nothing: %v", got)
 	}
 }
+
+// Do keeps several changes at once, in order, and tells every listener
+// once; a remove in it marks what was kept before.
+func TestDoKeepsChangesTogether(t *testing.T) {
+	a, b := newMachine(t, "studio"), newMachine(t, "attic")
+	var told1, told2 int
+	a.f.OnChange(func([]string) { told1++ })
+	a.f.OnChange(func([]string) { told2++ })
+	must(t, a.f.Add("project", "p1/folders", "studio:/old"))
+	must(t, a.f.Do(
+		feed.PutOp("project", "p1/name", "shop"),
+		feed.RemoveOp("project", "p1/folders", "studio:/old"),
+		feed.AddOp("project", "p1/folders", "studio:/b"),
+		feed.AddOp("project", "p1/folders", "studio:/a"),
+		feed.RemoveOp("project", "p1/folders", "studio:/none"),
+		feed.DeleteOp("project", "p1/tool"),
+	))
+	if told1 != 2 || told2 != 2 {
+		t.Fatalf("listeners told %d and %d times, want 2 each", told1, told2)
+	}
+	if got := members(t, a, "project", "p1/folders"); !reflect.DeepEqual(got, []string{"studio:/b", "studio:/a"}) {
+		t.Fatalf("folders: %v, want in the order added", got)
+	}
+	send(t, a, b)
+	if got := list(t, b, "project"); got["p1/name"] != `"shop"` {
+		t.Fatalf("on attic: %v", got)
+	}
+	if err := a.f.Do(feed.Op{}); err == nil {
+		t.Fatal("an empty Op passed")
+	}
+}

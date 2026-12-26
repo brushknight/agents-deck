@@ -373,3 +373,25 @@ func TestMapShowsWithoutPlacing(t *testing.T) {
 		t.Errorf("shown %v, placed %v", shown, got)
 	}
 }
+
+func TestPositionsReload(t *testing.T) {
+	saved := 0
+	p := New(func([]byte) error { saved++; return nil })
+	told := 0
+	p.OnChange(func() { told++ })
+	gen := p.Gen()
+	raw := []byte(`{"version": 1, "zoom": 2, "center": {"x": 5, "y": 5}, "agents": {"k1": {"x": 12, "y": 12, "hand": true}}}`)
+	if err := p.Reload(func() ([]byte, error) { return raw, nil }); err != nil {
+		t.Fatal(err)
+	}
+	if s := p.Spots()["k1"]; !s.Hand || told != 1 || saved != 0 || p.Gen() == gen {
+		t.Fatalf("after Reload: %+v told %d saved %d", s, told, saved)
+	}
+	_ = p.Reload(func() ([]byte, error) { return raw, nil })
+	if told != 1 {
+		t.Fatal("told for a Reload that changed nothing")
+	}
+	if err := p.Reload(func() ([]byte, error) { return []byte(`{"version": 9}`), nil }); err != ErrNotPositions {
+		t.Fatalf("another version: %v", err)
+	}
+}

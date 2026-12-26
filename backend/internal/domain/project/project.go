@@ -32,10 +32,27 @@ type Project struct {
 	Tool    string   `json:"tool,omitempty"`    // claude | codex | shell ("" = claude)
 	Account string   `json:"account,omitempty"` // a Claude account's name ("" = the default)
 	Hat     *Hat     `json:"hat,omitempty"`     // nil: the folder's own hat
+	// Tags are short words for the project (`ios`, `web`), the same on
+	// every machine of a workspace.
+	Tags []string `json:"tags,omitempty"`
 	// Path and Paths are Folder and Folders in full (~/ expanded), in
 	// answers only; never stored.
 	Path  string   `json:"path,omitempty"`
 	Paths []string `json:"paths,omitempty"`
+	// Elsewhere is the project's folders on the other machines of a
+	// workspace: Folders are this machine's. Kept by those machines;
+	// answers only, a change here never touches them.
+	Elsewhere []Folder `json:"elsewhere,omitempty"`
+	// Aliases are other ids that mean this project: the ids of projects
+	// with the same name, made on two machines, that became this one. In
+	// answers only.
+	Aliases []string `json:"aliases,omitempty"`
+}
+
+// Folder is a project folder on a named machine, as written there.
+type Folder struct {
+	Machine string `json:"machine"`
+	Folder  string `json:"folder"`
 }
 
 // Hat is a project's hat: a shape and a colour from the deck's set.
@@ -48,11 +65,14 @@ type Hat struct {
 var Tools = []string{"claude", "codex", "shell"}
 
 // Max caps the list; a project's name is at most 40 characters and it has
-// at most 20 folders.
+// at most 20 folders on each machine, and 20 tags of at most 32
+// characters.
 const (
 	Max        = 200
 	maxName    = 40
 	maxFolders = 20
+	MaxTags    = 20
+	maxTag     = 32
 )
 
 // The status each kind of refusal answers with on HTTP, as the audit log
@@ -146,7 +166,7 @@ func Clean(p Project, m Machine) (Project, error) {
 		return p, fmt.Errorf("a project's name is at most %d characters", maxName)
 	case strings.ContainsAny(p.Name, "/\\\n\r\t"):
 		return p, errors.New("a project's name can't have a slash or a line break")
-	case len(p.Folders) == 0:
+	case len(p.Folders) == 0 && len(p.Elsewhere) == 0:
 		return p, errors.New("give the project's folder")
 	case len(p.Folders) > maxFolders:
 		return p, fmt.Errorf("a project has at most %d folders", maxFolders)
@@ -160,7 +180,15 @@ func Clean(p Project, m Machine) (Project, error) {
 			return p, fmt.Errorf("there is no folder %s on this computer", f)
 		}
 	}
-	p.Folder = p.Folders[0]
+	p.Folder = ""
+	if len(p.Folders) > 0 {
+		p.Folder = p.Folders[0]
+	}
+	tags, err := CleanTags(p.Tags)
+	if err != nil {
+		return p, err
+	}
+	p.Tags = tags
 	if p.Tool != "" && !slices.Contains(Tools, p.Tool) {
 		return p, fmt.Errorf("tool must be one of %s", strings.Join(Tools, ", "))
 	}
@@ -183,10 +211,56 @@ func Clean(p Project, m Machine) (Project, error) {
 	return p, nil
 }
 
-// Find finds a project by its name (without case) or its id; -1 for none.
+// CleanTags checks a project's tags and tidies them: trimmed, lower case,
+// each once, in the order given. A tag is 1 to 32 letters (a to z), digits,
+// dashes, dots or underscores.
+func CleanTags(in []string) ([]string, error) {
+	var out []string
+	seen := map[string]bool{}
+	for _, t := range in {
+		t = strings.ToLower(strings.TrimSpace(t))
+		if t == "" || seen[t] {
+			continue
+		}
+		if !ValidTag(t) {
+			return nil, fmt.Errorf("a tag is 1 to %d letters, digits, dashes, dots or underscores: %q", maxTag, t)
+		}
+		seen[t] = true
+		out = append(out, t)
+	}
+	if len(out) > MaxTags {
+		return nil, fmt.Errorf("a project has at most %d tags", MaxTags)
+	}
+	return out, nil
+}
+
+// ValidTag: t is a tag as CleanTags keeps it.
+func ValidTag(t string) bool {
+	if t == "" || len(t) > maxTag {
+		return false
+	}
+	for _, r := range t {
+		ok := r >= 'a' && r <= 'z' || r >= '0' && r <= '9' || r == '-' || r == '.' || r == '_'
+		if !ok {
+			return false
+		}
+	}
+	return true
+}
+
+// Find finds a project by its name (without case), its id or one of its
+// aliases; -1 for none.
 func Find(list []Project, name string) int {
 	for i, p := range list {
 		if strings.EqualFold(p.Name, name) || (p.ID != "" && p.ID == name) {
+			return i
+		}
+	}
+	if name == "" {
+		return -1
+	}
+	for i, p := range list {
+		if slices.Contains(p.Aliases, name) {
 			return i
 		}
 	}

@@ -37,13 +37,51 @@ type projectStore struct {
 
 func (a *Admin) projectsPath() string { return filepath.Join(a.DataDir, "projects.json") }
 
-// projectBook is the project list with its rules, kept in projects.json:
-// the page's commands and MCP's project tools both change it through here.
+// projectBook is the project list with its rules, kept in ProjectStore
+// (the shared feed) or else in projects.json: the page's commands and
+// MCP's project tools both change it through here.
 func (a *Admin) projectBook() *projectsvc.Book {
 	a.projects.once.Do(func() {
-		a.projects.book = projectsvc.NewBook(projectFile{a}, projectMachine{}, func() projectsvc.Starter { return a.Starter })
+		var repo repository.ProjectRepository = projectFile{a}
+		if a.ProjectStore != nil {
+			repo = indexedProjects{a, a.ProjectStore}
+		}
+		a.projects.book = projectsvc.NewBook(repo, projectMachine{}, func() projectsvc.Starter { return a.Starter })
 	})
 	return a.projects.book
+}
+
+// ProjectsChanged reads the project list again after it changed where it
+// is kept (on another machine, through the shared feed): the index agents
+// are matched against is rebuilt, and the screens redraw when an agent's
+// project changed.
+func (a *Admin) ProjectsChanged() { a.Projects() }
+
+// indexedProjects is the project list kept elsewhere (ProjectStore): each
+// read and write refreshes the index, as projectFile does.
+type indexedProjects struct {
+	a     *Admin
+	inner repository.ProjectRepository
+}
+
+func (r indexedProjects) List() []project.Project {
+	list := r.inner.List()
+	r.a.reindex(list)
+	return list
+}
+
+func (r indexedProjects) Edit(fn func(list []project.Project) ([]project.Project, error)) error {
+	var kept []project.Project
+	err := r.inner.Edit(func(list []project.Project) ([]project.Project, error) {
+		out, err := fn(list)
+		kept = out
+		return out, err
+	})
+	if err != nil {
+		return err
+	}
+	r.a.reindex(kept)
+	return nil
 }
 
 // Projects is the stored list, in the order it was made, with each
@@ -116,7 +154,7 @@ func (a *Admin) loadProjects() []project.Project {
 
 func (a *Admin) writeProjects(list []project.Project) error {
 	for i := range list {
-		list[i].Path, list[i].Paths = "", nil
+		list[i].Path, list[i].Paths, list[i].Elsewhere, list[i].Aliases = "", nil, nil, nil
 	}
 	if err := os.MkdirAll(a.DataDir, 0o700); err != nil {
 		return err

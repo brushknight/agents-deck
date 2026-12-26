@@ -5,12 +5,10 @@ import (
 	"errors"
 	"fmt"
 	"log"
-	"path/filepath"
-	"time"
 
 	"github.com/brushknight/agents-deck/backend/internal/application/devices"
 	"github.com/brushknight/agents-deck/backend/internal/application/services/feed"
-	"github.com/brushknight/agents-deck/backend/internal/infrastructure/feeddb"
+	"github.com/brushknight/agents-deck/backend/internal/domain/clock"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/httpserver/node"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/httpserver/server"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/paths"
@@ -24,7 +22,11 @@ type NodeDeps struct {
 	MachineName string // config.json's ("": from Host)
 	Host        string
 	Version     string
-	OnAway      func() string // config.json's, as it is now
+	OnAway      func() string // the workspace's, as it is now
+	// Feed is the shared feed the records module opened, on HLC, this
+	// machine's clock (nil: none, as in a demo).
+	Feed *feed.Service
+	HLC  *clock.HLC
 }
 
 // newNode lets other machines join this one's workspace, on the device
@@ -34,10 +36,7 @@ func newNode(r *runner, srv *server.Server, d NodeDeps, ca *pki.CA, port string)
 	// Multi-node: other machines join this one's workspace over the
 	// same listener (/node/v1). Demo decks never join one.
 	if !d.Demo {
-		name := d.MachineName
-		if name == "" {
-			name = node.MachineName(d.Host)
-		}
+		name := machineName(d.MachineName, d.Host)
 		if err := checkMachineName(name, log.Printf); err != nil {
 			return err
 		}
@@ -45,38 +44,26 @@ func newNode(r *runner, srv *server.Server, d NodeDeps, ca *pki.CA, port string)
 			Path: paths.Machines(), DevicePort: port}
 		srv.Node.Dir = paths.Data()
 		srv.Node.OnAway = d.OnAway
-		f := openFeed(srv.Node)
-		srv.Node.Feed = f
+		if d.HLC != nil {
+			srv.Node.SetHLC(d.HLC) // the feed's: one clock per machine
+		}
+		if d.Feed != nil {
+			srv.Node.Feed = d.Feed
+		}
 		srv.Node.WireFeed()
 		srv.WireNode()
-		r.run("machines", func(ctx context.Context) {
-			srv.RunNode(ctx)
-			<-ctx.Done()
-			if f != nil {
-				_ = f.Close()
-			}
-		})
+		r.run("machines", func(ctx context.Context) { srv.RunNode(ctx); <-ctx.Done() })
 	}
 	return nil
 }
 
-// openFeed opens the workspace's shared feed (feed.db in the data folder)
-// on this machine's clock. A feed that can't be opened leaves the deck
-// running without one, and says why: agents, screens and the agent index
-// don't need it.
-func openFeed(n *node.Manager) *feed.Service {
-	db, err := feeddb.Open(filepath.Join(n.Dir, feeddb.File))
-	if err != nil {
-		log.Printf("the shared feed is off: %v", err)
-		return nil
+// machineName is this machine's name in a workspace: config.json's, else
+// one made from the host name.
+func machineName(configured, host string) string {
+	if configured != "" {
+		return configured
 	}
-	f, err := feed.New(db, n.HLC(), time.Now)
-	if err != nil {
-		_ = db.Close()
-		log.Printf("the shared feed is off: %v", err)
-		return nil
-	}
-	return f
+	return node.MachineName(host)
 }
 
 // checkMachineName: this machine's name must be a valid device name. One

@@ -356,6 +356,40 @@ func (p *Positions) commit(changed bool) error {
 	return err
 }
 
+// Reload replaces the spots, zoom and centre with the bytes load gives (in
+// the shape of positions.json), without saving them: the map was changed
+// where it is kept (on another machine, through the shared feed). load
+// runs under the map's lock, so no change here goes in between reading and
+// replacing. Whoever OnChange names is told when anything changed. Bytes
+// that aren't a positions file are ErrNotPositions, and the map stays as
+// it was.
+func (p *Positions) Reload(load func() ([]byte, error)) error {
+	p.mu.Lock()
+	raw, err := load()
+	if err != nil {
+		p.mu.Unlock()
+		return err
+	}
+	var d doc
+	if err := json.Unmarshal(raw, &d); err != nil || d.Version != Version {
+		p.mu.Unlock()
+		return ErrNotPositions
+	}
+	d = d.normal()
+	if d.Zoom == p.doc.Zoom && d.Center == p.doc.Center && maps.Equal(d.Agents, p.doc.Agents) {
+		p.mu.Unlock()
+		return nil
+	}
+	p.gen++ // a Place for a deck read before this could undo it
+	p.doc = d
+	tell := p.changed
+	p.mu.Unlock()
+	if tell != nil {
+		tell()
+	}
+	return nil
+}
+
 // OnChange names who is told after each change to the spots, the zoom or
 // the centre: serve hands the deck's notifier (its map.spots topic). It
 // never waits.

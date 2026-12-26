@@ -355,3 +355,32 @@ func TestPatchWritesAndReads(t *testing.T) {
 		t.Errorf("stored values read: %s %s %v", now.Restore, now.Sessions, now.Network)
 	}
 }
+
+// workspace is the shared feed's settings, in memory.
+type workspace struct{ onAway string }
+
+func (w *workspace) OnAway() string           { return w.onAway }
+func (w *workspace) SetOnAway(v string) error { w.onAway = v; return nil }
+
+// onAway is a workspace setting: on the feed when there is one (config.json's
+// is read only while the feed has none), else in config.json.
+func TestOnAway(t *testing.T) {
+	s, cfg, _, _ := rig()
+	if s.Now().OnAway != OnAwayAsk {
+		t.Fatalf("default: %q", s.Now().OnAway)
+	}
+	if _, err := patch(s, `{"onAway":"nothing"}`); err != nil || cfg.cfg["onAway"] != "nothing" || s.Now().OnAway != "nothing" {
+		t.Fatalf("no feed: %v %v", err, cfg.cfg["onAway"])
+	}
+	w := &workspace{}
+	s.Workspace = w
+	if s.Now().OnAway != "nothing" {
+		t.Fatal("config.json's onAway isn't read while the feed has none")
+	}
+	if _, err := patch(s, `{"onAway":"ask"}`); err != nil || w.onAway != "ask" || cfg.cfg["onAway"] != "nothing" || s.Now().OnAway != "ask" {
+		t.Fatalf("with a feed: %v feed %q config %v", err, w.onAway, cfg.cfg["onAway"])
+	}
+	if _, err := patch(s, `{"onAway":"later"}`); err == nil {
+		t.Fatal("a bad onAway passed")
+	}
+}

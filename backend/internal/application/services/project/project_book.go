@@ -65,6 +65,7 @@ func invalid(err error) error { return project.Refuse(project.CodeInvalid, err.E
 
 // Add checks p, gives it an id and adds it to the list.
 func (b *Book) Add(p project.Project) (project.Project, error) {
+	p.Elsewhere, p.Aliases = nil, nil // a new project has folders on this machine only
 	p, err := project.Clean(p, b.machine)
 	if err != nil {
 		return p, invalid(err)
@@ -87,7 +88,9 @@ func (b *Book) Add(p project.Project) (project.Project, error) {
 
 // Edit changes the project called name (or with that id): edit gets a copy
 // to change, and the result is checked as a new project would be, its name
-// and folders against the others. The id stays.
+// and folders against the others. The id stays, and so do its folders on
+// other machines (Elsewhere) and its aliases: only Folders, this
+// machine's, change here.
 func (b *Book) Edit(name string, edit func(p *project.Project) error) (project.Project, error) {
 	var out project.Project
 	err := b.repo.Edit(func(list []project.Project) ([]project.Project, error) {
@@ -97,10 +100,12 @@ func (b *Book) Edit(name string, edit func(p *project.Project) error) (project.P
 		}
 		p := list[i]
 		p.Folders = append([]string(nil), p.Folders...)
+		p.Tags = append([]string(nil), p.Tags...)
 		if err := edit(&p); err != nil {
 			out = p
 			return nil, err
 		}
+		p.Elsewhere, p.Aliases = list[i].Elsewhere, list[i].Aliases
 		p, err := project.Clean(p, b.machine)
 		out = p
 		if err != nil {
@@ -129,6 +134,21 @@ func (b *Book) Remove(name string) error {
 		}
 		return append(list[:i], list[i+1:]...), nil
 	})
+}
+
+// notHere says that a project has no folder on this machine, and where it
+// has some.
+func notHere(p project.Project) string {
+	var on []string
+	for _, f := range p.Elsewhere {
+		if !slices.Contains(on, f.Machine) {
+			on = append(on, f.Machine)
+		}
+	}
+	if len(on) == 0 {
+		return p.Name + " has no folder on this machine"
+	}
+	return p.Name + " has no folder on this machine: its folders are on " + strings.Join(on, ", ")
 }
 
 // Start is what to start in a project: each field is optional.
@@ -160,6 +180,9 @@ func (b *Book) StartIn(name string, o Start) (Started, error) {
 	st := b.startWith()
 	if st == nil {
 		return Started{}, project.Refuse(project.CodeUnavailable, "this service can't start agents (demo mode)")
+	}
+	if len(p.Paths) == 0 {
+		return Started{}, project.Refuse(project.CodeInvalid, notHere(p))
 	}
 	tool := p.Tool
 	if o.Tool != "" {
@@ -278,7 +301,8 @@ func (b *Book) ChangeProject(name string, c controller.ProjectChange) (controlle
 			}
 		}
 		p.Folders = append(p.Folders, c.AddFolders...)
-		if len(p.Folders) == 0 {
+		p.Folder = "" // Clean takes it from Folders (a lone Folder is an older client's one folder)
+		if len(p.Folders) == 0 && len(p.Elsewhere) == 0 {
 			return project.Refuse(project.CodeInvalid, "a project keeps at least one folder: remove the project instead")
 		}
 		return nil

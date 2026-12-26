@@ -12,6 +12,7 @@ every machine. The wire format and the security are in [protocol.md](../protocol
 | domain | `domain/replica` | an entry, the merge rules, the limits, when a tombstone may go |
 | application | `ports/repository` (`FeedRepository`) | what the feed needs from storage |
 | application | `services/feed` | the API below, and the exchange between machines |
+| application | `services/records` | the records on it: projects, links, the map, workspace settings |
 | infrastructure | `feeddb` | the SQLite file, `feed.db` in the data folder |
 | infrastructure | `httpserver/node` (`feed.go`) | `POST /node/v1/feed` over the link, collection of tombstones |
 
@@ -28,7 +29,8 @@ key. Names are at most 256 bytes; a value is any JSON up to 64 KiB.
 | `Add(coll, key, elem)` | puts an element in a set; wins over a remove made elsewhere at the same time |
 | `Remove(coll, key, elem)` | takes an element out of a set, as far as this machine has seen it |
 | `Members(coll, key)` | the elements of a set, each once, in the order they were first added |
-| `OnChange(fn)` | told which collections changed, here or from another machine |
+| `Do(ops...)` | several of the changes above (`PutOp`, `DeleteOp`, `AddOp`, `RemoveOp`) in one transaction, each stamped after the one before |
+| `OnChange(fn)` | adds a listener, told which collections changed, here or from another machine; it must not wait or write |
 
 Pick the shape per field, not per record. A project's name and colour are two registers
 (`project`, `<id>/name` and `<id>/colour`), so renaming on one machine and recolouring on another both
@@ -45,3 +47,43 @@ machines adding a folder each keep both.
   for that long. Don't use a register per event; the feed is for state.
 - The feed is the same on every machine. State that belongs to one machine (its boards, its ports,
   its secrets) stays out of it.
+
+## The records
+
+`services/records` keeps the deck's shared records on the feed. The services that use them keep their
+own types: the project book gets a `repository.ProjectRepository`, the links and the map keep their
+domain books (`links.Book`, `agentmap.Positions`), whose saves go to the feed. `Watch` listens to
+`OnChange` and reloads what changed (the books tell their screen topics, the project list rebuilds
+the project index), so a change made on another machine redraws the screens here.
+
+| collection | key | shape | rule |
+|---|---|---|---|
+| `project` | `<id>/name`, `/tool`, `/account` | string | register per field |
+| `project` | `<id>/hat` | `{"shape", "color"}` or null | register |
+| `project` | `<id>/made` | Unix milliseconds | register; the list's order |
+| `project` | `<id>/folders` | set of `<machine>:<folder>` | add wins |
+| `project` | `<id>/tags` | set of tags | add wins |
+| `project` | `alias/<old id>` | the id it became | register |
+| `link` | `pairs` | set of `<id>@<machine> <id>@<machine>`, the smaller first | add wins |
+| `map` | `spot/<id>@<machine>` | `{"x", "y", "hand", "project"}` | register per tile |
+| `map` | `view` | `{"zoom", "center"}` | register |
+| `setting` | `onAway` | `"ask"` or `"nothing"` | register |
+
+- **Projects.** A project is there while its name is. Its folders are kept with the machine they
+  are on: the list here shows this machine's as `folders` and the others' as `elsewhere`, and an
+  edit here changes only this machine's. A folder belongs to one project on its machine. Two
+  machines can make a project with the same name while apart: `Settle` makes them one, the same
+  way on every machine (the one made first stays, then the lower id; the other's id becomes an
+  alias whose folders and tags count as the project's, and an agent set to it is in the project).
+- **Agent ids.** A machine shows its own agents as `k3f9a2` and another machine's as `k3f9a2@s`,
+  a tag that depends on the machines it knows. The feed keeps `k3f9a2@<machine name>`, the same
+  everywhere (`IDs`). A link or a tile of an agent on a machine this one doesn't know yet stays on
+  the feed and shows once it does.
+- **Ranks** stay on each agent, written by its machine and sent with the agent index, not here.
+- **Migration.** On the first start with a feed, `projects.json`, `links.json`, `positions.json` and
+  `config.json`'s `onAway` come onto it (`Migrate`), adding only what isn't there: a project with
+  the name of one already there joins it (its id becomes an alias). `feed-import.json` in the data
+  folder says it was done; the files are left as they were, as a backup, and are no longer written.
+  A file that can't be read stops the import, and the next start tries again.
+- **Where the feed isn't.** A demo deck, or one whose `feed.db` can't be opened, keeps these in its
+  own files as before.

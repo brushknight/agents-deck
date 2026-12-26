@@ -49,9 +49,11 @@ func Socket() string {
 
 func Agents() string          { return filepath.Join(Data(), "agents.json") }
 func Config() string          { return filepath.Join(Data(), "config.json") }
-func Links() string           { return filepath.Join(Data(), "links.json") }     // links between agents (the agent map)
-func Positions() string       { return filepath.Join(Data(), "positions.json") } // where tiles sit on the agent map
-func MapViews() string        { return filepath.Join(Data(), "map-views.json") } // the map's older positions, read once
+func Links() string           { return filepath.Join(Data(), "links.json") }       // links between agents (the agent map)
+func Positions() string       { return filepath.Join(Data(), "positions.json") }   // where tiles sit on the agent map
+func MapViews() string        { return filepath.Join(Data(), "map-views.json") }   // the map's older positions, read once
+func Projects() string        { return filepath.Join(Data(), "projects.json") }    // projects, before the shared feed (kept as it was)
+func FeedImport() string      { return filepath.Join(Data(), "feed-import.json") } // when the files above went onto the shared feed
 func WebToken() string        { return filepath.Join(Data(), "web-session") }
 func CACert() string          { return filepath.Join(Data(), "ca.pem") }          // the deck's CA (public)
 func ServerCert() string      { return filepath.Join(Data(), "server-cert.pem") } // network listener, signed by the CA
