@@ -31,7 +31,9 @@ package node
 // BackoffMax, so a batch it can't take doesn't turn the link loop into a
 // 1-second retry. Either hold ends at once when the machine's hello says it
 // restarted or changed version (Hello.Started, Version), or when it comes
-// back from out of reach. Each is logged once.
+// back from out of reach. Each is logged once. A machine that now runs
+// another version is sent the whole feed again, once (Feed.Resend): its
+// merge rules may differ (replica.Rules).
 //
 // Leaving a workspace resets the feed (ResetFeed): on Leave, when another
 // machine says it removed this one, and when a machine answers 410 (it
