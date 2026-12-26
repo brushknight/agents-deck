@@ -114,6 +114,7 @@ func (p *Projects) Import(list []project.Project) (added, merged, folders int, e
 		if len(q.Folders) == 0 && q.Folder != "" {
 			q.Folders = []string{q.Folder}
 		}
+		q.Folders = p.ownFolders(q.Folders) // projects.json keeps them as written (~/…)
 		target := st.recs[st.resolve(q.ID)]
 		if target == nil {
 			target = byName[strings.ToLower(q.Name)]

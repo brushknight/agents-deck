@@ -107,6 +107,9 @@ func NewRecordsModule(d RecordsDeps) *RecordsModule {
 	}}
 	m.Projects = records.NewProjects(f, m.Name, time.Now)
 	m.Projects.IsDir = isDir
+	if home, err := os.UserHomeDir(); err == nil {
+		m.Projects.Home = home // folders written here are kept in full
+	}
 	m.Settings = records.NewSettings(f)
 	return m
 }
@@ -212,6 +215,7 @@ func (m *RecordsModule) admin(adm *admin.Admin) {
 	}
 	adm.ProjectStore = m.Projects
 	adm.Workspace = m.Settings
+	adm.FolderProblem = m.Projects.Unusable
 }
 
 // errFrozen is the answer to a change of the links or the map while the
@@ -292,6 +296,7 @@ func (m *RecordsModule) watch(r *runner, srv *server.Server, adm *admin.Admin, c
 	w := records.NewWatch(m.Feed, m.Projects, m.links, m.positions)
 	w.OnProjects = adm.ProjectsChanged
 	m.migrate(configOnAway)
+	m.repairFolders()
 	events := srv.Notifier()
 	r.run("shared records", w.Run)
 	r.run("shared records: machines", func(ctx context.Context) {
@@ -404,6 +409,23 @@ func (m *RecordsModule) migrate(configOnAway func() string) {
 		out.Projects, out.Merged, out.Links, out.Spots)
 	if out.Skipped > 0 {
 		log.Printf("the shared feed: %d links or map spots of agents on machines this one doesn't know now were left in the old files", out.Skipped)
+	}
+}
+
+// repairFolders writes this machine's project folders on the feed in full
+// (~ expanded, cleaned), for a feed an earlier build wrote them to as
+// projects.json has them ("~/dev/shop"): the list showed none of those.
+// It runs on every start and does nothing once they are.
+func (m *RecordsModule) repairFolders() {
+	n, err := m.Projects.RepairFolders()
+	switch {
+	case err != nil:
+		log.Printf("the shared feed: this machine's project folders not written in full yet (the next start tries again): %v", err)
+	case n > 0:
+		log.Printf("the shared feed: %d of this machine's project folders written in full (~ expanded)", n)
+	}
+	if p := m.Projects.Unusable(); p != "" {
+		log.Printf("WARNING: %s", p)
 	}
 }
 
