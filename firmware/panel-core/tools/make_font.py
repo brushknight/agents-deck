@@ -85,14 +85,7 @@ def write_header(fonts) -> None:
         "#pragma once",
         "#include <stdint.h>",
         "",
-        "// Fixed-cell font. Glyph i is cellH rows of (cellW + 1) / 2 bytes, two 4-bit",
-        "// alpha values per byte, high nibble first. `codes` is sorted.",
-        "struct Font {",
-        "  uint8_t cellW, cellH;",
-        "  uint16_t count;",
-        "  const uint16_t* codes;",
-        "  const uint8_t* bits;",
-        "};",
+        '#include "font.h"',
         "",
     ]
     for f in fonts:
@@ -104,7 +97,7 @@ def write_header(fonts) -> None:
             f"static const uint8_t kFont{n}Bits[] = {{",
             c_array(f["bits"], 24, "0x%02X"),
             "};",
-            f"static const Font FONT_{n} = {{{f['w']}, {f['h']}, {len(f['codes'])}, kFont{n}Codes, kFont{n}Bits}};",
+            f"static const Font FONT_{n} = {{{f['w']}, {f['h']}, {len(f['codes'])}, kFont{n}Codes, kFont{n}Bits, PANEL_FONT_FALLBACK({n})}};",
             "",
         ]
     OUT.write_text("\n".join(out))

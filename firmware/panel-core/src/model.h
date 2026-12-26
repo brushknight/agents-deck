@@ -24,6 +24,18 @@ constexpr int kMaxOptions = 6;   // link.options: Prompt.options max_count
 #define PANEL_OPTION_LABEL 40
 #endif
 
+// Larger boards can retain the existing Deck Link text limits. These are
+// byte capacities including NUL, so Korean needs more room than ASCII.
+static constexpr size_t panelTextBytes(size_t compact, size_t wire) {
+#ifdef PANEL_FULL_TEXT
+  (void)compact;
+  return wire;
+#else
+  (void)wire;
+  return compact;
+#endif
+}
+
 enum class Status : uint8_t { Starting, Running, Waiting, Idle, Error, Exited, Unknown };
 enum class Species : uint8_t { Claude, Codex };   // Codex is drawn as the onigiri
 
@@ -60,7 +72,7 @@ constexpr int kMaxSubs = PANEL_SUBAGENTS;
 
 // One working subagent (CARD): its task, its type and its latest tool.
 struct Subagent {
-  char title[40];           // the task it was given: "map the payment retry paths"
+  char title[panelTextBytes(40, 64)];  // the task it was given
   char type[16];            // "Explore", "general-purpose", "" when unknown
   char tool[16];            // its latest tool, for its critter's pose; "" when none yet
 };
@@ -72,19 +84,19 @@ struct Agent {
   char id[12];              // Deck Link ids are at most 11 bytes (link.options)
   uint8_t slot;
   uint8_t attnSlot;         // its spot on the deck's "Needs you" grid, 1..16; 0 = not there (attention.h)
-  char title[40];
-  char aiTitle[56];
+  char title[panelTextBytes(40, 64)];
+  char aiTitle[panelTextBytes(56, 96)];
   Species species;
   Status status;
   int64_t statusSince;      // epoch seconds, 0 when unknown
   char model[16];
   char effort[12];          // reasoning effort of the latest turn ("high"), "" when unknown
   char actTool[16];         // empty when the agent has no current tool
-  char actDetail[72];
+  char actDetail[panelTextBytes(72, 128)];
   char waitKind[12];
   char waitTitle[96];
-  char waitDetail[192];
-  char errMsg[56];
+  char waitDetail[panelTextBytes(192, 512)];
+  char errMsg[panelTextBytes(56, 128)];
   // CARD: the last prompt the agent was given; once it has finished (idle or
   // exited) with an answer, that answer instead (lastIsAnswer), as the deck shows it.
   char lastPrompt[PANEL_LAST_PROMPT];
@@ -107,8 +119,8 @@ struct Agent {
   char subTool[16];         // the first working subagent's tool, for its corner critter
   uint8_t subCount;         // subagents kept in subs (CARD), at most kMaxSubs
   Subagent subs[kMaxSubs];
-  char folder[32];
-  char branch[32];
+  char folder[panelTextBytes(32, 48)];
+  char branch[panelTextBytes(32, 48)];
   char promptId[16];        // Agent.waiting.id, sent back in Answer
   char promptCtx[96];       // Prompt.context, e.g. "bash · ~/dev/infra"
   uint8_t optCount;
@@ -166,4 +178,9 @@ static inline void copyLine(char* dst, size_t cap, const char* src) {
   copyUtf8(dst, cap, src);
   for (char* p = dst; *p; p++)
     if ((unsigned char)*p < 0x20) *p = ' ';
+}
+
+static inline void appendUtf8(char* dst, size_t cap, const char* src) {
+  const size_t n = strlen(dst);
+  if (n < cap) copyUtf8(dst + n, cap - n, src);
 }
