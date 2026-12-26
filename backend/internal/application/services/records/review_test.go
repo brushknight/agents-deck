@@ -160,7 +160,7 @@ func TestRenameKeepsOwnFolders(t *testing.T) {
 
 	f = open("studio-mini")
 	t.Cleanup(func() { _ = f.Close() })
-	out, err := records.Rename(f, "studio", "studio-mini")
+	out, err := records.Rename(f, []string{"studio"}, "studio-mini")
 	must(t, err)
 	if out.Folders != 2 || out.Links != 2 || out.Spots != 1 {
 		t.Errorf("moved: %+v", out)
@@ -179,7 +179,7 @@ func TestRenameKeepsOwnFolders(t *testing.T) {
 	if ok, _ := f.Get(records.CollMap, "spot/k1@studio-mini", &s); !ok || s.X != 40 || !s.Hand {
 		t.Errorf("tile: %v %+v", ok, s)
 	}
-	if again, _ := records.Rename(f, "studio", "studio-mini"); again != (records.Renamed{}) {
+	if again, _ := records.Rename(f, []string{"studio"}, "studio-mini"); again != (records.Renamed{}) {
 		t.Errorf("a second rename moved %+v", again)
 	}
 }
@@ -219,5 +219,68 @@ func TestResetWindowKeepsOwnRecords(t *testing.T) {
 	}
 	if len(a.links.All()) == 0 {
 		t.Errorf("studio's own link k1-k2 is gone")
+	}
+}
+
+// An edit that read the feed before a reset and writes during it (its Do
+// waited for the reset to empty the feed) isn't undone by the records the
+// reset puts back: a project removed then stays removed.
+func TestEditDuringAResetStays(t *testing.T) {
+	read := make(chan struct{})
+	done := make(chan error, 1)
+	a := newMachineWith(t, "studio", "attic", func(m *machine) {
+		m.f.OnBeforeReset(func(feed.ResetReason) {
+			go func() {
+				done <- m.projects.Edit(func(l []project.Project) ([]project.Project, error) {
+					close(read)
+					return slices.DeleteFunc(l, func(q project.Project) bool { return q.Name == "shop" }), nil
+				})
+			}()
+			<-read // the edit has read; its Do now waits for the write lock
+		})
+	})
+	_, err := a.book.Add(project.Project{Name: "shop", Folders: []string{"/src/shop"}})
+	must(t, err)
+	_, err = a.book.Add(project.Project{Name: "blog", Folders: []string{"/src/blog"}})
+	must(t, err)
+	must(t, a.f.Reset(feed.ResetLeft))
+	must(t, <-done)
+	a.watch.Once()
+	list := a.book.List()
+	if i := project.Find(list, "shop"); i >= 0 {
+		t.Errorf("shop, removed while the feed was reset (the remove answered ok), is back: %+v", list[i])
+	}
+	if i := project.Find(list, "blog"); i < 0 {
+		t.Errorf("blog, carried across the reset, is gone: %+v", list)
+	}
+}
+
+// A rename whose new name wasn't kept (alpha to bravo moved the records,
+// then machine.json wasn't written), then another (to charlie): moving
+// from every name the machine may have had brings them all along.
+func TestRenameChainAfterALostPin(t *testing.T) {
+	path := filepath.Join(t.TempDir(), feeddb.File)
+	w := &wall{t: start}
+	open := func(name string) *feed.Service {
+		db, err := feeddb.Open(path)
+		must(t, err)
+		f, err := feed.New(db, clock.New(name, w.now), w.now)
+		must(t, err)
+		return f
+	}
+	f := open("alpha")
+	must(t, f.Do(feed.PutOp(records.CollProjects, "p1/name", "shop"), feed.AddOp(records.CollProjects, "p1/folders", "alpha:/src/shop")))
+	must(t, f.Close())
+	f = open("bravo")
+	_, err := records.Rename(f, []string{"alpha"}, "bravo") // the name isn't kept after this
+	must(t, err)
+	must(t, f.Close())
+	f = open("charlie")
+	t.Cleanup(func() { _ = f.Close() })
+	_, err = records.Rename(f, []string{"alpha", "bravo"}, "charlie") // machine.json said alpha, renaming to bravo
+	must(t, err)
+	l := records.NewProjects(f, "charlie", w.now).List()
+	if len(l) != 1 || !slices.Equal(l[0].Folders, []string{"/src/shop"}) || len(l[0].Elsewhere) != 0 {
+		t.Errorf("after alpha->bravo (name not kept) then ->charlie, shop: %+v", l)
 	}
 }

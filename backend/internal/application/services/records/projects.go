@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"log"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"sync"
@@ -57,6 +58,8 @@ type Projects struct {
 	mu sync.Mutex // one edit at a time
 
 	gen   atomic.Uint64 // counts invalidations
+	begun atomic.Uint64 // resets of the feed begun (resetting)
+	done  atomic.Uint64 // the count of begun when the last reset's records were back (resetDone)
 	cmu   sync.Mutex
 	cache []project.Project
 	cgen  uint64
@@ -339,9 +342,17 @@ func (p *Projects) List() []project.Project {
 // removed (on every machine, its folders everywhere too), and for the
 // others each field that changed. Only this machine's folders (Folders)
 // are compared; Elsewhere and Aliases are left as they are.
+//
+// A reset of the feed (this machine leaving its workspace, or removed)
+// can come between the read and the write: the write then lands on the
+// emptied feed, and the records the reset carries are put back after it
+// (Watch). So when a reset came meanwhile, the edit is done again on the
+// list as it is now, for the projects it changed only: what it removed
+// stays removed, what it changed stays changed.
 func (p *Projects) Edit(fn func(list []project.Project) ([]project.Project, error)) error {
 	p.mu.Lock()
 	defer p.mu.Unlock()
+	begun, done := p.begun.Load(), p.done.Load()
 	st, err := p.read()
 	if err != nil {
 		return err
@@ -355,8 +366,76 @@ func (p *Projects) Edit(fn func(list []project.Project) ([]project.Project, erro
 	if err := p.feed.Do(ops...); err != nil {
 		return err
 	}
+	for range 3 {
+		// Done again unless no reset began or ended since the read, and
+		// none is under way.
+		nowBegun, nowDone := p.begun.Load(), p.done.Load()
+		if nowBegun == begun && nowDone == done && nowBegun == nowDone {
+			break
+		}
+		begun, done = nowBegun, nowDone
+		st, err = p.read() // waits for a reset's records to be back
+		if err != nil {
+			return err
+		}
+		cur := p.view(st)
+		if err := p.feed.Do(p.diff(st, cur, again(cur, old, next))...); err != nil {
+			return err
+		}
+	}
 	p.invalidate()
 	return nil
+}
+
+// resetting is told that the feed is about to be emptied (Watch, before
+// the reset), resetDone that the records it carries are back (after it):
+// an edit in flight meanwhile is done again (Edit).
+func (p *Projects) resetting() { p.begun.Add(1) }
+func (p *Projects) resetDone() { p.done.Store(p.begun.Load()) }
+
+// again is the edit that turned old into next, done on cur: each project
+// it added, changed or removed is as next has it (with cur's Elsewhere
+// and Aliases); the others stay as cur has them, and one the reset didn't
+// carry stays gone.
+func again(cur, old, next []project.Project) []project.Project {
+	find := func(list []project.Project, id string) (project.Project, bool) {
+		for _, q := range list {
+			if q.ID == id {
+				return q, true
+			}
+		}
+		return project.Project{}, false
+	}
+	touched := map[string]bool{}
+	for _, n := range next {
+		if o, ok := find(old, n.ID); !ok || !reflect.DeepEqual(o, n) {
+			touched[n.ID] = true
+		}
+	}
+	for _, o := range old {
+		if _, ok := find(next, o.ID); !ok {
+			touched[o.ID] = true
+		}
+	}
+	out := []project.Project{}
+	for _, c := range cur {
+		if !touched[c.ID] {
+			out = append(out, c)
+		}
+	}
+	for id := range touched {
+		n, ok := find(next, id)
+		if !ok {
+			continue // removed
+		}
+		c, inCur := find(cur, id)
+		if _, inOld := find(old, id); inOld && !inCur {
+			continue // the reset didn't carry it (no folder here): it went with the workspace
+		}
+		n.Elsewhere, n.Aliases = c.Elsewhere, c.Aliases
+		out = append(out, n)
+	}
+	return out
 }
 
 func (p *Projects) diff(st state, old, next []project.Project) []feed.Op {

@@ -154,8 +154,10 @@ the project index), so a change made on another machine redraws the screens here
   `config.json` renames it on purpose: at the next start, before anything else writes, `Rename`
   moves this machine's own records to the new name in one `Do` (each folder it added as
   `<old>:<folder>` is added again as `<new>:<folder>` and the old one removed; links and tiles of
-  `<id>@<old>` become `<id>@<new>`), and only then is the new name kept. If that fails, the next
-  start tries again. Records other machines added under the old name stay as they are. The other
+  `<id>@<old>` become `<id>@<new>`), and only then is the new name kept. `machine.json` says the
+  rename began before the move (`renaming`) and keeps every earlier name (`earlier`), so if the move
+  worked but the new name wasn't kept, the next start moves from all of them, whatever name it asks
+  for. If the move fails, the next start tries again. Records other machines added under the old name stay as they are. The other
   machines see the move as soon as the feed reaches them; until they know the machine by its new
   name, its links and tiles wait on the feed, as for any machine not met yet.
 - **Agent ids.** A machine shows its own agents as `k3f9a2` and another machine's as `k3f9a2@s`,
@@ -177,7 +179,10 @@ the project index), so a change made on another machine redraws the screens here
   folder on this machine, with those folders, name, tool, account, hat, tags and aliases, and the
   links and spots between this machine's own agents are read from the feed before it is emptied
   (`Watch.keep`, an `OnBeforeReset` hook) and written back once it is (`Watch.putBack`, `OnReset`),
-  as they were: the same ids and the same place in the list. In a workspace joined later, a project with the name of one there joins
+  as they were: the same ids and the same place in the list. A project edit that read the feed
+  before the reset and writes during it would be undone by what is put back, so `Projects.Edit`
+  notices a reset begun or ended since its read and does the edit again on the list as it is then,
+  for the projects it changed only. In a workspace joined later, a project with the name of one there joins
   it. Other machines' folders, links and tiles of other machines' agents, the view and workspace
   settings stay with the workspace left. Nothing is carried across a stale copy (`ResetStale`: a
   `410`): it may hold what the others deleted since; the

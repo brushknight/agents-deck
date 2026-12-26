@@ -201,6 +201,9 @@ func (w *Watch) changed(collections []string) {
 // book or the project list's edit lock, which a save waiting on that lock
 // may hold.
 func (w *Watch) keep(why feed.ResetReason) {
+	if w.projects != nil {
+		w.projects.resetting()
+	}
 	w.mu.Lock()
 	w.carry = nil
 	w.mu.Unlock()
@@ -274,6 +277,9 @@ func (w *Watch) putBack(why feed.ResetReason) {
 	ops := w.carry
 	w.carry = nil
 	w.mu.Unlock()
+	if w.projects != nil {
+		defer w.projects.resetDone() // readers still wait on the feed's gate until this returns
+	}
 	if len(ops) == 0 {
 		return
 	}
