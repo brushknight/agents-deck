@@ -33,6 +33,7 @@ key. Names are at most 256 bytes; a value is any JSON up to 64 KiB.
 | `Do(ops...)` | several of the changes above (`PutOp`, `DeleteOp`, `AddOp`, `RemoveOp`) in one transaction, each stamped after the one before |
 | `OnChange(fn)` | adds a listener, told which collections changed, here or from another machine (none after `Reset`: everything); it must not wait or write |
 | `Reset(why)` | empties the feed and starts a new copy; see below |
+| `ResetEpoch(epoch, why)` | `Reset(why)`, only if the copy is still `epoch`; says whether it did |
 | `OnBeforeReset(fn)` | adds a hook told why the feed is about to be emptied (`func(why feed.ResetReason)`), while writes wait: it reads what to carry |
 | `OnReset(fn)` | adds a hook told why the feed was emptied (`func(why feed.ResetReason)`), while readers wait: it writes back what it carries |
 
@@ -85,10 +86,17 @@ values the workspace deleted since.
    `feed.ErrInResetHook` (they would wait for themselves). Its writes don't tell `OnChange`, so a
    listener that reads doesn't wait on the readers held here.
 4. readers go on: none ever sees the feed empty between steps 2 and 3. `OnChange` is told once with
-   no collections, which covers the hooks' writes.
+   no collections, which covers the hooks' writes. It is told even when emptying failed.
+
+One `Reset` runs at a time: two at once (two members answer `410` together, or `Leave` races a
+`410`) take turns. Lock order: the reset lock, then the write lock, then the reader gate; writes and
+reads never take the reset lock.
 
 Neither hook may call `Reset` (`feed.ErrInResetHook`). The checks only refuse calls made from the
 goroutine running `Reset`; other goroutines wait as usual.
+
+A `410` resets the feed with `ResetEpoch`, for the copy the refused batch was from: a second `410`
+for that copy, after the feed already started over, changes nothing, so writes made since stay.
 
 A `410` from any one member resets this machine's whole feed. The other members then send it their
 copies again, but its writes not yet delivered to any machine are lost. A later change can ask each
