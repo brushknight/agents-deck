@@ -5,7 +5,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"io"
 	"io/fs"
 	"net"
 	"net/http"
@@ -32,6 +31,44 @@ type relay struct {
 	ln       net.Listener
 	conns    []net.Conn
 	silent   bool
+	held     bool // hold: open connections stay open and carry nothing
+}
+
+// pipe copies src to dst, waiting while the relay is held.
+func (r *relay) pipe(dst, src net.Conn) {
+	defer dst.Close()
+	buf := make([]byte, 32<<10)
+	for {
+		n, err := src.Read(buf)
+		if n > 0 {
+			for {
+				r.mu.Lock()
+				held, down := r.held, r.ln == nil
+				r.mu.Unlock()
+				if down {
+					return
+				}
+				if !held {
+					break
+				}
+				time.Sleep(10 * time.Millisecond)
+			}
+			if _, err := dst.Write(buf[:n]); err != nil {
+				return
+			}
+		}
+		if err != nil {
+			return
+		}
+	}
+}
+
+// hold keeps every connection through the relay open, silent: what goes
+// in stays there (a link that went quiet without closing).
+func (r *relay) hold() {
+	r.mu.Lock()
+	r.held = true
+	r.mu.Unlock()
 }
 
 func newRelay(t *testing.T, to string) *relay {
@@ -71,8 +108,8 @@ func (r *relay) up(t *testing.T, addr string) {
 			r.mu.Lock()
 			r.conns = append(r.conns, b)
 			r.mu.Unlock()
-			go func() { _, _ = io.Copy(b, c); b.Close() }()
-			go func() { _, _ = io.Copy(c, b); c.Close() }()
+			go r.pipe(b, c)
+			go r.pipe(c, b)
 		}
 	}()
 }
