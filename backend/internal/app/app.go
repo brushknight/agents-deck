@@ -28,6 +28,7 @@ import (
 	"encoding/json"
 	"log"
 	"os"
+	"path/filepath"
 	"syscall"
 
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/boardlink"
@@ -36,6 +37,7 @@ import (
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/paths"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/pki"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/service"
+	"github.com/brushknight/agents-deck/backend/internal/infrastructure/testguard"
 )
 
 // Config is what `agentctl serve` hands the app: its flags, config.json as
@@ -84,6 +86,13 @@ type Config struct {
 func (c Config) keystore() pki.Keystore {
 	if c.Keystore != nil {
 		return c.Keystore
+	}
+	if testguard.On() && paths.Separate() {
+		// A deck a test started, in a data folder of its own (the
+		// two-machine harness, backend/test/e2e): its keys stay in that
+		// folder. The guard keeps tests off the login Keychain, and a
+		// device listener needs the CA's key.
+		return pki.FileKeystore{Dir: filepath.Join(paths.Data(), "keys")}
 	}
 	return pki.DefaultKeystore(paths.Data())
 }

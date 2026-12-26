@@ -1,0 +1,156 @@
+//go:build e2e
+
+// Package e2e runs real agentctl decks side by side on 127.0.0.1 and checks
+// what they do together: joining, removing, leaving, a machine that goes
+// away and comes back, calls to another machine's agent, and the move of a
+// data folder from before onto a newer build. Each deck is its own process
+// with its own data folder, home folder, tmux server, ports and CA; they
+// meet over the real TLS device listener, as two computers would.
+//
+// It never touches the real deck: every deck runs under the test guard
+// (AGENTSTERM_TEST_GUARD), which refuses the login Keychain and the deck's
+// own tmux server; its keys stay in its data folder; its tmux server lives
+// under the run's folder (TMUX_TMPDIR), and the tmux first in PATH is a stub
+// that refuses any server outside it. Agents are shell agents only, so no
+// Claude login is needed.
+//
+// Run it with `make -C backend e2e`, or:
+//
+//	cd backend && go test -tags e2e -count=1 -v ./test/e2e
+//
+// See docs/e2e.md for the flags and how to add a scenario.
+package e2e
+
+import (
+	"flag"
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"runtime"
+	"testing"
+)
+
+var (
+	flagBin    = flag.String("agentctl", os.Getenv("E2E_AGENTCTL"), "the agentctl binary to test (built from this tree when empty)")
+	flagDir    = flag.String("dir", os.Getenv("E2E_DIR"), "where the decks' folders go (a new temporary folder when empty)")
+	flagBefore = flag.String("before", os.Getenv("E2E_AGENTCTL_BEFORE"), "an agentctl of an earlier build, run first on a data folder by the upgrade scenarios (skipped when empty)")
+	flagNoFeed = flag.String("nofeed", os.Getenv("E2E_AGENTCTL_NOFEED"), "an agentctl of a build without the shared feed, for the scenarios where a machine gains it (skipped when empty)")
+	flagKeep   = flag.Bool("keep", os.Getenv("E2E_KEEP") != "", "keep the decks' folders after the run")
+)
+
+// run is what every test of the run shares.
+var run struct {
+	root     string // the run's folder: decks, tmux servers, the stub
+	bin      string // agentctl
+	stubPath string // PATH with the tmux stub first
+	tmux     string // the real tmux; "" when there is none
+	src      string // backend/, for helpers built from this tree
+}
+
+func TestMain(m *testing.M) {
+	flag.Parse()
+	code, err := setup()
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "e2e:", err)
+		os.Exit(1)
+	}
+	if code == 0 {
+		code = m.Run()
+	}
+	if !*flagKeep && *flagDir == "" {
+		_ = os.RemoveAll(run.root)
+	} else {
+		fmt.Fprintln(os.Stderr, "e2e: decks kept in", run.root)
+	}
+	os.Exit(code)
+}
+
+func setup() (int, error) {
+	var err error
+	run.src, err = filepath.Abs("../..")
+	if err != nil {
+		return 1, err
+	}
+	if *flagDir != "" {
+		run.root, err = filepath.Abs(*flagDir)
+		if err == nil {
+			err = os.MkdirAll(run.root, 0o700)
+		}
+	} else {
+		// Short: a deck's socket path must stay under 100 bytes.
+		run.root, err = os.MkdirTemp("", "e2e")
+	}
+	if err != nil {
+		return 1, err
+	}
+	if run.root, err = filepath.EvalSymlinks(run.root); err != nil {
+		return 1, err
+	}
+	run.bin = *flagBin
+	if run.bin == "" {
+		run.bin = filepath.Join(run.root, "agentctl")
+		build := exec.Command("go", "build", "-o", run.bin, "./cmd/agentctl")
+		build.Dir, build.Stdout, build.Stderr = run.src, os.Stderr, os.Stderr
+		if err := build.Run(); err != nil {
+			return 1, fmt.Errorf("building agentctl: %w", err)
+		}
+	} else if run.bin, err = filepath.Abs(run.bin); err != nil {
+		return 1, err
+	}
+	for _, f := range []*string{flagBefore, flagNoFeed} {
+		if *f != "" {
+			if *f, err = filepath.Abs(*f); err != nil {
+				return 1, err
+			}
+		}
+	}
+	if runtime.GOOS == "windows" {
+		return 1, fmt.Errorf("the e2e harness runs on macOS and Linux")
+	}
+	run.tmux, _ = exec.LookPath("tmux")
+	if err := writeStub(); err != nil {
+		return 1, err
+	}
+	return 0, nil
+}
+
+// writeStub puts a tmux first in PATH that passes a call on to the real
+// tmux only when its server lives under the run's folder (TMUX_TMPDIR) and
+// the call names it (-L or -S); anything else is refused, so a deck can
+// never reach another tmux server, the user's or the real deck's.
+func writeStub() error {
+	bin := filepath.Join(run.root, "bin")
+	if err := os.MkdirAll(bin, 0o700); err != nil {
+		return err
+	}
+	real := run.tmux
+	if real == "" {
+		real = "/nonexistent/tmux"
+	}
+	stub := `#!/bin/sh
+# e2e tmux stub: only servers under the run's folder.
+case "$TMUX_TMPDIR" in
+  "` + run.root + `"/*) ;;
+  *) echo "e2e tmux stub: TMUX_TMPDIR ($TMUX_TMPDIR) is outside the run's folder" >&2; exit 97 ;;
+esac
+if [ -n "$TMUX" ]; then echo "e2e tmux stub: TMUX is set" >&2; exit 97; fi
+named=
+prev=
+for a in "$@"; do
+  case "$prev" in
+    -L) named=1 ;;
+    -S) case "$a" in "` + run.root + `"/*) named=1 ;; *) echo "e2e tmux stub: -S $a is outside the run's folder" >&2; exit 97 ;; esac ;;
+  esac
+  prev="$a"
+done
+[ "$1" = "-V" ] && named=1
+if [ -z "$named" ]; then echo "e2e tmux stub: no -L or -S: $*" >&2; exit 97; fi
+exec "` + real + `" "$@"
+`
+	if err := os.WriteFile(filepath.Join(bin, "tmux"), []byte(stub), 0o755); err != nil {
+		return err
+	}
+	run.stubPath = bin + string(os.PathListSeparator) + os.Getenv("PATH")
+	return nil
+}
