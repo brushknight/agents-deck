@@ -224,6 +224,42 @@ func (b *Book) change(fn func([]Pair) ([]Pair, error)) (bool, error) {
 	return true, nil
 }
 
+// Reload replaces the links with what load gives, without saving them:
+// the links were changed where they are kept (on another machine, through
+// the shared feed). load runs under the book's lock, so no change here
+// goes in between reading and replacing. Pairs that aren't links are
+// dropped, repeats too. Whoever OnChange names is told when the links
+// changed. An error from load keeps the links as they were.
+func (b *Book) Reload(load func() ([]Pair, error)) error {
+	b.mu.Lock()
+	in, err := load()
+	if err != nil {
+		b.mu.Unlock()
+		return err
+	}
+	seen := map[Pair]bool{}
+	next := []Pair{}
+	for _, l := range in {
+		p, err := NewPair(l[0], l[1])
+		if err == nil && !seen[p] {
+			seen[p] = true
+			next = append(next, p)
+		}
+	}
+	sortPairs(next)
+	if slices.Equal(next, b.links) {
+		b.mu.Unlock()
+		return nil
+	}
+	b.links = next
+	tell := b.changed
+	b.mu.Unlock()
+	if tell != nil {
+		tell()
+	}
+	return nil
+}
+
 // OnChange names who is told after each saved change: serve hands the
 // deck's notifier (its map.links topic). It never waits.
 func (b *Book) OnChange(tell func()) {

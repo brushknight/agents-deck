@@ -110,7 +110,7 @@ func (m *Manager) ServeJoin(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := devices.ValidName(req.Name); errors.Is(err, devices.ErrReservedName) {
-		writeErr(w, http.StatusBadRequest, fmt.Sprintf("machine name %q is kept for the deck itself: set another machineName in config.json and join again", req.Name))
+		writeErr(w, http.StatusBadRequest, fmt.Sprintf("machine name %q is kept for the deck itself: set another machineName in config.json (its projects' folders, links and map tiles move to the new name at the restart), restart and join again", req.Name))
 		return
 	} else if err != nil || req.Name == m.Name {
 		writeErr(w, http.StatusBadRequest, fmt.Sprintf("machine name %q: it must differ from %q and be lowercase letters, digits and dashes", req.Name, m.Name))
@@ -263,13 +263,32 @@ func (m *Manager) ServeHello(w http.ResponseWriter, r *http.Request, d devices.D
 	writeJSON(w, http.StatusOK, m.hello())
 }
 
+// leaveBody is POST /node/v1/leave: why the calling machine sends it.
+type leaveBody struct {
+	Why string `json:"why,omitempty"` // leaveRemoved, leaveLeft; empty from a machine on 0.8.0 or older
+}
+
 // ServeLeave: POST /node/v1/leave: the calling machine removed this one, or
 // left; it is forgotten here too. A removal of this machine comes as a
-// record first (removal.go): that one makes it leave every member.
+// record first (removal.go): that one makes it leave every member, acted
+// on here at once when the caller says it removed this machine.
 func (m *Manager) ServeLeave(w http.ResponseWriter, r *http.Request, d devices.Device) {
-	if err := m.forget(d.Name, "left the workspace (told by "+d.Name+")"); err != nil {
+	var b leaveBody
+	_ = json.NewDecoder(io.LimitReader(r.Body, 4096)).Decode(&b) // an older machine sends {}
+	why := "left the workspace (told by " + d.Name + ")"
+	if b.Why == leaveRemoved {
+		why = "removed this machine from the workspace"
+	}
+	if err := m.forget(d.Name, why); err != nil {
 		writeErr(w, http.StatusServiceUnavailable, err.Error())
 		return
+	}
+	if b.Why == leaveRemoved {
+		// The removal record came first (POST /node/v1/members): act on it
+		// now rather than at the next turn of the link loop. That leaves
+		// once (removedHere, its shared feed starting over); a removal
+		// already acted on, or under way, is left alone.
+		m.applyRemovals(context.WithoutCancel(r.Context()))
 	}
 	w.WriteHeader(http.StatusNoContent)
 }
@@ -324,7 +343,7 @@ func (m *Manager) Join(ctx context.Context, address, code string) (Machine, erro
 	base := "https://" + addr
 
 	if devices.Reserved(m.Name) {
-		return Machine{}, errorf("this machine is called %q, a name kept for the deck itself: set another machineName in config.json, restart and join again", m.Name)
+		return Machine{}, errorf("this machine is called %q, a name kept for the deck itself: set another machineName in config.json (its projects' folders, links and map tiles move to the new name at the restart), restart and join again", m.Name)
 	}
 	if in := m.List(); len(in) > 0 {
 		names := make([]string, len(in))
@@ -358,10 +377,10 @@ func (m *Manager) Join(ctx context.Context, address, code string) (Machine, erro
 		return Machine{}, errorf("%s answers with a certificate its CA didn't sign: not joining", addr)
 	}
 	if devices.Reserved(ca.Name) { // before the code is sent: it stays good, and nothing is added on either side
-		return Machine{}, errorf("%s is called %q, a name kept for the deck itself: set another machineName in its config.json, restart it and make a new code", addr, ca.Name)
+		return Machine{}, errorf("%s is called %q, a name kept for the deck itself: set another machineName in its config.json (its folders, links and map tiles move with it), restart it and make a new code", addr, ca.Name)
 	}
 	if ca.Name == m.Name {
-		return Machine{}, errorf("%s has this machine's name, %q: give one of them another name (machineName in config.json)", addr, m.Name)
+		return Machine{}, errorf("%s has this machine's name, %q: give one of them another name (machineName in config.json, then restart it: its folders, links and map tiles move to the new name)", addr, m.Name)
 	}
 
 	// 2 to 4: join with the code.
@@ -549,8 +568,11 @@ func get(ctx context.Context, c *http.Client, url string, out any) (*http.Respon
 }
 
 func post(ctx context.Context, c *http.Client, url string, in, out any) (*http.Response, error) {
-	b, _ := json.Marshal(in)
-	req, _ := http.NewRequestWithContext(ctx, http.MethodPost, url, bytes.NewReader(b))
+	var buf bytes.Buffer
+	enc := json.NewEncoder(&buf)
+	enc.SetEscapeHTML(false) // "<" as one byte: the shared feed's batches are sized that way
+	_ = enc.Encode(in)
+	req, _ := http.NewRequestWithContext(ctx, http.MethodPost, url, &buf)
 	req.Header.Set("Content-Type", "application/json")
 	return do(c, req, out)
 }

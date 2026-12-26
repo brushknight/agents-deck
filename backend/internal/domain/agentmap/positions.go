@@ -176,6 +176,19 @@ func (p *Positions) ImportViews(raw []byte, name string) error {
 	return nil
 }
 
+// ViewsAsPositions is map-views.json's "Desk" view (ImportViews) in the
+// shape of positions.json, for a map kept elsewhere (the shared feed)
+// that brings in the older file where there is no positions.json.
+func ViewsAsPositions(raw []byte, name string) ([]byte, error) {
+	p := New(nil)
+	if err := p.ImportViews(raw, name); err != nil {
+		return nil, err
+	}
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return json.Marshal(p.doc)
+}
+
 // Map is the map of agents, with a line for each of pairs between two of
 // them. It never changes or saves anything: an agent that Place hasn't
 // placed yet is shown where Place will put it (place on a copy), so it
@@ -354,6 +367,40 @@ func (p *Positions) commit(changed bool) error {
 		tell()
 	}
 	return err
+}
+
+// Reload replaces the spots, zoom and centre with the bytes load gives (in
+// the shape of positions.json), without saving them: the map was changed
+// where it is kept (on another machine, through the shared feed). load
+// runs under the map's lock, so no change here goes in between reading and
+// replacing. Whoever OnChange names is told when anything changed. Bytes
+// that aren't a positions file are ErrNotPositions, and the map stays as
+// it was.
+func (p *Positions) Reload(load func() ([]byte, error)) error {
+	p.mu.Lock()
+	raw, err := load()
+	if err != nil {
+		p.mu.Unlock()
+		return err
+	}
+	var d doc
+	if err := json.Unmarshal(raw, &d); err != nil || d.Version != Version {
+		p.mu.Unlock()
+		return ErrNotPositions
+	}
+	d = d.normal()
+	if d.Zoom == p.doc.Zoom && d.Center == p.doc.Center && maps.Equal(d.Agents, p.doc.Agents) {
+		p.mu.Unlock()
+		return nil
+	}
+	p.gen++ // a Place for a deck read before this could undo it
+	p.doc = d
+	tell := p.changed
+	p.mu.Unlock()
+	if tell != nil {
+		tell()
+	}
+	return nil
 }
 
 // OnChange names who is told after each change to the spots, the zoom or

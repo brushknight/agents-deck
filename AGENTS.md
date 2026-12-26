@@ -7,7 +7,7 @@ the menu bar, on a desk panel, and on small boards over USB serial.
 
 | path | what |
 |---|---|
-| `backend/` | `agentctl`, the Go daemon and CLI. Go standard library plus `google.golang.org/protobuf`; keep it that way. |
+| `backend/` | `agentctl`, the Go daemon and CLI. Go standard library plus `google.golang.org/protobuf` and `modernc.org/sqlite` (pure Go SQLite, for the shared feed; no cgo, so every target still builds with `CGO_ENABLED=0`). Ask before adding another module. |
 | `backend/internal/{domain,application,infrastructure,app}` | the backend's four layers; every package is in one, and new code follows [docs/architecture.md](docs/architecture.md) |
 | `backend/internal/archtest` | the test that keeps the layers apart; a package's layer is its folder, and the rules have no exceptions. It also draws `docs/architecture/layers.md` (`cd backend && go run ./cmd/archdiagram`) and fails when that page is out of date |
 | `backend/internal/app` | the composition root: `agentctl serve` hands it the flags and `config.json`; one module per area, and the listeners' handlers (`listeners`) |

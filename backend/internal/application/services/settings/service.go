@@ -84,8 +84,24 @@ type Accounts interface {
 // ErrNoAccount: no account has that name.
 var ErrNoAccount = errors.New("no such account")
 
+// Workspace is the workspace's settings, the same on every machine (the
+// shared feed, services/records).
+type Workspace interface {
+	// OnAway is the workspace's onAway; "" while none is set there.
+	OnAway() string
+	SetOnAway(v string) error
+}
+
 // Service runs the settings and accounts commands and the settings query.
 type Service struct {
+	// Workspace keeps the workspace settings (onAway); nil: config.json
+	// keeps them, for this machine only. Set before the service is used.
+	Workspace Workspace
+	// WorkspaceOff: the shared feed that keeps the workspace settings
+	// can't be opened now (why); changing one is refused rather than
+	// written to config.json, which the feed no longer reads. "": not off.
+	WorkspaceOff string
+
 	config   repository.ConfigRepository
 	host     Host
 	machine  Machine

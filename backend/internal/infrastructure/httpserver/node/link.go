@@ -74,6 +74,18 @@ type peer struct {
 	skewKnown, skewed bool
 	refused           time.Duration // its last reading was this far ahead and not taken in (0: it was)
 	askedRemoved      time.Time     // when this machine last asked it whether it was removed (removal.go)
+	// The shared feed (feed.go): feedChecked once a push was answered since
+	// it was last reachable (until then a push goes even with nothing new,
+	// to check where it is); feedPausedAt while it refuses this machine's
+	// batches for the clock.
+	feedChecked  bool
+	feedPausedAt time.Time
+	// feedNone: it answered 404 (no feed), skipped until it is reachable
+	// again; feedHoldUntil: it refused a batch (4xx), held until then;
+	// feedRefusedAt: since when it refuses (logged once).
+	feedNone      bool
+	feedHoldUntil time.Time
+	feedRefusedAt time.Time
 }
 
 // timings is a copy of the settings above, taken when Run starts, so the
@@ -199,8 +211,9 @@ func (m *Manager) Run(ctx context.Context) {
 	}
 }
 
-// dial is one machine's loop: a heartbeat, then its outbox, then wait; on a
-// failure, wait with backoff and try again.
+// dial is one machine's loop: a heartbeat, then its outbox, the agent
+// index and the shared feed, then wait; on a failure, wait with backoff and
+// try again.
 func (m *Manager) dial(ctx context.Context, name string) {
 	m.lmu.Lock()
 	tm := m.tm
@@ -221,6 +234,10 @@ func (m *Manager) dial(ctx context.Context, name string) {
 				wait = min(wait, tm.backoffMin) // try again soon; the next beat decides reachability
 			}
 			m.pushMembers(ctx, name) // members.go
+			if _, err := m.pushFeed(ctx, name); err != nil {
+				wait = min(wait, tm.backoffMin)
+			}
+			m.collectFeed()
 		}
 		m.lmu.Lock()
 		wake := m.peer(name).wake
@@ -354,6 +371,7 @@ func (m *Manager) watch() {
 				p.awaySince, p.asked = time.Time{}, false
 				log.Printf("node: %s is reachable", name)
 			} else {
+				p.feedChecked, p.feedNone = false, false // back later: check where it is first, and whether it has a feed
 				p.awaySince = last
 				if last.IsZero() {
 					p.awaySince = now
