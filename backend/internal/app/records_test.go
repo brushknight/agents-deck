@@ -114,20 +114,57 @@ func TestDemoHasNoFeed(t *testing.T) {
 
 // The machine's name is kept from its first start with the feed: a host
 // name that changes by itself (studio to studio-2) doesn't rename it; a
-// name set in config.json does.
+// name set in config.json does, once its records moved (keepName).
 func TestMachineNameIsPinned(t *testing.T) {
 	pin := t.TempDir() + "/machine.json"
-	if got := pinName("", "studio.local", pin); got != "studio" {
-		t.Fatalf("first start: %q", got)
+	if got, was := pinName("", "studio.local", pin); got != "studio" || was != "" {
+		t.Fatalf("first start: %q %q", got, was)
 	}
-	if got := pinName("", "studio-2.local", pin); got != "studio" {
+	if got, _ := pinName("", "studio-2.local", pin); got != "studio" {
 		t.Fatalf("after the host name changed: %q, want studio", got)
 	}
-	if got := pinName("attic", "studio-2.local", pin); got != "attic" {
-		t.Fatalf("set in config.json: %q", got)
+	if got, was := pinName("attic", "studio-2.local", pin); got != "attic" || was != "studio" {
+		t.Fatalf("set in config.json: %q, was %q", got, was)
 	}
-	if got := pinName("", "studio-2.local", pin); got != "attic" {
-		t.Fatalf("after config.json's name went: %q, want attic", got)
+	if _, was := pinName("attic", "studio-2.local", pin); was != "studio" {
+		t.Fatal("a rename not done yet isn't tried again")
+	}
+	keepName(pin, "attic")
+	if got, was := pinName("", "studio-2.local", pin); got != "attic" || was != "" {
+		t.Fatalf("after config.json's name went: %q %q, want attic", got, was)
+	}
+}
+
+// Renaming the machine in config.json moves its folders, links and tiles
+// on the feed to the new name at the next start.
+func TestRenameMovesOwnRecords(t *testing.T) {
+	t.Setenv("AGENTSTERM_HOME", t.TempDir())
+	if err := paths.Ensure(); err != nil {
+		t.Fatal(err)
+	}
+	shop := t.TempDir()
+	m := NewRecordsModule(RecordsDeps{MachineName: "studio"})
+	b := m.openLinks()
+	if err := m.Projects.Edit(func(list []project.Project) ([]project.Project, error) {
+		return append(list, project.Project{ID: "p00000001", Name: "shop", Folders: []string{shop}}), nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := b.Link("k3f9a2", "m7q2xd"); err != nil {
+		t.Fatal(err)
+	}
+	m.close()
+
+	m = NewRecordsModule(RecordsDeps{MachineName: "studio-mini"})
+	t.Cleanup(m.close)
+	if l := m.Projects.List(); len(l) != 1 || !slices.Equal(l[0].Folders, []string{shop}) || len(l[0].Elsewhere) != 0 {
+		t.Fatalf("after the rename: %+v", l)
+	}
+	if ps, _ := m.Feed.Members("link", "pairs"); !slices.Equal(ps, []string{"k3f9a2@studio-mini m7q2xd@studio-mini"}) {
+		t.Fatalf("links: %v", ps)
+	}
+	if got, was := pinName("studio-mini", "", paths.MachineName()); got != "studio-mini" || was != "" {
+		t.Fatalf("name kept: %q, was %q", got, was)
 	}
 }
 
@@ -139,7 +176,8 @@ func TestFeedThatWontOpenRefusesChanges(t *testing.T) {
 		t.Fatal(err)
 	}
 	links0 := `{"version": 1, "links": [["k3f9a2", "m7q2xd"]]}`
-	for path, body := range map[string]string{paths.Links(): links0, paths.FeedImport(): `{"version": 1}`} {
+	projects0 := `{"projects": [{"name": "blog", "folder": "/src/blog"}]}` // no id: an older version's
+	for path, body := range map[string]string{paths.Links(): links0, paths.FeedImport(): `{"version": 1}`, paths.Projects(): projects0} {
 		if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
 			t.Fatal(err)
 		}
@@ -172,11 +210,14 @@ func TestFeedThatWontOpenRefusesChanges(t *testing.T) {
 	if adm.FeedProblem != m.Problem || adm.ProjectStore != nil {
 		t.Fatalf("admin: problem %q, store %v", adm.FeedProblem, adm.ProjectStore)
 	}
+	if l := adm.Projects(); len(l) != 1 || l[0].Name != "blog" || l[0].ID == "" {
+		t.Errorf("projects shown: %+v", l)
+	}
 	if _, err := adm.MCPProjects().Add(project.Project{Name: "shop", Folders: []string{t.TempDir()}}); err == nil {
 		t.Error("a project was added while the feed can't be opened")
 	}
-	if _, err := os.Stat(paths.Projects()); !os.IsNotExist(err) {
-		t.Errorf("projects.json written: %v", err)
+	if got, _ := os.ReadFile(paths.Projects()); string(got) != projects0 {
+		t.Errorf("projects.json written: %s", got)
 	}
 }
 

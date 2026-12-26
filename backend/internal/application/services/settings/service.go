@@ -97,6 +97,10 @@ type Service struct {
 	// Workspace keeps the workspace settings (onAway); nil: config.json
 	// keeps them, for this machine only. Set before the service is used.
 	Workspace Workspace
+	// WorkspaceOff: the shared feed that keeps the workspace settings
+	// can't be opened now (why); changing one is refused rather than
+	// written to config.json, which the feed no longer reads. "": not off.
+	WorkspaceOff string
 
 	config   repository.ConfigRepository
 	host     Host

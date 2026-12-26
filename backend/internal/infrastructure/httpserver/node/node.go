@@ -116,7 +116,7 @@ const codeFP = 16
 // machine's CA fingerprint, "ABCDE-FGHIJ-3D1F9A0C55E2B7A1".
 func (m *Manager) Invite() (string, time.Time, error) {
 	if devices.Reserved(m.Name) {
-		return "", time.Time{}, fmt.Errorf("this machine is called %q, a name kept for the deck itself: set another machineName in config.json and restart before inviting", m.Name)
+		return "", time.Time{}, fmt.Errorf("this machine is called %q, a name kept for the deck itself: set another machineName in config.json (its projects' folders, links and map tiles move to the new name) and restart before inviting", m.Name)
 	}
 	b := make([]byte, 7)
 	if _, err := rand.Read(b); err != nil {

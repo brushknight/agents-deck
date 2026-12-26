@@ -1,6 +1,9 @@
 package admin
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
 	"log"
 	"net/http"
 	"os"
@@ -92,6 +95,33 @@ func (r indexedProjects) Edit(fn func(list []project.Project) ([]project.Project
 type frozenProjects struct {
 	projectFile
 	why string
+}
+
+// List reads projects.json without changing anything on disk: no ids
+// written, nothing set aside. A project kept without an id gets one from
+// its name for the time being.
+func (f frozenProjects) List() []project.Project {
+	f.a.projects.mu.Lock()
+	defer f.a.projects.mu.Unlock()
+	var file struct {
+		Projects []project.Project `json:"projects"`
+	}
+	list := []project.Project{}
+	if raw, err := os.ReadFile(f.a.projectsPath()); err == nil && json.Unmarshal(raw, &file) == nil && file.Projects != nil {
+		list = file.Projects
+	}
+	for i := range list {
+		p := &list[i]
+		if len(p.Folders) == 0 && p.Folder != "" {
+			p.Folders = []string{p.Folder}
+		}
+		if p.ID == "" {
+			sum := sha256.Sum256([]byte(strings.ToLower(strings.TrimSpace(p.Name))))
+			p.ID = "p" + hex.EncodeToString(sum[:4])
+		}
+	}
+	f.a.reindex(list)
+	return list
 }
 
 func (f frozenProjects) Edit(func(list []project.Project) ([]project.Project, error)) error {

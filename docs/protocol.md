@@ -853,7 +853,10 @@ doctor`. An older version run on the same data folder reads and writes the old f
 no longer reads: what it changes there doesn't show once the newer version runs again. A machine's
 name is in every record (its folders, agents and tiles), so it is kept in `machine.json` in the data
 folder from the first start with a feed; a host name that changes by itself doesn't rename the
-machine, `machineName` in `config.json` does. A
+machine, `machineName` in `config.json` does: at the next start, this machine's project folders,
+its links and its map tiles move to the new name on the feed, in one change, before anything else
+is written (if that fails, the next start tries again). What other machines wrote under the old
+name stays theirs. A
 project's folders are kept per machine (`elsewhere` in `/admin/v1/projects`); its name, tool,
 account, hat and tags are the same everywhere. A folder counts only when the machine it is on wrote
 it, so another machine can't give this one a folder to start agents in, and this machine's own only

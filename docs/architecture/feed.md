@@ -126,7 +126,13 @@ the project index), so a change made on another machine redraws the screens here
 - **The machine's name** is in every folder, link and tile. It is kept in `machine.json` in the data
   folder from the first start with a feed, so a host name that changes by itself (the network
   renaming `studio` to `studio-2`) doesn't leave them on a machine that is gone. `machineName` in
-  `config.json` still renames it, on purpose.
+  `config.json` renames it on purpose: at the next start, before anything else writes, `Rename`
+  moves this machine's own records to the new name in one `Do` (each folder it added as
+  `<old>:<folder>` is added again as `<new>:<folder>` and the old one removed; links and tiles of
+  `<id>@<old>` become `<id>@<new>`), and only then is the new name kept. If that fails, the next
+  start tries again. Records other machines added under the old name stay as they are. The other
+  machines see the move as soon as the feed reaches them; until they know the machine by its new
+  name, its links and tiles wait on the feed, as for any machine not met yet.
 - **Agent ids.** A machine shows its own agents as `k3f9a2` and another machine's as `k3f9a2@s`,
   a tag that depends on the machines it knows. The feed keeps `k3f9a2@<machine name>`, the same
   everywhere (`IDs`). A link or a tile of an agent on a machine this one doesn't know yet stays on

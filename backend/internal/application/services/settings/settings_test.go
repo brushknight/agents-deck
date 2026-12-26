@@ -383,4 +383,9 @@ func TestOnAway(t *testing.T) {
 	if _, err := patch(s, `{"onAway":"later"}`); err == nil {
 		t.Fatal("a bad onAway passed")
 	}
+	// The feed can't be opened: refused, config.json left alone.
+	s.Workspace, s.WorkspaceOff = nil, "the shared feed (feed.db) can't be opened"
+	if _, err := patch(s, `{"onAway":"ask"}`); err == nil || cfg.cfg["onAway"] != "nothing" {
+		t.Fatalf("while the feed is off: %v, config %v", err, cfg.cfg["onAway"])
+	}
 }

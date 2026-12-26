@@ -66,7 +66,8 @@ func NewRecordsModule(d RecordsDeps) *RecordsModule {
 	if d.Demo {
 		return m
 	}
-	m.Name = pinName(d.MachineName, d.Host, paths.MachineName())
+	var was string
+	m.Name, was = pinName(d.MachineName, d.Host, paths.MachineName())
 	m.HLC = node.OpenHLC(m.Name, paths.Data(), time.Now)
 	off := func(err error) *RecordsModule {
 		if _, serr := os.Stat(paths.FeedImport()); serr == nil {
@@ -88,6 +89,9 @@ func NewRecordsModule(d RecordsDeps) *RecordsModule {
 	}
 	srv := d.Server
 	m.Feed = f
+	if was != "" { // on the new name's clock, before anything else writes
+		m.rename(was)
+	}
 	m.IDs = records.MachineIDs{Me: m.Name, Tags: func() map[string]string {
 		if srv == nil || srv.Node == nil {
 			return nil
@@ -116,31 +120,52 @@ func isDir(path string) bool {
 // one from the host name, kept there from now on. Every record on the
 // shared feed names the machine its folders, agents and tiles are on, so
 // the name mustn't follow the host name when it changes by itself (the
-// network renaming studio to studio-2). A name set in config.json is
-// kept there too: renaming the machine is a choice.
-func pinName(configured, host, pin string) string {
+// network renaming studio to studio-2). A name set in config.json that
+// differs from the one kept is a rename: was is the old name, and the
+// caller moves this machine's records to the new one (records.Rename)
+// before keeping it (keepName); until that worked, the next start tries
+// again.
+func pinName(configured, host, pin string) (name, was string) {
 	var kept struct {
 		Name string `json:"name"`
 	}
 	_ = filestore.ReadJSON(pin, &kept)
-	name := configured
 	switch {
-	case name != "":
+	case configured != "" && kept.Name != "" && configured != kept.Name:
+		return configured, kept.Name
+	case configured != "":
+		name = configured
 	case kept.Name != "":
-		return kept.Name
+		return kept.Name, ""
 	default:
 		name = machineName("", host)
 	}
 	if kept.Name != name {
-		if kept.Name != "" {
-			log.Printf("this machine's name in the workspace is %s now (it was %s): what the shared feed kept under %s is another machine's to this one", name, kept.Name, kept.Name)
-		}
-		kept.Name = name
-		if err := filestore.WriteJSON(pin, kept); err != nil {
-			log.Printf("this machine's name (%s) not kept in %s; it will follow the host name: %v", name, filepath.Base(pin), err)
-		}
+		keepName(pin, name)
 	}
-	return name
+	return name, ""
+}
+
+// keepName writes this machine's name to machine.json (pin).
+func keepName(pin, name string) {
+	if err := filestore.WriteJSON(pin, struct {
+		Name string `json:"name"`
+	}{name}); err != nil {
+		log.Printf("this machine's name (%s) not kept in %s; it will follow the host name: %v", name, filepath.Base(pin), err)
+	}
+}
+
+// rename moves this machine's records on the feed from its old name to
+// its new one (records.Rename), then keeps the new name. When that fails,
+// the name isn't kept, and the next start tries again.
+func (m *RecordsModule) rename(was string) {
+	out, err := records.Rename(m.Feed, was, m.Name)
+	if err != nil {
+		log.Printf("this machine is %s now (machineName in config.json), but its records on the shared feed are still under %s; the next start tries again: %v", m.Name, was, err)
+		return
+	}
+	keepName(paths.MachineName(), m.Name)
+	log.Printf("this machine is %s now (it was %s): its %d folders, %d links and %d map tiles moved to the new name", m.Name, was, out.Folders, out.Links, out.Spots)
 }
 
 func (a *App) wireFeed() {

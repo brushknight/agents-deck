@@ -1,8 +1,13 @@
 package records_test
 
 import (
+	"path/filepath"
+
 	"encoding/json"
 	"fmt"
+	projectsvc "github.com/brushknight/agents-deck/backend/internal/application/services/project"
+	"github.com/brushknight/agents-deck/backend/internal/domain/clock"
+	"github.com/brushknight/agents-deck/backend/internal/infrastructure/feeddb"
 	"slices"
 	"testing"
 	"time"
@@ -127,3 +132,53 @@ func TestRetriedImportKeepsTheLayout(t *testing.T) {
 }
 
 func struct2(name string) controller.ProjectChange { return controller.ProjectChange{Name: &name} }
+
+// A deliberate rename (machineName in config.json) moves this machine's
+// own folders, links and tiles to the new name (records.Rename, run on the
+// new name's clock at the next start): its projects keep their folders
+// here. What another machine added under the old name stays.
+func TestRenameKeepsOwnFolders(t *testing.T) {
+	path := filepath.Join(t.TempDir(), feeddb.File)
+	w := &wall{t: start}
+	open := func(name string) *feed.Service {
+		db, err := feeddb.Open(path)
+		must(t, err)
+		f, err := feed.New(db, clock.New(name, w.now), w.now)
+		must(t, err)
+		return f
+	}
+	f := open("studio")
+	p := records.NewProjects(f, "studio", w.now)
+	book := projectsvc.NewBook(p, dirs{}, nil)
+	_, err := book.Add(project.Project{Name: "shop", Folders: []string{"/src/shop", "/src/shop/web"}})
+	must(t, err)
+	must(t, f.Do(feed.AddOp(records.CollLinks, "pairs", "k1@studio k2@studio"),
+		feed.AddOp(records.CollLinks, "pairs", "k1@studio x9@attic"),
+		feed.PutOp(records.CollMap, "spot/k1@studio", agentmap.Spot{X: 40, Y: 80, Hand: true})))
+	must(t, f.Close())
+
+	f = open("studio-mini")
+	t.Cleanup(func() { _ = f.Close() })
+	out, err := records.Rename(f, "studio", "studio-mini")
+	must(t, err)
+	if out.Folders != 2 || out.Links != 2 || out.Spots != 1 {
+		t.Errorf("moved: %+v", out)
+	}
+	list := records.NewProjects(f, "studio-mini", w.now).List()
+	if len(list) != 1 || !slices.Equal(list[0].Folders, []string{"/src/shop", "/src/shop/web"}) || len(list[0].Elsewhere) != 0 {
+		t.Errorf("after renaming the machine, shop: %+v", list)
+	}
+	pairs, err := f.Members(records.CollLinks, "pairs")
+	must(t, err)
+	slices.Sort(pairs)
+	if !slices.Equal(pairs, []string{"k1@studio-mini k2@studio-mini", "k1@studio-mini x9@attic"}) {
+		t.Errorf("links: %v", pairs)
+	}
+	var s agentmap.Spot
+	if ok, _ := f.Get(records.CollMap, "spot/k1@studio-mini", &s); !ok || s.X != 40 || !s.Hand {
+		t.Errorf("tile: %v %+v", ok, s)
+	}
+	if again, _ := records.Rename(f, "studio", "studio-mini"); again != (records.Renamed{}) {
+		t.Errorf("a second rename moved %+v", again)
+	}
+}

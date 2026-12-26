@@ -69,6 +69,8 @@ func (s *Service) Patch(_ context.Context, c settingspatch.SettingsPatchCommand)
 		return nil, refuse(501, "starting at login is not available on this platform")
 	case p.OnAway != nil && !oneOf(*p.OnAway, OnAwayAsk, OnAwayNothing):
 		return nil, refuse(400, `onAway must be "ask" or "nothing"`)
+	case p.OnAway != nil && s.Workspace == nil && s.WorkspaceOff != "":
+		return nil, refuse(503, "onAway can't be changed now: "+s.WorkspaceOff)
 	}
 	petLevels := p.PetFirstLevel != nil || p.PetStep != nil
 	if petLevels {

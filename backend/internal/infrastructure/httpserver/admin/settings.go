@@ -30,6 +30,7 @@ func (a *Admin) settingsService() *settingssvc.Service {
 	if a.Workspace != nil {
 		s.Workspace = a.Workspace
 	}
+	s.WorkspaceOff = a.FeedProblem
 	return s
 }
 
