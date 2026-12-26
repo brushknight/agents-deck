@@ -255,10 +255,10 @@ func scenarioMigrateThenJoin(t *testing.T) {
 	}
 
 	// A drag after the join wins on both.
-	if code, body := b.API("PUT", "/v1/map/positions", map[string]any{"nodes": map[string]any{"aa0001@a": map[string]float64{"x": 1440, "y": 192}}}, nil); code != 204 {
+	if code, body := b.API("PUT", "/v1/map/positions", map[string]any{"nodes": map[string]any{"aa0001@a": map[string]float64{"x": 1452, "y": 204}}}, nil); code != 204 {
 		t.Fatalf("drag on basement: %d %s", code, body)
 	}
-	dragged["aa0001"] = [2]float64{1440, 192}
+	dragged["aa0001"] = [2]float64{1452, 204} // on the map's grid: a drag lands on it
 	for _, d := range []*Deck{a, b} {
 		Eventually(t, 30*time.Second, d.Name+" shows the drag made after the join", func() (bool, string) { return tiles(d) })
 	}
