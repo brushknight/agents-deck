@@ -16,6 +16,8 @@ const (
 	HandoffBodyHelp   = `body must be {"account": "<name>"}`
 	RestoreBodyHelp   = `body must be {"ids": [...]} up to 16 KB, or none to restore every lost agent`
 	RestoreBodyMax    = 16 << 10 // POST /v1/restore refuses a body past this
+	StartBodyHelp     = `body must be {"folder" or "project", "tool", "account", "title", "prompt", "machine"} up to 16 KB`
+	StartBodyMax      = 16 << 10 // POST /v1/agents refuses a body past this: room for a first prompt of 4000 bytes, escaped
 	// PromptBodyHelp is the answer to a prompt whose body doesn't read.
 	PromptBodyHelp = `body must be {"text": "...", "mode": "now"|"interrupt"|"queue"|"type"}`
 	// ProjectBodyHelp is the answer to a project change whose body doesn't read.

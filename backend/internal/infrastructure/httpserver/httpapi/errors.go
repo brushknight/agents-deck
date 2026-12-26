@@ -65,7 +65,15 @@ type status struct {
 }
 
 // StatusOf is the HTTP status for an action's error (204: none).
-func StatusOf(err error) int { return lookup(statuses, err) }
+// A refusal with its own status (another machine's answer, or a machine
+// out of reach) answers with that status.
+func StatusOf(err error) int {
+	var r *apperrors.Refusal
+	if errors.As(err, &r) {
+		return r.Status
+	}
+	return lookup(statuses, err)
+}
 
 // DeviceStatusOf is the HTTP status for an error of the device service
 // (204: none).

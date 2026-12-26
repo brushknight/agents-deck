@@ -36,6 +36,8 @@ var limits = map[string]limit{
 	"SetHat.agent_id": {size: 12}, "SetHat.folder": {size: 128}, "SetHat.shape": {size: 16}, "SetHat.color": {size: 12},
 	"AddLive.session_id": {size: 40},
 	"Handoff.agent_id":   {size: 12}, "Handoff.account": {size: 16},
+	"StartAgent.project": {size: 48}, "StartAgent.folder": {size: 128}, "StartAgent.tool": {size: 8}, "StartAgent.account": {size: 16},
+	"StartAgent.title": {size: 64}, "StartAgent.prompt": {size: 384}, "StartAgent.machine": {size: 33},
 	"Result.error":   {size: 96},
 	"HatList.shapes": {size: 16, count: 16}, "HatList.colors": {size: 12, count: 12}, "HatList.overrides": {count: 8},
 	"HatOverride.folder": {size: 128}, "HatOverride.shape": {size: 16}, "HatOverride.color": {size: 12},

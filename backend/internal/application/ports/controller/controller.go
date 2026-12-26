@@ -163,6 +163,8 @@ type ProjectBook interface {
 	// StartInProject starts an agent in one of the project's folders, with
 	// its tool and account unless o picks others.
 	StartInProject(project string, o ProjectStartOpts) (ProjectStartedAgent, error)
+	// FindProject is the project a name (any case), id or alias names.
+	FindProject(project string) (ProjectInfo, bool)
 }
 
 // ProjectStartOpts picks what start_agent starts in a project; each is
@@ -184,6 +186,15 @@ type ProjectInfo struct {
 	Tool    string   `json:"tool,omitempty"`    // what its agents start with ("" = claude)
 	Account string   `json:"account,omitempty"` // the Claude account they start in ("" = the default)
 	Agents  int      `json:"agents"`            // agents on the deck working in its folders (list_projects only)
+	// Elsewhere is its folders on the other machines of the workspace, as
+	// written there; Folders are this machine's.
+	Elsewhere []MachineFolder `json:"elsewhere,omitempty"`
+}
+
+// MachineFolder is a project folder on another machine of the workspace.
+type MachineFolder struct {
+	Machine string `json:"machine"`
+	Folder  string `json:"folder"`
 }
 
 // ProjectChange is what update_project changes; nil and empty leave a part

@@ -57,6 +57,10 @@ func statusOf(err error) int {
 	if err == nil {
 		return http.StatusNoContent
 	}
+	var r *apperrors.Refusal
+	if errors.As(err, &r) { // a refusal with its own status: another machine's, or one away
+		return r.Status
+	}
 	for _, s := range statuses {
 		if errors.Is(err, s.err) {
 			return s.code

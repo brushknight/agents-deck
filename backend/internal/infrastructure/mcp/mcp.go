@@ -389,8 +389,10 @@ var mcpTools = []Tool{
 		InputSchema: schema([]string{"agent_id"}, map[string]any{"agent_id": agentIDProp})},
 	{Name: "start_agent", Title: "Start an agent",
 		Description: "Starts a new agent on the deck, in a project (in its first folder, or the folder you pick, with the project's tool and account) " +
-			"or in any folder on this computer, and (with prompt) waits until it is ready and gives it " +
-			"that first task. If it asks something first (trust this folder?), the result shows the question and the prompt waits in the agent's queue (queued): answer it and the prompt goes in once the agent is idle. Needs a token with scope admin.",
+			"or in any folder, and (with prompt) waits until it is ready and gives it " +
+			"that first task. If it asks something first (trust this folder?), the result shows the question and the prompt waits in the agent's queue (queued): answer it and the prompt goes in once the agent is idle. " +
+			"With machine, it starts on that machine of the workspace (folder is then a folder there); a project with no folder on this computer starts on a machine that has one. " +
+			"An agent on another machine gets its first prompt from that machine once it is ready. Needs a token with scope admin.",
 		InputSchema: schema(nil, map[string]any{
 			"project": prop("string", "A project from list_projects (its name or id) to start the agent in. Give project, folder, or both."),
 			"folder":  prop("string", "Absolute path of the folder to work in; with project, one of its folders."),
@@ -398,6 +400,7 @@ var mcpTools = []Tool{
 			"title":   prop("string", "Name on the deck (default: the project's or the folder's name)."),
 			"account": prop("string", "claude only: the Claude account to run in, when several are set up (default: the project's, or the default one)."),
 			"prompt":  prop("string", "The first task to send once it is ready (optional)."),
+			"machine": prop("string", "The machine of the workspace to start it on, its name or tag (default: this computer, or for a project with no folder here, a machine that has one; list_agents shows each agent's machine)."),
 		})},
 	{Name: "list_sessions", Title: "List other sessions",
 		Description: "Claude sessions running on this computer that the deck didn't start (in other terminals, or in the background), " +
@@ -837,7 +840,7 @@ func toolStartAgent(s *Server, who devices.Device, a mcpArgs) (string, error) {
 	first, _ := a["prompt"].(string)
 	started, err := mcpSend[agentstart.AgentStartCommand, agentsvc.Started](s, who, "start_agent", agentstart.AgentStartCommand{
 		Project: a.str("project"), Folder: a.str("folder"), Tool: a.str("tool"), Account: a.str("account"), Title: a.str("title"),
-		Prompt: first, Caller: deviceCaller(who)})
+		Prompt: first, Machine: a.str("machine"), Caller: deviceCaller(who)})
 	if len(started.Lines()) > 0 && s.d().Devices != nil {
 		s.d().Devices.Seen(who.Name)
 	}
@@ -846,6 +849,16 @@ func toolStartAgent(s *Server, who devices.Device, a mcpArgs) (string, error) {
 	}
 	id, tool := started.ID, started.Tool
 	first = started.Prompt
+	if started.Machine != "" {
+		log.Printf("mcp: %s started agent %s (%s) on %s", who.Name, id, tool, started.Machine)
+		res := map[string]any{"agent_id": id, "machine": started.Machine, "started": true, "prompted": started.Prompted}
+		if started.Prompted {
+			res["note"] = started.Machine + " types in the first prompt once the agent is ready, or queues it while the agent asks something first"
+		} else {
+			res["note"] = "started on " + started.Machine + "; send it a task with send_prompt once list_agents shows it idle"
+		}
+		return asJSON(res), nil
+	}
 	st, _ := s.d().Ctl.(controller.Starter)
 	log.Printf("mcp: %s started agent %s (%s)", who.Name, id, tool)
 	if first == "" {

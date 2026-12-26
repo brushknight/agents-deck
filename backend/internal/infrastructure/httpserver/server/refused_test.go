@@ -137,7 +137,7 @@ func TestMCPAdminToolRefusalsAreAudited(t *testing.T) {
 		}
 		got = append(got, e.Action)
 	}
-	want := []string{"mcp start_agent", "mcp restart_agent", "mcp restart_idle_agents", "mcp create_project", "mcp update_project", "mcp remove_project"}
+	want := []string{"POST /v1/agents", "mcp restart_agent", "mcp restart_idle_agents", "mcp create_project", "mcp update_project", "mcp remove_project"}
 	if strings.Join(got, ",") != strings.Join(want, ",") {
 		t.Errorf("audit actions %v, want %v", got, want)
 	}

@@ -2,8 +2,10 @@ package agent
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"log"
+	"strings"
 
 	"github.com/brushknight/agents-deck/backend/internal/application/apperrors"
 	"github.com/brushknight/agents-deck/backend/internal/application/bus"
@@ -38,6 +40,9 @@ type DeckParts struct {
 	Restore controller.Restorer      // agents lost with the tmux server
 	Handoff controller.Handoffer
 	Magic   magic.Stash
+	// Machines is the workspace a restore of another machine's agent goes
+	// to (multi-node); nil: none.
+	Machines Machines
 }
 
 // Deck runs the deck's own commands: where agents sit, hats, pets, the
@@ -202,12 +207,92 @@ func (d *Deck) AddSession(_ context.Context, c sessionadd.SessionAddCommand) (Do
 
 // RestoreSessions brings back agents lost with the tmux server: the ones
 // listed, or every lost one. Its result is each agent's outcome.
-func (d *Deck) RestoreSessions(_ context.Context, c sessionsrestore.SessionsRestoreCommand) (any, error) {
+//
+// An agent of another machine (<id>@<tag>) is brought back there, by that
+// machine, with who asked and their scope: the same restore, sent now and
+// never into the outbox. One it couldn't reach comes back failed, with why.
+// Without ids, only this machine's own lost agents come back.
+func (d *Deck) RestoreSessions(ctx context.Context, c sessionsrestore.SessionsRestoreCommand) (any, error) {
 	p := d.parts()
-	if p.Restore == nil {
-		return nil, apperrors.With(apperrors.ErrUnavailable, "restore is not available")
+	var here []string
+	there := map[string][]string{} // machine tag: its ids there
+	var tags []string
+	for _, id := range c.IDs {
+		local, tag, remote := strings.Cut(id, "@")
+		if !remote {
+			here = append(here, id)
+			continue
+		}
+		if _, ok := there[tag]; !ok {
+			tags = append(tags, tag)
+		}
+		there[tag] = append(there[tag], local)
 	}
-	return p.Restore.RestoreJSON(c.IDs), nil
+	if len(tags) == 0 {
+		if p.Restore == nil {
+			return nil, apperrors.With(apperrors.ErrUnavailable, "restore is not available")
+		}
+		return p.Restore.RestoreJSON(c.IDs), nil
+	}
+	var out []RestoreResult
+	if len(here) > 0 {
+		if p.Restore == nil {
+			for _, id := range here {
+				out = append(out, RestoreResult{ID: id, Action: "failed", Error: "restore is not available"})
+			}
+		} else {
+			raw, _ := json.Marshal(p.Restore.RestoreJSON(here))
+			var mine []RestoreResult
+			_ = json.Unmarshal(raw, &mine)
+			out = append(out, mine...)
+		}
+	}
+	for _, tag := range tags {
+		out = append(out, restoreOn(ctx, p.Machines, c.Caller, tag, there[tag])...)
+	}
+	return out, nil
+}
+
+// restoreOn brings back ids, lost agents of the machine with tag, there.
+// Each comes back with its id here (<id>@<tag>); failed, with why, when it
+// couldn't go.
+func restoreOn(ctx context.Context, ms Machines, by access.Caller, tag string, ids []string) []RestoreResult {
+	failed := func(why string) []RestoreResult {
+		out := make([]RestoreResult, len(ids))
+		for i, id := range ids {
+			out[i] = RestoreResult{ID: id + "@" + tag, Action: "failed", Error: why}
+		}
+		return out
+	}
+	if ms == nil {
+		return failed("no machine of this workspace has the tag " + tag)
+	}
+	m, ok := ms.Where(tag)
+	if !ok || m.Tag != tag {
+		return failed("no machine of this workspace has the tag " + tag)
+	}
+	body, _ := json.Marshal(map[string][]string{"ids": ids})
+	code, raw, err := ms.Send(ctx, by, m.Name, "POST", "/v1/restore", body)
+	if err != nil {
+		return failed(err.Error())
+	}
+	var r struct {
+		Results []RestoreResult `json:"results"`
+		Error   string          `json:"error"`
+	}
+	_ = json.Unmarshal(raw, &r)
+	if code != 200 {
+		if r.Error == "" {
+			r.Error = m.Name + " refused it"
+		}
+		return failed(r.Error)
+	}
+	for i := range r.Results {
+		if !strings.Contains(r.Results[i].ID, "@") {
+			r.Results[i].ID += "@" + tag
+		}
+	}
+	return r.Results
 }
 
 // Handoff continues the agent's Claude session in another account. It

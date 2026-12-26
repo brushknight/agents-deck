@@ -160,6 +160,11 @@ func bringBackTargets(ts []target, opts bringOpts) error {
 	if len(ts) != 1 || opts.detached || len(opened) != 1 {
 		return firstErr
 	}
+	if t := ts[0]; t.Agent != nil && t.Agent.Machine != "" {
+		// It came back on its own machine: this terminal can't show it.
+		fmt.Printf("it runs on %s: open it there with agentctl attach\n", t.Agent.Machine)
+		return nil
+	}
 	a, err := resolve(opened[0], "attach")
 	if err != nil {
 		return err
@@ -177,8 +182,15 @@ func bringOne(t target, force bool) (string, string, error) {
 		}
 		return t.ID, "restored", nil
 	case actResume:
-		if err := callTimeout("POST", "/v1/agents/"+t.ID+"/resume", nil, nil, resumeTimeout); err != nil {
+		// Another machine's agent is resumed there; while that machine is
+		// out of reach the call may wait for it (202, "waiting").
+		var w struct{ Waiting, Key string }
+		if err := callTimeout("POST", "/v1/agents/"+t.ID+"/resume", nil, &w, resumeTimeout); err != nil {
 			return "", "", err
+		}
+		if w.Waiting != "" {
+			fmt.Fprintf(os.Stderr, "%s is out of reach: the resume goes when it is back (agentctl machines cancel %s takes it back)\n", w.Waiting, w.Key)
+			return t.ID, "waiting", nil
 		}
 		return t.ID, "resumed", nil
 	case actStart:

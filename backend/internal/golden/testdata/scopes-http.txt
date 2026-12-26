@@ -9,6 +9,7 @@ GET /v1/live                               admin  | 403 403 200
 GET /v1/machines                           view   | 200 200 200
 GET /v1/map                                view   | 200 200 200
 GET /v1/state                              view   | 200 200 200
+POST /v1/agents                            admin  | 403 403 202
 POST /v1/agents/{id}/answer                act    | 403 204 204
 POST /v1/agents/{id}/attention             act    | 403 204 204
 POST /v1/agents/{id}/dismiss               admin  | 403 403 204

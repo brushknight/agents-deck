@@ -75,8 +75,11 @@ func (s *Server) linkService() *linksvc.Service {
 // startParts is what start and restart work on: what the controller can do,
 // and the project list.
 func (s *Server) startParts() agentsvc.StartParts {
-	p := agentsvc.StartParts{Projects: s.Projects}
+	p := agentsvc.StartParts{Projects: s.Projects, Machines: s.machinesPart()}
 	p.Starter, _ = s.Ctl.(controller.Starter)
+	if p.Starter != nil {
+		p.First = s.firstLater
+	}
 	p.Restarter, _ = s.Ctl.(controller.Restarter)
 	return p
 }
@@ -84,7 +87,7 @@ func (s *Server) startParts() agentsvc.StartParts {
 // deckParts is what the deck's own commands work on: the store, hats and
 // pets, the magic trick's state, and what the controller can do.
 func (s *Server) deckParts() agentsvc.DeckParts {
-	p := agentsvc.DeckParts{Store: s.Store, Magic: heldStash{s}}
+	p := agentsvc.DeckParts{Store: s.Store, Magic: heldStash{s}, Machines: s.machinesPart()}
 	if s.Hats != nil { // a nil book is no hats, not a book that fails
 		p.Hats = s.Hats
 	}

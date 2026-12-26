@@ -606,12 +606,13 @@ local GET /v1/nothing
   X-Content-Type-Options: nosniff
   body: 404 page not found
 local GET /v1/agents
-  -> 404
+  -> 405
   Agents-Deck-Version: 0.0.0-golden
+  Allow: POST
   Content-Length: the body's
   Content-Type: text/plain; charset=utf-8
   X-Content-Type-Options: nosniff
-  body: 404 page not found
+  body: Method Not Allowed
 local GET /v1/agents/
   -> 404
   Agents-Deck-Version: 0.0.0-golden
@@ -830,6 +831,13 @@ local DELETE /v1/links/k3f9a2/m7q2xd
   Content-Type: application/json
   body: {"error":"k3f9a2 and m7q2xd aren't linked"}
   audit   {"device":"local","action":"DELETE /v1/links/k3f9a2/m7q2xd","status":404}
+local POST /v1/agents {"folder": "/work/docs"}
+  -> 202
+  Agents-Deck-Version: 0.0.0-golden
+  Content-Length: the body's
+  Content-Type: application/json
+  body: {"folder":"/work/docs","id":"n3w0n3","prompted":false,"tool":"claude"}
+  audit   {"device":"local","action":"POST /v1/agents","status":202,"detail":"started n3w0n3"}
 local POST /v1/agents/p4w8ze/answer {"promptId": "p1", "key": "1"}
   -> 204
   Agents-Deck-Version: 0.0.0-golden
@@ -994,13 +1002,13 @@ local GET /v1/state
   -> 200
   Agents-Deck-Version: 0.0.0-golden
   Content-Type: application/json
-  body: 8599 bytes, sha256 85d531e6a3e42077ec8bdf11fd25ad7ae5ce53f02094b49c1c49259f1f912130
+  body: 9264 bytes, sha256 43218a1a9214324c962198f1b7699cc1d6104bf501811081dee920111f19273e
 local GET /v1/map
   -> 200
   Agents-Deck-Version: 0.0.0-golden
   Content-Length: the body's
   Content-Type: application/json
-  body: 584 bytes, sha256 e6d36e698a84e3c85c08414f925df2c5c3dac26535be864236c8fd85c5b34af0
+  body: 616 bytes, sha256 bad15506d3657c8264824a21fb5185551ccd778a429b1b4684c01fd554f8b956
 local POST /v1/agents/zz9zz9/prompt {"text":… (12000 bytes)
   -> 404
   Agents-Deck-Version: 0.0.0-golden
@@ -1971,7 +1979,8 @@ net:desk-viewer GET /v1/nothing
   X-Frame-Options: DENY
   body: 404 page not found
 net:desk-viewer GET /v1/agents
-  -> 404
+  -> 405
+  Allow: POST
   Cache-Control: no-store
   Content-Length: the body's
   Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
@@ -1979,7 +1988,7 @@ net:desk-viewer GET /v1/agents
   Referrer-Policy: no-referrer
   X-Content-Type-Options: nosniff
   X-Frame-Options: DENY
-  body: 404 page not found
+  body: Method Not Allowed
 net:desk-viewer GET /v1/agents/
   -> 404
   Cache-Control: no-store
@@ -2319,6 +2328,17 @@ net:desk-viewer DELETE /v1/links/k3f9a2/m7q2xd
   X-Frame-Options: DENY
   body: {"error":"desk-viewer may view, this needs admin: agentctl devices scope desk-viewer admin"}
   audit   {"device":"desk-viewer","action":"DELETE /v1/links/k3f9a2/m7q2xd","status":403,"detail":"refused: view, needs admin"}
+net:desk-viewer POST /v1/agents {"folder": "/work/docs"}
+  -> 403
+  Cache-Control: no-store
+  Content-Length: the body's
+  Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
+  Content-Type: application/json
+  Referrer-Policy: no-referrer
+  X-Content-Type-Options: nosniff
+  X-Frame-Options: DENY
+  body: {"error":"desk-viewer may view, this needs admin: agentctl devices scope desk-viewer admin"}
+  audit   {"device":"desk-viewer","action":"POST /v1/agents","status":403,"detail":"refused: view, needs admin"}
 net:desk-viewer POST /v1/agents/p4w8ze/answer {"promptId": "p1", "key": "1"}
   -> 403
   Cache-Control: no-store
@@ -3646,7 +3666,8 @@ net:desk-panel GET /v1/nothing
   X-Frame-Options: DENY
   body: 404 page not found
 net:desk-panel GET /v1/agents
-  -> 404
+  -> 405
+  Allow: POST
   Cache-Control: no-store
   Content-Length: the body's
   Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
@@ -3654,7 +3675,7 @@ net:desk-panel GET /v1/agents
   Referrer-Policy: no-referrer
   X-Content-Type-Options: nosniff
   X-Frame-Options: DENY
-  body: 404 page not found
+  body: Method Not Allowed
 net:desk-panel GET /v1/agents/
   -> 404
   Cache-Control: no-store
@@ -3990,6 +4011,17 @@ net:desk-panel DELETE /v1/links/k3f9a2/m7q2xd
   X-Frame-Options: DENY
   body: {"error":"desk-panel may act, this needs admin: agentctl devices scope desk-panel admin"}
   audit   {"device":"desk-panel","action":"DELETE /v1/links/k3f9a2/m7q2xd","status":403,"detail":"refused: act, needs admin"}
+net:desk-panel POST /v1/agents {"folder": "/work/docs"}
+  -> 403
+  Cache-Control: no-store
+  Content-Length: the body's
+  Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
+  Content-Type: application/json
+  Referrer-Policy: no-referrer
+  X-Content-Type-Options: nosniff
+  X-Frame-Options: DENY
+  body: {"error":"desk-panel may act, this needs admin: agentctl devices scope desk-panel admin"}
+  audit   {"device":"desk-panel","action":"POST /v1/agents","status":403,"detail":"refused: act, needs admin"}
 net:desk-panel POST /v1/agents/p4w8ze/answer {"promptId": "p1", "key": "1"}
   -> 204
   Cache-Control: no-store
@@ -5299,7 +5331,8 @@ net:desk-boss GET /v1/nothing
   X-Frame-Options: DENY
   body: 404 page not found
 net:desk-boss GET /v1/agents
-  -> 404
+  -> 405
+  Allow: POST
   Cache-Control: no-store
   Content-Length: the body's
   Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
@@ -5307,7 +5340,7 @@ net:desk-boss GET /v1/agents
   Referrer-Policy: no-referrer
   X-Content-Type-Options: nosniff
   X-Frame-Options: DENY
-  body: 404 page not found
+  body: Method Not Allowed
 net:desk-boss GET /v1/agents/
   -> 404
   Cache-Control: no-store
@@ -5643,6 +5676,17 @@ net:desk-boss DELETE /v1/links/k3f9a2/m7q2xd
   X-Frame-Options: DENY
   body: {"error":"k3f9a2 and m7q2xd aren't linked"}
   audit   {"device":"desk-boss","action":"DELETE /v1/links/k3f9a2/m7q2xd","status":404}
+net:desk-boss POST /v1/agents {"folder": "/work/docs"}
+  -> 202
+  Cache-Control: no-store
+  Content-Length: the body's
+  Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
+  Content-Type: application/json
+  Referrer-Policy: no-referrer
+  X-Content-Type-Options: nosniff
+  X-Frame-Options: DENY
+  body: {"folder":"/work/docs","id":"n3w0n3","prompted":false,"tool":"claude"}
+  audit   {"device":"desk-boss","action":"POST /v1/agents","status":202,"detail":"started n3w0n3"}
 net:desk-boss POST /v1/agents/p4w8ze/answer {"promptId": "p1", "key": "1"}
   -> 204
   Cache-Control: no-store
@@ -5923,7 +5967,7 @@ net:desk-boss GET /v1/state
   Referrer-Policy: no-referrer
   X-Content-Type-Options: nosniff
   X-Frame-Options: DENY
-  body: 8599 bytes, sha256 85d531e6a3e42077ec8bdf11fd25ad7ae5ce53f02094b49c1c49259f1f912130
+  body: 9264 bytes, sha256 43218a1a9214324c962198f1b7699cc1d6104bf501811081dee920111f19273e
 net:desk-boss GET /v1/map
   -> 200
   Cache-Control: no-store
@@ -5933,7 +5977,7 @@ net:desk-boss GET /v1/map
   Referrer-Policy: no-referrer
   X-Content-Type-Options: nosniff
   X-Frame-Options: DENY
-  body: 596 bytes, sha256 9a0d2f9e39936659340d8501447fb70e2adc5b42cce7d44de9d8f0c7866fd547
+  body: 628 bytes, sha256 f0b26cd816ff08f056c95e4c91db12de9c750f424e7947b9497dfed08ab989eb
 net:desk-boss POST /v1/agents/zz9zz9/prompt {"text":… (12000 bytes)
   -> 404
   Cache-Control: no-store
@@ -7100,7 +7144,8 @@ web GET /v1/nothing
   X-Frame-Options: DENY
   body: 404 page not found
 web GET /v1/agents
-  -> 404
+  -> 405
+  Allow: POST
   Cache-Control: no-store
   Content-Length: the body's
   Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
@@ -7108,7 +7153,7 @@ web GET /v1/agents
   Referrer-Policy: no-referrer
   X-Content-Type-Options: nosniff
   X-Frame-Options: DENY
-  body: 404 page not found
+  body: Method Not Allowed
 web GET /v1/agents/
   -> 404
   Cache-Control: no-store
@@ -7444,6 +7489,17 @@ web DELETE /v1/links/k3f9a2/m7q2xd
   X-Frame-Options: DENY
   body: {"error":"k3f9a2 and m7q2xd aren't linked"}
   audit   {"device":"web","action":"DELETE /v1/links/k3f9a2/m7q2xd","status":404}
+web POST /v1/agents {"folder": "/work/docs"}
+  -> 202
+  Cache-Control: no-store
+  Content-Length: the body's
+  Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
+  Content-Type: application/json
+  Referrer-Policy: no-referrer
+  X-Content-Type-Options: nosniff
+  X-Frame-Options: DENY
+  body: {"folder":"/work/docs","id":"n3w0n3","prompted":false,"tool":"claude"}
+  audit   {"device":"web","action":"POST /v1/agents","status":202,"detail":"started n3w0n3"}
 web POST /v1/agents/p4w8ze/answer {"promptId": "p1", "key": "1"}
   -> 204
   Cache-Control: no-store
@@ -7724,7 +7780,7 @@ web GET /v1/state
   Referrer-Policy: no-referrer
   X-Content-Type-Options: nosniff
   X-Frame-Options: DENY
-  body: 8599 bytes, sha256 85d531e6a3e42077ec8bdf11fd25ad7ae5ce53f02094b49c1c49259f1f912130
+  body: 9264 bytes, sha256 43218a1a9214324c962198f1b7699cc1d6104bf501811081dee920111f19273e
 web GET /v1/map
   -> 200
   Cache-Control: no-store
@@ -7734,7 +7790,7 @@ web GET /v1/map
   Referrer-Policy: no-referrer
   X-Content-Type-Options: nosniff
   X-Frame-Options: DENY
-  body: 578 bytes, sha256 017a68628db2af26db1a2fc6e340fc3d7b3a61b391b54e9af3617b3088d70de0
+  body: 610 bytes, sha256 4d383ba484930cda392dfff891d410ae924591429d559e7fb4126d815a218d45
 web POST /v1/agents/zz9zz9/prompt {"text":… (12000 bytes)
   -> 404
   Cache-Control: no-store

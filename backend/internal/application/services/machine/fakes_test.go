@@ -59,6 +59,27 @@ func (f *fakeMachines) Forward(_ context.Context, machine string, c machines.Cal
 	return machines.Answer{}, &c, len(f.sent), nil
 }
 
+func (f *fakeMachines) Act(_ context.Context, machine string, c machines.Call) (machines.Answer, error) {
+	if machine != "attic" {
+		return machines.Answer{}, errors.New("no such machine")
+	}
+	c.Key = "k" + string(rune('0'+len(f.sent)))
+	f.sent = append(f.sent, c)
+	if f.away || f.fail != nil {
+		return machines.Answer{}, errors.New("attic didn't answer")
+	}
+	a := f.reply
+	a.Key = c.Key
+	return a, nil
+}
+
+func (f *fakeMachines) Tag(machine string) string {
+	if machine == "attic" {
+		return "a"
+	}
+	return ""
+}
+
 // localFocus is a command that works on this computer only, under an
 // agent call's name (none is today: it proves the check holds if one is).
 type localFocus struct{}

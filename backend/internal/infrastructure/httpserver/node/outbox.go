@@ -357,15 +357,8 @@ func (m *Manager) Forward(ctx context.Context, machine string, call machines.Cal
 	}
 	call.Key = hex.EncodeToString(k)
 	if m.reachable(machine) {
-		c, x, err := m.linkClient(machine)
-		if err == nil {
-			cctx, cancel := context.WithTimeout(ctx, 30*time.Second)
-			call.At = m.clock().UTC()
-			_, err = post(cctx, c, "https://"+x.Address+"/node/v1/act", call, &a)
-			cancel()
-			if err == nil {
-				return a, nil, 0, nil
-			}
+		if a, err := m.actLive(ctx, machine, call); err == nil {
+			return a, nil, 0, nil
 		}
 	}
 	if call.Method == http.MethodGet { // reading waits for nobody
@@ -467,4 +460,39 @@ func writeJSONFile(path string, v any) error {
 		return err
 	}
 	return filestore.Write(path, b)
+}
+
+// Act runs a call on another machine now, over this machine's dial, and
+// gives its answer; it never waits in the outbox. A machine out of reach,
+// or a live call that doesn't get through, is an error and nothing is
+// kept: the caller says so and may ask again. The key is fresh, so the
+// other machine runs it at most once.
+func (m *Manager) Act(ctx context.Context, machine string, call machines.Call) (machines.Answer, error) {
+	k := make([]byte, 8)
+	if _, err := rand.Read(k); err != nil {
+		return machines.Answer{}, err
+	}
+	call.Key = hex.EncodeToString(k)
+	if !m.reachable(machine) {
+		return machines.Answer{}, fmt.Errorf("%s is %s", machine, AwayWord)
+	}
+	a, err := m.actLive(ctx, machine, call)
+	if err != nil {
+		return machines.Answer{}, fmt.Errorf("%s didn't answer: %w", machine, briefErr(err))
+	}
+	return a, nil
+}
+
+// actLive posts one call to machine's /node/v1/act and reads its answer,
+// within 30 s.
+func (m *Manager) actLive(ctx context.Context, machine string, call machines.Call) (a machines.Answer, err error) {
+	c, x, err := m.linkClient(machine)
+	if err != nil {
+		return a, err
+	}
+	cctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	defer cancel()
+	call.At = m.clock().UTC()
+	_, err = post(cctx, c, "https://"+x.Address+"/node/v1/act", call, &a)
+	return a, err
 }

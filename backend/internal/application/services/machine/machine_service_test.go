@@ -234,7 +234,7 @@ func TestService_AdmitNamesTheCommand(t *testing.T) {
 	} {
 		a, err := s.Admit(studio, received("admin", c.method, c.path))
 		c.want.From = studio
-		if err != nil || a != c.want {
+		if err != nil || a.From != c.want.From || a.Route != c.want.Route || a.AgentID != c.want.AgentID || a.QueueID != c.want.QueueID || len(a.Body) != 0 {
 			t.Errorf("%s %s: %+v %v, want %+v", c.method, c.path, a, err, c.want)
 		}
 	}

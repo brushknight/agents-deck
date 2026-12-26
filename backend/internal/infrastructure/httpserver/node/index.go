@@ -342,6 +342,16 @@ func (m *Manager) RemoteAgents() []model.Agent {
 	return out
 }
 
+// Tag is the tag machine's agents have here (<id>@<tag>); "" for a
+// machine this one doesn't know.
+func (m *Manager) Tag(machine string) string {
+	names := []string{}
+	for _, x := range m.List() {
+		names = append(names, x.Name)
+	}
+	return Tags(m.Name, names)[machine]
+}
+
 // RemoteOwner says which machine an id@tag agent belongs to, and its id there.
 func (m *Manager) RemoteOwner(id string) (machine, localID string, ok bool) {
 	at := strings.LastIndexByte(id, '@')
