@@ -153,6 +153,13 @@ func TestDoctorOtherCases(t *testing.T) {
 	if strings.Contains(got, "agentctl install") || strings.Contains(got, "(devices)") {
 		t.Errorf("%s", got)
 	}
+	if strings.Contains(got, "keys:") {
+		t.Errorf("a separate deck without test keys has a keys line:\n%s", got)
+	}
+	h.TestKeys = "/e2e/d1/data/keys"
+	if got := check(t, h); !strings.Contains(got, "1 keys: files in /e2e/d1/data/keys (test deck)") {
+		t.Errorf("a test deck's key files aren't named:\n%s", got)
+	}
 
 	h = host()
 	h.Login = hostcheck.Registration{}

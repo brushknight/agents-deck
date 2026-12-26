@@ -134,7 +134,7 @@ func doctorChecks(e doctorEnv) []check {
 		Login: hostcheck.Registration{Kind: e.login.Kind, Registered: e.login.Registered, Where: e.login.Where, Note: e.login.Note},
 		Config: hostcheck.Config{LocalAddr: e.cfg.LocalAddr, DeviceAddr: e.cfg.DeviceAddr, Broken: e.cfg.Broken != nil,
 			Problem: e.cfg.problem()},
-		Separate: e.separate, AwayWord: node.AwayWord, TmuxProblem: e.tmuxProblem,
+		Separate: e.separate, TestKeys: paths.TestDeckKeys(), AwayWord: node.AwayWord, TmuxProblem: e.tmuxProblem,
 	}
 	if e.machines != nil {
 		host.Machines = func() []hostcheck.Machine {

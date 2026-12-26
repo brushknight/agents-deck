@@ -251,7 +251,17 @@ so.
 **`AGENTSTERM_TEST_GUARD`** is for the deck's own tests. When it is set, `agentctl` stops (with a
 message naming the variable) instead of using the default tmux server or the macOS Keychain, so a test
 can't reach the real deck. It only ever stops things. Never set it for the real deck: the service would
-stop at its first tmux or Keychain call. Unset it and start the service again.
+stop at its first tmux or Keychain call. Unset it and start the service again. A deck a test made keeps its keys
+in 0600 files under `keys/` in its data folder instead of the Keychain: the CA's key, and also the
+Wi-Fi password for boards and the Telegram bot tokens. It does so only when all of these hold:
+`AGENTSTERM_TEST_GUARD` is set, `AGENTSTERM_HOME` is a folder of its own (not the usual one under any
+name, symlinks and case included), and that folder has a file `.e2e-test-deck` holding the same value
+as `AGENTSTERM_TEST_GUARD`. Such a deck logs `keys: files in <folder> (test deck)` when it starts, and
+`agentctl doctor` says so too. That is how the [end-to-end tests](e2e.md) run decks with a network
+listener. A real deck never has the file.
+
+**`AGENTSTERM_TMUX_BIN`** names the tmux binary for a process under the test guard only (the
+end-to-end tests' stub); anywhere else it is ignored.
 
 ## Telegram
 
