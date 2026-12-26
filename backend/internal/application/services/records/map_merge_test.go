@@ -7,6 +7,7 @@ package records_test
 
 import (
 	"encoding/json"
+	"strings"
 	"testing"
 	"time"
 
@@ -150,12 +151,81 @@ func TestOldMapsJoinWithoutMovingHandTiles(t *testing.T) {
 	if got := b.pos.Spots()["r2d2aa"]; got != dragged {
 		t.Errorf("studio's drag of attic's tile: attic %+v, want %+v", got, dragged)
 	}
-	// And Tidy up, which you ask for, lays out tiles on both.
+	// And Re-arrange all, which you ask for, lays out the listed tiles on
+	// both. The ones studio's deck doesn't list (it was given only two
+	// agents) stay as they were, on the feed and on both maps.
 	a.w.step(time.Minute)
+	before := a.pos.Spots()
 	must(t, a.pos.Apply(agentmap.Move{Arrange: true, All: true}, []agentmap.Agent{{ID: "k3f9a2", Project: "warden"}, {ID: "r2d2aa@a", Project: "garden"}}))
-	laid := a.pos.Spots()["k3f9a2"]
 	sync2(t, a, b)
-	if got := b.pos.Spots()["k3f9a2@s"]; got != laid || !got.Laid {
-		t.Errorf("Re-arrange all on studio: attic %+v, want %+v", got, laid)
+	sa, sb := a.pos.Spots(), b.pos.Spots()
+	for _, id := range []string{"k3f9a2", "r2d2aa@a"} {
+		bid := strings.TrimSuffix(id, "@a")
+		if id == bid {
+			bid = id + "@s"
+		}
+		if got := sa[id]; !got.Laid || got.Hand || sb[bid] != got {
+			t.Errorf("Re-arrange all on studio, %s: studio %+v, attic %+v", id, got, sb[bid])
+		}
+	}
+	for _, id := range []string{"m7q2xd", "p4w8zz", "c3po00@a"} {
+		bid := strings.TrimSuffix(id, "@a")
+		if id == bid {
+			bid = id + "@s"
+		}
+		if got := sa[id]; got != before[id] || sb[bid] != got {
+			t.Errorf("Re-arrange all on studio moved or removed %s, which it wasn't given: studio %+v, attic %+v, was %+v", id, got, sb[bid], before[id])
+		}
+	}
+}
+
+// The reported install: both machines ran a build that merged by time
+// alone when they joined, so attic's map, placing studio's agents by
+// itself later, replaced studio's hand tiles in both copies. Both then
+// update: studio's start puts its hand tiles back (RestoreHand, once), and
+// they reach attic, which keeps them.
+func TestDamagedMapIsRepairedAfterTheUpdate(t *testing.T) {
+	a, b := newMachine(t, "studio", "attic"), newMachine(t, "attic", "studio")
+	hand := map[string]agentmap.Spot{
+		"k3f9a2": {X: -3300, Y: 12, Hand: true, Project: "warden"},
+		"m7q2xd": {X: 120, Y: 40, Hand: true},
+	}
+	old := oldPositions(t, 1, map[string]agentmap.Spot{"k3f9a2": hand["k3f9a2"], "m7q2xd": hand["m7q2xd"], "p4w8zz": {X: 600, Y: 600, Project: "mono"}})
+	since := a.w.now()
+	oldMerge(func() {
+		_, _, err := a.posRec.Import(old)
+		must(t, err)
+		b.w.step(time.Minute)
+		must(t, b.f.Do(
+			feed.PutOp(records.CollMap, "spot/k3f9a2@studio", agentmap.Spot{X: 2940, Y: 1068, Project: "warden"}),
+			feed.PutOp(records.CollMap, "spot/m7q2xd@studio", agentmap.Spot{X: 2940, Y: 1140}),
+		))
+		sync2(t, a, b)
+		if got := a.pos.Spots()["k3f9a2"]; got.Hand {
+			t.Fatalf("the old merge kept the hand tile: the test doesn't damage anything (%+v)", got)
+		}
+	})
+
+	// The update: studio's start, then the link.
+	n, err := a.posRec.RestoreHand(old, since)
+	must(t, err)
+	if n != 2 {
+		t.Errorf("put back %d tiles, want 2", n)
+	}
+	sync2(t, a, b)
+	for id, want := range hand {
+		if sa, sb := a.pos.Spots()[id], b.pos.Spots()[id+"@s"]; sa != want || sb != want {
+			t.Errorf("%s after the update: studio %+v, attic %+v, want %+v", id, sa, sb, want)
+		}
+	}
+	if got := a.pos.Spots()["p4w8zz"]; got != (agentmap.Spot{X: 600, Y: 600, Project: "mono"}) {
+		t.Errorf("a tile the map placed was changed: %+v", got)
+	}
+	// attic's map placing them again by itself changes nothing.
+	b.w.step(time.Minute)
+	must(t, b.f.Do(feed.PutOp(records.CollMap, "spot/k3f9a2@studio", agentmap.Spot{X: 1, Y: 1, Project: "warden"})))
+	sync2(t, a, b)
+	if got := a.pos.Spots()["k3f9a2"]; got != hand["k3f9a2"] {
+		t.Errorf("attic's map replaced the repaired tile: %+v", got)
 	}
 }

@@ -41,9 +41,17 @@ func snapPoint(p Point) Point { return Point{snap(p.X), snap(p.Y)} }
 // all every one. Dragged tiles stay, and a laid out tile that would sit on
 // one moves to the nearest free spot.
 func arrange(spots map[string]Spot, agents []Agent, all bool) {
+	// A spot stays where it is when it was dragged (unless all), or when
+	// its agent isn't in agents: one this deck doesn't list yet (its
+	// machine's map placed it first) isn't removed from the map, and the
+	// rest are laid out around it.
+	listed := make(map[string]bool, len(agents))
+	for _, a := range agents {
+		listed[a.ID] = true
+	}
 	hand := map[string]Spot{}
 	for id, s := range spots {
-		if s.Hand && !all {
+		if (s.Hand && !all) || !listed[id] {
 			hand[id] = s
 		}
 	}

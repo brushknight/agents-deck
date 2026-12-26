@@ -295,13 +295,22 @@ func (m *Manager) beat(ctx context.Context, name string) error {
 	received, rtt := m.clock(), time.Since(start)
 	m.lmu.Lock()
 	p := m.peer(name)
-	if (p.version != "" && h.Version != p.version) || (p.started != 0 && h.Started != p.started) {
+	upgraded := p.version != "" && h.Version != p.version
+	if upgraded || (p.started != 0 && h.Started != p.started) {
 		// It restarted, perhaps on another version: what was held back
 		// from it (it had no feed, or refused a batch) goes again now.
 		p.feedHoldUntil, p.feedNoneWait, p.feedChecked = time.Time{}, 0, false
 	}
 	p.lastOK, p.rtt, p.version, p.started = received, rtt, h.Version, h.Started
 	m.lmu.Unlock()
+	if upgraded && m.Feed != nil {
+		// Another version may merge by other rules (replica.Rules): it is
+		// sent the whole feed again, once, so it hears every winner here.
+		// A restart on the same version sends only what it misses.
+		if err := m.Feed.Resend(name); err != nil {
+			log.Printf("node: the shared feed isn't sent to %s again after its update: %v", name, err)
+		}
+	}
 	m.noteClock(name, h, sent, received, rtt)
 	m.watch()
 	return nil

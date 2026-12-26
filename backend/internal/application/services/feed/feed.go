@@ -131,7 +131,31 @@ func New(repo repository.FeedRepository, clk Clock, now func() time.Time) (*Serv
 	if !latest.IsZero() {
 		clk.Restore(latest)
 	}
+	// Kept under older merge rules: two copies may each hold another
+	// winner and never send it again. Every machine is sent everything
+	// again and sends everything again, once.
+	rules, err := repo.Rules()
+	if err != nil {
+		return nil, err
+	}
+	if rules < replica.Rules {
+		if err := repo.Resend(); err != nil {
+			return nil, err
+		}
+		if err := repo.SetRules(replica.Rules); err != nil {
+			return nil, err
+		}
+	}
 	return &Service{repo: repo, clk: clk, now: now, TTL: replica.TombstoneTTL}, nil
+}
+
+// Resend has peer sent everything of this machine's feed again: for a
+// machine that now runs another version, whose merge rules may differ
+// (replica.Rules), so it hears every winner here again once.
+func (s *Service) Resend(peer string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.repo.SetAcked(peer, 0)
 }
 
 // OnChange adds fn to what is told, after a change was kept, which
