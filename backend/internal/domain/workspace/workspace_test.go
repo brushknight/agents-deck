@@ -199,3 +199,45 @@ func TestOnlyAFreshJoinUndoesARemoval(t *testing.T) {
 		t.Fatalf("kept %d, oldest still there: %v", len(full), ok)
 	}
 }
+
+// garage, removed at 100 by studio, joins again with a code from attic at
+// 200 (a fresh record, which undoes the removal). Its own record, written
+// with its clock behind (50), doesn't replace the fresh one, on any member
+// whichever comes first, so a member that was away and still sends the
+// removal at 100 can't remove garage again.
+func TestStaleRemovalCantBeatAFreshJoinThroughASkewedOwnRecord(t *testing.T) {
+	r1 := removal("garage", "gg", "studio", 100)
+	fresh := rec("garage", "gg", "attic", 200)
+	fresh.Fresh = true
+	own := rec("garage", "gg", "garage", 50)
+
+	list := map[string]Member{}
+	_, _ = Merge(list, r1, "")
+	if ch, _ := Merge(list, fresh, ""); !ch {
+		t.Fatal("fresh join didn't undo the removal")
+	}
+	if ch, _ := Merge(list, own, ""); ch {
+		t.Fatal("an own record dated before the fresh join replaced it")
+	}
+	if ch, _ := Merge(list, r1, ""); ch {
+		t.Errorf("the stale removal (100) removed garage again after its fresh join (200): %+v", list["garage"])
+	}
+
+	// The other order (the own record first) ends the same.
+	other := map[string]Member{}
+	_, _ = Merge(other, own, "")
+	if ch, _ := Merge(other, fresh, ""); !ch || other["garage"].AddedBy != "attic" {
+		t.Fatalf("the newer fresh record didn't replace the older own one: %+v", other["garage"])
+	}
+	if Digest(list) != Digest(other) {
+		t.Fatal("the two orders ended with different lists")
+	}
+	// An own record newer than the fresh one still wins, as before.
+	newer := rec("garage", "gg", "garage", 300)
+	if ch, _ := Merge(list, newer, ""); !ch || list["garage"].AddedBy != "garage" {
+		t.Fatal("a newer own record didn't replace the fresh one")
+	}
+	if ch, _ := Merge(list, fresh, ""); ch {
+		t.Fatal("the older fresh record replaced the newer own one")
+	}
+}

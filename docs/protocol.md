@@ -801,7 +801,8 @@ and only when it can check the signature (with its own CA, or the pinned CA of a
 with). A record from a machine it isn't linked with yet is skipped, and comes again. A record that
 names another CA for a machine it is linked with is refused, whoever signed it, and so is one dated
 more than 5 minutes ahead of this machine's clock. For one name, the member's own record wins over
-anyone else's, and otherwise the later record wins; a removal wins over every older record (see
+anyone else's (but not over a newer record from a join with a code), and otherwise the later record
+wins; a removal wins over every older record (see
 "Removal and leaving"). The list holds at most 32 members; when it is full,
 the oldest record of a member not linked here makes room, so a full list never refuses an
 introduction. The list says who is a
@@ -844,7 +845,9 @@ others. A machine that left answers members that still try to reach it with its 
 
 A removed name comes back only with a fresh join: a join with a code writes a new record marked
 `"fresh": true`, newer than the removal, so it wins on every member. A newer record without the mark
-(say, one a member wrote when it introduced X after a token join) loses to the removal. Each member
+(say, one a member wrote when it introduced X after a token join) loses to the removal. X's own record
+doesn't replace a newer fresh one (its clock may be behind), and X takes the clock of the member it
+joined from a hello before it writes its own record. Each member
 keeps a removal for 90 days and at most 64 of them, the oldest going first (a removal older than all
 64 kept is the one dropped); a member out of reach for longer misses it. Removals are in the audit
 log (`"action": "remove"`, and `"removed"` on the removed machine).

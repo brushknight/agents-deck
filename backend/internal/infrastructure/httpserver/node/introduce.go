@@ -262,8 +262,18 @@ func (m *Manager) introduceAll(name, except string) {
 		return
 	}
 	// A machine taken in with a code: an admin's fresh invitation, which
-	// undoes an earlier removal (workspace.Undoes); with a token, it doesn't.
-	r, err := m.addMember(name, x.CA, x.dialable(), except == "")
+	// undoes an earlier removal (workspace.Undoes; ServeJoin's revive wrote
+	// that record already); with a token, it doesn't. Either way a removal
+	// that came meanwhile wins: checked under the lock the record is
+	// written with, and the machine is forgotten (removal.go).
+	r, err := m.record(name, x.CA, x.dialable(), except == "")
+	if err == nil {
+		_, err = m.take(r, true)
+	}
+	if errors.Is(err, errRemovedHere) {
+		_ = m.forget(name, "removed from the workspace while it joined")
+		return
+	}
 	if err != nil {
 		log.Printf("node: %s's member record not kept: %v", name, briefErr(err))
 		return

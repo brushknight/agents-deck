@@ -304,3 +304,26 @@ func TestLeaveReachesEveryMemberAndFreshJoin(t *testing.T) {
 		}
 	}
 }
+
+// A machine whose clock is behind dates its own record after the member
+// it joined has seen: it takes that member's clock from a hello before it
+// writes it, so a removal the member holds can't be newer than it.
+func TestJoinerDatesItsRecordAfterTheMembersClock(t *testing.T) {
+	ds := decks(t, "studio", "garage")
+	a, c := ds[0], ds[1]
+	c.s.Node.SetClock(func() time.Time { return time.Now().Add(-time.Minute) })
+	join(t, a, c, a.addr)
+	before := a.s.Node.HLC().Now()
+	var own workspace.Member
+	for _, m := range c.s.Node.Members() {
+		if m.Name == "garage" {
+			own = m
+		}
+	}
+	if own.AddedBy != "garage" {
+		t.Fatalf("garage's own record: %+v", own)
+	}
+	if own.Added.Time().Before(before.Time().Add(-5 * time.Second)) {
+		t.Fatalf("garage dated its own record %s, studio's clock is at %s", own.Added, before)
+	}
+}

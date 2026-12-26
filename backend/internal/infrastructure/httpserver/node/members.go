@@ -190,7 +190,15 @@ func (m *Manager) ensureSelf() {
 // linked with. A writer this machine isn't linked with: errUnknownWriter.
 // A removal also needs a writer with admin scope here, or the removed
 // machine itself (it left): else errNotAdmin.
-func (m *Manager) takeMember(r workspace.Member) (bool, error) {
+func (m *Manager) takeMember(r workspace.Member) (bool, error) { return m.take(r, false) }
+
+// errRemovedHere: the list holds a removal of the machine a record is for
+// (take with unlessRemoved).
+var errRemovedHere = errors.New("removed from the workspace")
+
+// take is takeMember; unlessRemoved refuses the record while the list
+// holds a removal of its name, checked under the same lock as the write.
+func (m *Manager) take(r workspace.Member, unlessRemoved bool) (bool, error) {
 	if err := workspace.Check(r); err != nil {
 		return false, err
 	}
@@ -233,6 +241,9 @@ func (m *Manager) takeMember(r workspace.Member) (bool, error) {
 	m.wmu.Lock()
 	defer m.wmu.Unlock()
 	list := m.loadMembers()
+	if have, ok := list[r.Name]; unlessRemoved && ok && have.Removed {
+		return false, errRemovedHere
+	}
 	changed, err := workspace.Merge(list, r, pinned)
 	if errors.Is(err, workspace.ErrFull) && workspace.Evict(list, func(n string) bool { return linked[n] }) {
 		// A full list never refuses a record: a member that isn't linked
@@ -342,6 +353,19 @@ func (m *Manager) wipeMembers() {
 	m.forgetLeftCAs()
 	m.members, m.sent = map[string]workspace.Member{}, nil
 	_ = os.Remove(filepath.Join(m.stateDir(), membersFile))
+}
+
+// dropOwnRemoval forgets this machine's own removal and left.json: it
+// starts a workspace again by taking a machine in. Other records stay.
+func (m *Manager) dropOwnRemoval() {
+	m.wmu.Lock()
+	defer m.wmu.Unlock()
+	m.forgetLeftCAs()
+	list := m.loadMembers()
+	if r, ok := list[m.Name]; ok && r.Removed {
+		delete(list, m.Name)
+		_ = m.saveMembers()
+	}
 }
 
 type membersPush struct {

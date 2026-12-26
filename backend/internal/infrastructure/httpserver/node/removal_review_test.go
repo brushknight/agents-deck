@@ -175,3 +175,82 @@ func TestRemovedMachineLeavesOnceAfterTheLeaveCall(t *testing.T) {
 		t.Errorf("no line in the audit log: %s", log)
 	}
 }
+
+// A machine linked with nobody that takes a machine in with a code drops
+// only its own removal and left.json: the removals of machines it removed
+// stay, for those machines to learn of.
+func TestLoneInviterDropsOnlyItsOwnRemoval(t *testing.T) {
+	joinCellar := func(m *Manager) {
+		t.Helper()
+		code, _, err := m.Invite()
+		if err != nil {
+			t.Fatal(err)
+		}
+		secret, _, _ := parseCode(code)
+		newcomer := testManager(t, "cellar")
+		_, csrPEM, _ := newKeyAndCSR("cellar")
+		rec := httptest.NewRecorder()
+		m.ServeJoin(rec, httptest.NewRequest("POST", "/node/v1/join", jsonBody(t, joinRequest{Code: secret, Name: "cellar",
+			CSR: string(csrPEM), CA: string(newcomer.CA.PEM), Port: "7341"})))
+		if rec.Code != http.StatusOK {
+			t.Fatalf("join: %d %s", rec.Code, rec.Body)
+		}
+	}
+
+	// studio removed both others: alone, with their removals.
+	m, attic, garage := testManager(t, "studio"), testManager(t, "attic"), testManager(t, "garage")
+	linkAs(t, m, attic, access.Admin)
+	linkAs(t, m, garage, access.Admin)
+	m.ensureSelf()
+	for _, n := range []string{"attic", "garage"} {
+		if _, err := m.Remove(context.Background(), n); err != nil {
+			t.Fatal(err)
+		}
+	}
+	joinCellar(m)
+	if !m.isRemoved("attic") || !m.isRemoved("garage") {
+		t.Error("the removals of the machines studio removed went")
+	}
+
+	// attic left: its own removal and left.json go when it takes one in.
+	a, b := testManager(t, "attic"), testManager(t, "studio")
+	linkAs(t, a, b, access.Admin)
+	a.ensureSelf()
+	if _, err := a.Leave(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if !a.isRemoved("attic") || !a.hasLeft() {
+		t.Fatal("attic didn't keep its own removal when it left")
+	}
+	joinCellar(a)
+	if a.isRemoved("attic") || a.hasLeft() {
+		t.Error("attic still keeps its own removal")
+	}
+}
+
+// introduceAll checks for a removal under the lock its record is written
+// with: a machine removed after ServeJoinFinish's check is forgotten, not
+// introduced, and the removal stays, for a token join and a code join alike.
+func TestIntroduceAllStopsForARemovedMachine(t *testing.T) {
+	for _, except := range []string{"attic", ""} {
+		m, attic, garage, cellar := testManager(t, "studio"), testManager(t, "attic"), testManager(t, "garage"), testManager(t, "cellar")
+		m.Dir = t.TempDir()
+		linkAs(t, m, attic, access.Admin)
+		linkAs(t, m, cellar, access.Admin)
+		linkAs(t, m, garage, access.Admin)
+		r, _ := attic.removal("garage", pki.Fingerprint(garage.CA.Cert.Raw))
+		if ch, err := m.takeMember(r); !ch || err != nil {
+			t.Fatalf("removal: %v %v", ch, err)
+		}
+		m.introduceAll("garage", except)
+		if !m.isRemoved("garage") {
+			t.Errorf("except %q: the removal was undone", except)
+		}
+		if _, ok := m.Get("garage"); ok {
+			t.Errorf("except %q: garage is still linked", except)
+		}
+		if n := len(m.Waiting("cellar")); n != 0 {
+			t.Errorf("except %q: garage was introduced to cellar (%d calls)", except, n)
+		}
+	}
+}

@@ -144,9 +144,10 @@ func (m *Manager) ServeJoin(w http.ResponseWriter, r *http.Request) {
 		m.removing.Lock()
 		defer m.removing.Unlock()
 		if len(m.List()) == 0 {
-			// Linked with nobody: what is left of an earlier workspace (this
-			// machine's own removal) goes, as when it joins with a code.
-			m.wipeMembers()
+			// Linked with nobody: this machine's own removal from an
+			// earlier workspace goes (it would hand it to the new member).
+			// The removals of others stay, for them to learn of.
+			m.dropOwnRemoval()
 		}
 	}
 	cert, certPEM, err := m.CA.SignCSR(req.Name, []byte(req.CSR))
@@ -423,6 +424,16 @@ func (m *Manager) joinWith(ctx context.Context, addr, name string, theirCA *x509
 		_ = m.forgetWith(x.Name, "join didn't finish: "+err.Error(), introducedBy != "")
 		return Machine{}, &finishError{fmt.Errorf("joining %s didn't finish: %w", x.Name, err)}
 	}
+	// Its clock first, so this machine's own record is dated after
+	// everything the member has seen (a removal of this machine among it):
+	// a clock behind would date it before (removal.go). One hello; a
+	// machine from before clocks sends none, and nothing is observed.
+	var hello Hello
+	hctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	if _, err := get(hctx, client, base+"/node/v1/hello", &hello); err == nil && !hello.Clock.IsZero() {
+		_, _ = m.HLC().Observe(hello.Clock)
+	}
+	cancel()
 	m.ensureSelf()
 	return x, nil
 }
