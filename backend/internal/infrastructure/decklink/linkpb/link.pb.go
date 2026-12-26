@@ -2510,7 +2510,7 @@ type Agent struct {
 	// Results: how many links the agent's last answer gave
 	// (State.agents[].results, a list of https links; tile). A board can't
 	// open a link: it shows that there are some, and the web shows them.
-	Results       uint32 `protobuf:"varint,55,opt,name=results,proto3" json:"results,omitempty"`
+	Results       uint32 `protobuf:"varint,56,opt,name=results,proto3" json:"results,omitempty"` // 55 is machine_color (P13)
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -6774,7 +6774,7 @@ const file_agentsdeck_link_v1_link_proto_rawDesc = "" +
 	"\treachable\x181 \x01(\bR\treachable\x12\x14\n" +
 	"\x05stuck\x185 \x01(\bR\x05stuck\x12\x12\n" +
 	"\x04rank\x186 \x01(\rR\x04rank\x12\x18\n" +
-	"\aresults\x187 \x01(\rR\aresults\"6\n" +
+	"\aresults\x188 \x01(\rR\aresults\"6\n" +
 	"\bActivity\x12\x12\n" +
 	"\x04tool\x18\x01 \x01(\tR\x04tool\x12\x16\n" +
 	"\x06detail\x18\x02 \x01(\tR\x06detail\"\xca\x01\n" +

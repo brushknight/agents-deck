@@ -746,7 +746,7 @@ typedef struct _agentsdeck_link_v1_Agent {
     /* Results: how many links the agent's last answer gave
  (State.agents[].results, a list of https links; tile). A board can't
  open a link: it shows that there are some, and the web shows them. */
-    uint32_t results;
+    uint32_t results; /* 55 is machine_color (P13) */
 } agentsdeck_link_v1_Agent;
 
 typedef struct _agentsdeck_link_v1_AgentChanged {
@@ -1396,7 +1396,7 @@ extern "C" {
 #define agentsdeck_link_v1_Agent_reachable_tag   49
 #define agentsdeck_link_v1_Agent_stuck_tag       53
 #define agentsdeck_link_v1_Agent_rank_tag        54
-#define agentsdeck_link_v1_Agent_results_tag     55
+#define agentsdeck_link_v1_Agent_results_tag     56
 #define agentsdeck_link_v1_AgentChanged_agent_tag 1
 #define agentsdeck_link_v1_Frame_seq_tag         1
 #define agentsdeck_link_v1_Frame_hello_tag       10
@@ -1689,7 +1689,7 @@ X(a, STATIC,   SINGULAR, STRING,   machine_tag,      48) \
 X(a, STATIC,   SINGULAR, BOOL,     reachable,        49) \
 X(a, STATIC,   SINGULAR, BOOL,     stuck,            53) \
 X(a, STATIC,   SINGULAR, UINT32,   rank,             54) \
-X(a, STATIC,   SINGULAR, UINT32,   results,          55)
+X(a, STATIC,   SINGULAR, UINT32,   results,          56)
 #define agentsdeck_link_v1_Agent_CALLBACK NULL
 #define agentsdeck_link_v1_Agent_DEFAULT NULL
 #define agentsdeck_link_v1_Agent_activity_MSGTYPE agentsdeck_link_v1_Activity
