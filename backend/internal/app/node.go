@@ -5,8 +5,12 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"path/filepath"
+	"time"
 
 	"github.com/brushknight/agents-deck/backend/internal/application/devices"
+	"github.com/brushknight/agents-deck/backend/internal/application/services/feed"
+	"github.com/brushknight/agents-deck/backend/internal/infrastructure/feeddb"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/httpserver/node"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/httpserver/server"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/paths"
@@ -41,10 +45,38 @@ func newNode(r *runner, srv *server.Server, d NodeDeps, ca *pki.CA, port string)
 			Path: paths.Machines(), DevicePort: port}
 		srv.Node.Dir = paths.Data()
 		srv.Node.OnAway = d.OnAway
+		f := openFeed(srv.Node)
+		srv.Node.Feed = f
+		srv.Node.WireFeed()
 		srv.WireNode()
-		r.run("machines", func(ctx context.Context) { srv.RunNode(ctx); <-ctx.Done() })
+		r.run("machines", func(ctx context.Context) {
+			srv.RunNode(ctx)
+			<-ctx.Done()
+			if f != nil {
+				_ = f.Close()
+			}
+		})
 	}
 	return nil
+}
+
+// openFeed opens the workspace's shared feed (feed.db in the data folder)
+// on this machine's clock. A feed that can't be opened leaves the deck
+// running without one, and says why: agents, screens and the agent index
+// don't need it.
+func openFeed(n *node.Manager) *feed.Service {
+	db, err := feeddb.Open(filepath.Join(n.Dir, feeddb.File))
+	if err != nil {
+		log.Printf("the shared feed is off: %v", err)
+		return nil
+	}
+	f, err := feed.New(db, n.HLC(), time.Now)
+	if err != nil {
+		_ = db.Close()
+		log.Printf("the shared feed is off: %v", err)
+		return nil
+	}
+	return f
 }
 
 // checkMachineName: this machine's name must be a valid device name. One

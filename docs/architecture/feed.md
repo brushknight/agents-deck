@@ -1,0 +1,47 @@
+# The shared feed
+
+The shared feed holds the state that any machine of a workspace may change, and keeps it the same on
+every machine. The wire format and the security are in [protocol.md](../protocol.md#machines-multi-node)
+("The shared feed"); this page is for code that puts state on it.
+
+## Where it lives
+
+| layer | package | what |
+|---|---|---|
+| domain | `domain/clock` | the HLC that stamps every entry |
+| domain | `domain/replica` | an entry, the merge rules, the limits, when a tombstone may go |
+| application | `ports/repository` (`FeedRepository`) | what the feed needs from storage |
+| application | `services/feed` | the API below, and the exchange between machines |
+| infrastructure | `feeddb` | the SQLite file, `feed.db` in the data folder |
+| infrastructure | `httpserver/node` (`feed.go`) | `POST /node/v1/feed` over the link, collection of tombstones |
+
+## The API
+
+Everything is addressed by a collection (what the state is about: `project`, `link`, `setting`) and a
+key. Names are at most 256 bytes; a value is any JSON up to 64 KiB.
+
+| call | what it does |
+|---|---|
+| `Put(coll, key, value)` | sets a register; the later write wins everywhere |
+| `Delete(coll, key)` | removes a register; a write made after it, anywhere, brings it back, an older one doesn't |
+| `Get(coll, key, &out)`, `List(coll)` | reads registers (deleted ones are not there) |
+| `Add(coll, key, elem)` | puts an element in a set; wins over a remove made elsewhere at the same time |
+| `Remove(coll, key, elem)` | takes an element out of a set, as far as this machine has seen it |
+| `Members(coll, key)` | the elements of a set, each once, in the order they were first added |
+| `OnChange(fn)` | told which collections changed, here or from another machine |
+
+Pick the shape per field, not per record. A project's name and colour are two registers
+(`project`, `<id>/name` and `<id>/colour`), so renaming on one machine and recolouring on another both
+survive. Its folders are a set (`project`, `<id>/folders`, elements `<machine>:<path>`), so two
+machines adding a folder each keep both.
+
+## What to keep in mind
+
+- A machine out of reach writes on: its changes merge when it comes back. Code reading the feed must
+  expect a value to change under it at any time (`OnChange`).
+- Last writer wins by HLC, not by wall clock: with clocks more than a few seconds apart, the machine
+  whose clock is ahead wins a near tie. The doctor warns over 30 seconds.
+- A tombstone is kept until every machine has confirmed it and for 30 days, so a delete costs a row
+  for that long. Don't use a register per event; the feed is for state.
+- The feed is the same on every machine. State that belongs to one machine (its boards, its ports,
+  its secrets) stays out of it.

@@ -60,6 +60,8 @@ func (s *Server) ServeNode(w http.ResponseWriter, r *http.Request, d devices.Dev
 		s.Node.ServeOutbox(w, r, d)
 	case "POST /index":
 		s.Node.ServeIndex(w, r, d)
+	case "POST /feed":
+		s.Node.ServeFeed(w, r, d)
 	case "POST /act":
 		s.Node.ServeAct(w, r, d)
 	case "GET /hello":

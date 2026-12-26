@@ -742,6 +742,7 @@ are in `audit.log` (`"action": "join"`, `"remove"`).
 | GET | `/node/v1/hello` | nodes | `{"name", "version", "fingerprint", "clock": {"wall", "logical", "node"}, "wall"}`: `clock` is the machine's hybrid logical clock, `wall` its wall clock (Unix milliseconds); both absent from a machine on 0.8.0 or older (see "Clocks") |
 | POST | `/node/v1/leave` | nodes | the caller forgot this machine; it is forgotten here too |
 | POST | `/node/v1/index` | nodes | `{"epoch", "from", "seq", "full", "agents", "removed"}`: the sender's agents (see "Every agent, every machine"); answers `{"epoch", "seq"}`, the seq this machine has |
+| POST | `/node/v1/feed` | nodes | `{"epoch", "from", "seq", "entries": [{"kind", "coll", "key", "elem", "ts", "value", "deleted", "removed"}]}`: a batch of the sender's shared feed, at most 200 entries (see "The shared feed"); answers `{"epoch", "seq"}`, the seq of the sender's copy this machine has everything up to. `409` while the sender's clock readings are more than 5 minutes ahead of this machine's clock (nothing kept); `400` for an entry this version can't read (nothing kept) |
 | POST | `/node/v1/act` | nodes | one call, now: `{"key", "by", "scope", "method", "path", "body"}` → `{"key", "code", "body", "at"}`; the same keys as the outbox, so a call runs at most once however it came. `503` when this machine can't read or keep the keys now: the call didn't run, and the sender keeps it in its outbox; `403` when the sending machine was removed or revoked here |
 | POST | `/node/v1/outbox` | nodes | `{"calls": [{"key", "seq", "by", "scope", "at", "method", "path", "body"}]}`, oldest first: run in order, each as the caller's `/v1` request (the caller's scope, the audit log with who asked); a key seen before gets its first answer again. Answers `{"answers": [{"key", "code", "body", "at"}]}`, fewer than the calls when this machine couldn't read or keep a key, or the sending machine was removed or revoked while the batch ran: the rest stay in the sender's outbox. Each call is checked against the sending machine as it is then, so a narrowed scope holds for the rest of the batch (and a batch still under way when the machine is removed or revoked is cut within a second, see Revoking) |
 
@@ -794,6 +795,26 @@ Deck Link and `agentctl ls`, another machine's agents come after this machine's 
 machines share one); while their machine is out of reach they stay, `"reachable": false`, with their
 last known state. `agentctl ls` gets a MACHINE column once another machine has joined, and `--on
 <machine>`.
+
+**The shared feed.** State that any machine of the workspace may change (projects, links, the map
+and workspace settings move onto it next) lives in one replicated feed, kept on every machine in
+`feed.db` in the data folder (SQLite, `0600`). Each entry is stamped with the writing machine's HLC
+(see "Clocks"). An entry is either a register, where the later stamp wins (a removal stays as a
+tombstone, so an older write arriving late can't bring the value back), or one add to a set, where
+add wins: a remove marks only the adds it has seen, so an add made elsewhere at the same time keeps
+the element in. Each machine numbers every change to its copy, made there or taken in (`seq`), and
+sends each other machine, over its own connection after the heartbeat, what that machine hasn't
+confirmed (`POST /node/v1/feed`, 200 entries at a time). What each machine confirmed is kept, so a
+restart or a reconnect sends only what was missed. The first push after a machine comes back goes
+even when nothing changed, so a machine that lost its copy says so (it answers with the `seq` it
+has, `0` for a copy it doesn't know) and is sent everything again. Entries go as they are, and
+merging them is order-free and idempotent, so a machine passes on what it took in from a third one:
+two machines that can't reach each other still end up the same through a third. A tombstone is
+dropped once every machine of the workspace has confirmed it and it is at least 30 days old; a
+machine out of reach holds tombstones back until it returns or is removed. While a machine's clock
+readings are more than 5 minutes ahead of this machine's clock, the feed pauses both ways for it
+(`409`, a line in the log once), so its clock can't drag this one along. The feed is only on
+`/node/v1`, so it needs a node certificate like every other call between machines.
 
 **Acting on another machine's agent.** Every `/v1/agents/<id>@<tag>/…` call (answer, prompt and the
 queue, interrupt, stop, rename; reading its queue too) is checked against the caller's scope on this

@@ -1,0 +1,238 @@
+// Package replica is the shared feed's merge rules: how two machines that
+// changed the same shared state while apart end up with the same state,
+// whatever order the changes reach them in.
+//
+// The feed is a set of entries. Each entry is either
+//
+//   - a register (Register): one value under a key, last writer wins. The
+//     entry with the later HLC timestamp (domain/clock) is kept; a removed
+//     register stays as a tombstone (Deleted) so an older write arriving
+//     late can't bring it back; or
+//   - one add of an element to a set (SetAdd): add wins. Every add is its
+//     own entry, named by the timestamp it was made with (its tag). A
+//     remove marks the adds it has seen as Deleted, never the ones it
+//     hasn't: so an add made on another machine at the same time as a
+//     remove survives it, and the element stays in the set.
+//
+// Merge is commutative, associative and idempotent: a machine can take in
+// the same entry twice, or entries in any order, or entries relayed by a
+// third machine, and the result is the same. That is what lets the feed
+// heal after a partition with nothing but "send what the other side hasn't
+// acknowledged".
+//
+// Tombstones are kept until every member of the workspace has seen them,
+// and at least TombstoneTTL (Collectable).
+package replica
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"sort"
+	"time"
+	"unicode/utf8"
+
+	"github.com/brushknight/agents-deck/backend/internal/domain/clock"
+)
+
+// Kind is what an entry is.
+type Kind string
+
+const (
+	Register Kind = "register" // last writer wins
+	SetAdd   Kind = "add"      // one add to an add-wins set
+)
+
+// Limits on one entry. A batch from another machine with an entry past
+// them is refused whole.
+const (
+	MaxName  = 256      // bytes in Collection, Key and Elem
+	MaxValue = 64 << 10 // bytes of a register's value (JSON)
+)
+
+// TombstoneTTL is the least time a tombstone is kept, even once every
+// member has seen it (brief section 2: "at least 30 days").
+const TombstoneTTL = 30 * 24 * time.Hour
+
+// Entry is one row of the feed: what is stored, sent between machines and
+// merged. Its JSON is what goes on the wire (POST /node/v1/feed).
+type Entry struct {
+	Kind       Kind   `json:"kind"`
+	Collection string `json:"coll"`           // what the state is about: "project", "link", "setting"...
+	Key        string `json:"key"`            // register: its key; set: the set's name
+	Elem       string `json:"elem,omitempty"` // set only: the element added
+	// Stamp is when it was written: for a register, the write; for an add,
+	// the add, which is also its tag (part of its identity).
+	Stamp clock.Timestamp `json:"ts"`
+	// Value is a register's value, any JSON; none once it is deleted.
+	Value json.RawMessage `json:"value,omitempty"`
+	// Deleted: a removed register, or an add a remove has seen. A
+	// tombstone.
+	Deleted bool `json:"deleted,omitempty"`
+	// Removed is when an add was removed (the remove's timestamp; the
+	// latest when several removes saw it). Zero for registers: their Stamp
+	// is the removal.
+	Removed clock.Timestamp `json:"removed,omitzero"`
+}
+
+// ID names an entry: two entries with the same ID are versions of one
+// another and merge. A register is named by its collection and key; an add
+// also by its element and tag.
+type ID struct {
+	Kind       Kind
+	Collection string
+	Key        string
+	Elem       string
+	Tag        clock.Timestamp // adds only
+}
+
+// ID is e's identity.
+func (e Entry) ID() ID {
+	id := ID{Kind: e.Kind, Collection: e.Collection, Key: e.Key}
+	if e.Kind == SetAdd {
+		id.Elem, id.Tag = e.Elem, e.Stamp
+	}
+	return id
+}
+
+// Last is the latest timestamp in e: its stamp, or the removal of an add.
+func (e Entry) Last() clock.Timestamp {
+	if e.Stamp.Before(e.Removed) {
+		return e.Removed
+	}
+	return e.Stamp
+}
+
+// DeletedAt is when a tombstone was made (zero for a live entry).
+func (e Entry) DeletedAt() time.Time {
+	switch {
+	case !e.Deleted:
+		return time.Time{}
+	case e.Kind == SetAdd:
+		return e.Removed.Time()
+	}
+	return e.Stamp.Time()
+}
+
+// Errors from Check.
+var ErrBadEntry = errors.New("replica: bad entry")
+
+// Check says whether an entry is one this version can merge: a known kind,
+// names and value within the limits, a timestamp, nothing that belongs to
+// the other kind.
+func Check(e Entry) error {
+	bad := func(why string) error {
+		return fmt.Errorf("%w: %s %q/%q: %s", ErrBadEntry, e.Kind, e.Collection, e.Key, why)
+	}
+	for _, n := range []string{e.Collection, e.Key, e.Elem} {
+		if len(n) > MaxName || !utf8.ValidString(n) {
+			return bad("a name too long or not UTF-8")
+		}
+	}
+	switch {
+	case e.Collection == "" || e.Key == "":
+		return bad("no collection or key")
+	case e.Stamp.IsZero() || e.Stamp.Node == "":
+		return bad("no timestamp")
+	case len(e.Value) > MaxValue:
+		return bad(fmt.Sprintf("a value over %d bytes", MaxValue))
+	case len(e.Value) > 0 && !json.Valid(e.Value):
+		return bad("a value that isn't JSON")
+	}
+	switch e.Kind {
+	case Register:
+		if e.Elem != "" || !e.Removed.IsZero() {
+			return bad("a register with an element or a removal")
+		}
+		if e.Deleted && len(e.Value) > 0 {
+			return bad("a deleted register with a value")
+		}
+	case SetAdd:
+		if e.Elem == "" || len(e.Value) > 0 {
+			return bad("an add without an element, or with a value")
+		}
+		if e.Deleted != !e.Removed.IsZero() {
+			return bad("an add deleted without a removal, or the other way")
+		}
+	default:
+		return bad("an unknown kind")
+	}
+	return nil
+}
+
+// Merge is what a machine keeps of an entry it had (have; nil: none) and
+// the same entry from elsewhere (in). changed says whether that differs
+// from have. The two must share an ID.
+//
+// Registers: the later stamp wins (ties can't happen between different
+// writes: the stamp names the machine, and one machine never makes the
+// same stamp twice). Adds: deleted once either side saw a remove, with the
+// later removal time.
+func Merge(have *Entry, in Entry) (out Entry, changed bool) {
+	if have == nil {
+		return in, true
+	}
+	switch in.Kind {
+	case SetAdd:
+		out = *have
+		if in.Deleted {
+			out.Deleted = true
+			if out.Removed.Before(in.Removed) {
+				out.Removed = in.Removed
+			}
+		}
+		return out, out.Deleted != have.Deleted || out.Removed != have.Removed
+	default:
+		if have.Stamp.Before(in.Stamp) {
+			return in, true
+		}
+		return *have, false
+	}
+}
+
+// Members is the elements of one set, from its adds: an element is in
+// while at least one of its adds isn't deleted. Each element once, in the
+// order of its first live add.
+func Members(adds []Entry) []string {
+	first := map[string]clock.Timestamp{}
+	for _, a := range adds {
+		if a.Kind != SetAdd || a.Deleted {
+			continue
+		}
+		if t, ok := first[a.Elem]; !ok || a.Stamp.Before(t) {
+			first[a.Elem] = a.Stamp
+		}
+	}
+	out := make([]string, 0, len(first))
+	for e := range first {
+		out = append(out, e)
+	}
+	sort.Slice(out, func(i, j int) bool {
+		if c := first[out[i]].Compare(first[out[j]]); c != 0 {
+			return c < 0
+		}
+		return out[i] < out[j]
+	})
+	return out
+}
+
+// Remove is the change a remove of elem makes to the adds this machine
+// has of one set: each live add of elem, marked deleted at stamp. Adds
+// this machine hasn't seen are not touched: they win.
+func Remove(adds []Entry, elem string, stamp clock.Timestamp) []Entry {
+	var out []Entry
+	for _, a := range adds {
+		if a.Kind == SetAdd && a.Elem == elem && !a.Deleted {
+			a.Deleted, a.Removed = true, stamp
+			out = append(out, a)
+		}
+	}
+	return out
+}
+
+// Collectable says whether a tombstone may go for good: every member has
+// seen it (seenByAll) and it is older than ttl (TombstoneTTL on a deck).
+// Live entries never go.
+func Collectable(e Entry, seenByAll bool, now time.Time, ttl time.Duration) bool {
+	return e.Deleted && seenByAll && now.Sub(e.DeletedAt()) >= ttl
+}

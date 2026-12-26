@@ -272,3 +272,21 @@ func TestWords(t *testing.T) {
 		}
 	}
 }
+
+// A timestamp kept from before a restart, even an hour ahead of a wall
+// clock that stepped back (or one from another machine), comes before
+// every reading after Restore; an older one changes nothing.
+func TestRestoreOrdersAfterWhatIsKept(t *testing.T) {
+	w := newStepped()
+	c := New("studio", w.now)
+	kept := Timestamp{Wall: w.now().Add(time.Hour).UnixMilli(), Logical: 7, Node: "zz-attic"}
+	c.Restore(kept)
+	if got := c.Now(); !kept.Before(got) {
+		t.Fatalf("after Restore(%v): %v", kept, got)
+	}
+	before := c.Now()
+	c.Restore(Timestamp{Wall: w.now().UnixMilli(), Node: "attic"})
+	if got := c.Now(); !before.Before(got) {
+		t.Fatalf("an older Restore moved the clock back: %v then %v", before, got)
+	}
+}
