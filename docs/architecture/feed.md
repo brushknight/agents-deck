@@ -41,12 +41,12 @@ machines adding a folder each keep both.
 
 ## Leaving and joining
 
-A machine's feed starts empty whenever the machine itself leaves a workspace or enters one:
-`node.Manager.ResetFeed(why)` calls `Reset`. Today `Join`, `Leave` and being told "removed" over
-`POST /node/v1/leave` call it. Code that adds another way for this machine to leave or join (the
-membership and introduction work) calls `ResetFeed` from that path too. Another machine leaving is
-different: that is `Feed.Forget(name)` (through `node`'s `forget`), which stops it holding tombstones
-back and refuses its old copy if it ever sends it again.
+A machine's feed starts empty when the machine itself leaves a workspace:
+`node.Manager.ResetFeed(why)` calls `Reset`. Today `Leave`, being told "removed" over
+`POST /node/v1/leave`, and a push answered `410` (removed while out of reach) call it. Code that adds
+another way for this machine to leave (the membership work) calls `ResetFeed` from that path too.
+Another machine leaving is different: that is `Feed.Forget(name)` (through `node`'s `forget`), which
+stops it holding tombstones back and refuses its old copy if it ever sends it again.
 
 What else is on the feed goes with the reset, except what a hook added with `OnReset` puts back:
 it reads the feed before the reset and writes after it. The records keep this machine's own part

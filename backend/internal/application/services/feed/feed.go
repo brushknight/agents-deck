@@ -38,10 +38,11 @@ import (
 // refused.
 const BatchMax = 200
 
-// BatchBytes is about the most a batch takes as JSON. Next stops adding
-// entries past it, so a batch stays well under the 16 MiB a machine reads
-// even when every value is escaped (json.Marshal writes "<" as six bytes).
-// One entry always goes, and one entry is at most 6 x replica.MaxValue.
+// BatchBytes is about the most a batch takes as JSON, counted with every
+// HTML escape json.Marshal may add ("<" as six bytes), so a batch stays
+// well under the 16 MiB a machine reads however it is encoded (the link
+// sends it without them). One entry always goes; it is at most 6 x
+// replica.MaxValue.
 const BatchBytes = 8 << 20
 
 // Clock is this machine's HLC (clock.HLC).
@@ -99,6 +100,7 @@ type Service struct {
 	changed   []func(collections []string)
 	peerReset func(peer string)
 	resets    []func() (after func())
+	reported  map[string]int64 // what each machine last said it has of this copy (Batch.Have)
 }
 
 // New opens the feed kept in repo, on this machine's clock clk, reading
@@ -172,6 +174,7 @@ func (s *Service) Reset() error {
 	}
 	s.mu.Lock()
 	err := s.repo.Reset()
+	s.reported = nil
 	fns := s.changed
 	s.mu.Unlock()
 	if err != nil {
@@ -434,6 +437,12 @@ func (s *Service) Seq() (int64, error) { return s.repo.Seq() }
 // (Upto == From) still tells peer where this machine believes it is, which
 // it checks: that is how a reconnect finds out a copy was lost.
 func (s *Service) Next(peer string) (Batch, error) {
+	// What this machine has of peer's copy, read first: a batch taken in
+	// meanwhile only makes it more than said, never less.
+	haveEpoch, have, err := s.repo.Received(peer)
+	if err != nil {
+		return Batch{}, err
+	}
 	acked, err := s.repo.Acked()
 	if err != nil {
 		return Batch{}, err
@@ -445,15 +454,11 @@ func (s *Service) Next(peer string) (Batch, error) {
 	}
 	size := 0
 	for i, e := range es {
-		b, _ := json.Marshal(e)
+		b, _ := json.Marshal(e) // the most it can take: the link sends it without HTML escapes
 		if size += len(b); size > BatchBytes && i > 0 {
 			es, upto = es[:i], seqs[i-1]
 			break
 		}
-	}
-	haveEpoch, have, err := s.repo.Received(peer)
-	if err != nil {
-		return Batch{}, err
 	}
 	return Batch{Epoch: s.repo.Epoch(), From: from, Upto: upto, HaveEpoch: haveEpoch, Have: have, Entries: es}, nil
 }
@@ -523,25 +528,43 @@ func (s *Service) Apply(peer string, b Batch) (have int64, err error) {
 			reset(peer)
 		}
 	}()
-	// What peer has of this machine's copy: less than it confirmed means
-	// it lost its copy (or has another epoch of this one's): it is sent
-	// everything again from what it has.
+	// What peer has of this machine's copy (b.HaveEpoch, b.Have): another
+	// epoch means it has none of this copy (it lost its file, or this one
+	// is new); less than it last said means its copy went back. Either way
+	// it is sent everything again from what it has. Less than it
+	// confirmed, alone, is only a batch still on its way.
+	own := s.repo.Epoch()
 	acked, err := s.repo.Acked()
 	if err != nil {
 		s.mu.Unlock()
 		return 0, err
 	}
 	has := b.Have
-	if b.HaveEpoch != s.repo.Epoch() {
+	if b.HaveEpoch != own {
 		has = 0
 	}
-	if has < acked[peer] {
+	last, said := s.reported[peer]
+	if has < acked[peer] && (b.HaveEpoch != own || (said && has < last)) {
 		if err := s.repo.SetAcked(peer, has); err != nil {
 			s.mu.Unlock()
 			return 0, err
 		}
 		reset = s.peerReset
 	}
+	if s.reported == nil {
+		s.reported = map[string]int64{}
+	}
+	s.reported[peer] = has
+	// Entries a sender sends before it has every tombstone collected here
+	// may be values deleted since: those this machine has nothing of are
+	// skipped (replica.Stale). A sender that has this copy past the
+	// newest collected tombstone had them all, so its entries are new.
+	horizonSeq, err := s.repo.HorizonSeq()
+	if err != nil {
+		s.mu.Unlock()
+		return 0, err
+	}
+	checkStale := horizonSeq > 0 && (b.HaveEpoch != own || b.Have < horizonSeq)
 	if epoch != b.Epoch {
 		seq = 0
 	}
@@ -565,7 +588,7 @@ func (s *Service) Apply(peer string, b Batch) (have int64, err error) {
 			return seq, ErrClockAhead
 		}
 	}
-	src := &repository.FeedSource{Peer: peer, Epoch: b.Epoch, Seq: b.Upto}
+	src := &repository.FeedSource{Peer: peer, Epoch: b.Epoch, Seq: b.Upto, CheckStale: checkStale}
 	n, err := s.repo.Merge(b.Entries, src)
 	fns := s.changed
 	s.mu.Unlock()
@@ -606,6 +629,16 @@ func (s *Service) Collect(members []string) (int, error) {
 	return s.repo.Collect(seen, func(e replica.Entry) bool { return replica.Collectable(e, true, now, ttl) })
 }
 
+// Orphaned says whether this feed was shared with machines once: it knows
+// of other machines' copies, current or forgotten. With no machine in the
+// workspace now, it is a copy left from a workspace this machine left.
+func (s *Service) Orphaned() (bool, error) { return s.repo.Orphaned() }
+
 // Forget drops what is known of a machine that left the workspace, so it
 // no longer holds tombstones back.
-func (s *Service) Forget(peer string) error { return s.repo.Forget(peer) }
+func (s *Service) Forget(peer string) error {
+	s.mu.Lock()
+	delete(s.reported, peer)
+	s.mu.Unlock()
+	return s.repo.Forget(peer)
+}

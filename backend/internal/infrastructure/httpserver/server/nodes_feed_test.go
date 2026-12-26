@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -51,6 +52,13 @@ func TestFeedOverTheLinkHealsAfterAPartition(t *testing.T) {
 		t.Fatal(err)
 	}
 	waitFor(t, "studio's write on attic", 2*time.Second, func() bool { return value(fb, "project", "p1/name") == `"web"` })
+	// A value of "<" near the limit crosses the real link, and so does the
+	// write after it.
+	if err := fa.Put("note", "n", strings.Repeat("<", 60<<10)); err != nil {
+		t.Fatal(err)
+	}
+	_ = fa.Put("note", "m", "after")
+	waitFor(t, "the notes on attic", 2*time.Second, func() bool { l, _ := fb.List("note"); return len(l) == 2 })
 
 	ra.down()
 	rb.down()
@@ -117,23 +125,23 @@ func TestFeedRouteRefusesAndCorrects(t *testing.T) {
 	}
 }
 
-// Joining a workspace, being removed from one and leaving one each start
-// this machine's feed empty; the machine that stays keeps its own.
-func TestFeedResetOnJoinRemoveLeave(t *testing.T) {
+// Joining a workspace keeps the joining machine's feed, to be merged into
+// the workspace; being removed and leaving start it empty; the machine
+// that stays keeps its own.
+func TestFeedOnJoinRemoveLeave(t *testing.T) {
 	a, b := newDeck(t, "studio"), newDeck(t, "attic")
 	b.s.Node.Dir = b.dir
 	a.s.Node.Dir = a.dir
 	fa, fb := withFeed(t, a), withFeed(t, b)
 	_ = fa.Put("project", "p1/name", "web")
-	_ = fb.Put("project", "old/name", "from another workspace")
+	_ = fb.Put("project", "p2/name", "attic's own, before joining")
 	code, _, _ := a.s.Node.Invite()
 	if _, err := b.s.Node.Join(context.Background(), a.addr, code); err != nil {
 		t.Fatal(err)
 	}
-	if l, _ := fb.List("project"); len(l) != 0 {
-		t.Fatalf("attic kept its feed across a join: %v", l)
+	if l, _ := fb.List("project"); len(l) != 1 {
+		t.Fatalf("attic lost its own feed joining: %v", l)
 	}
-	_ = fb.Put("project", "p2/name", "docs")
 
 	// studio removes attic: attic is told, and starts empty; studio keeps its own.
 	if told, err := a.s.Node.Remove(context.Background(), "attic"); err != nil || !told {
@@ -142,7 +150,7 @@ func TestFeedResetOnJoinRemoveLeave(t *testing.T) {
 	if l, _ := fb.List("project"); len(l) != 0 {
 		t.Fatalf("attic kept its feed after being removed: %v", l)
 	}
-	if l, _ := fa.List("project"); len(l) != 1 {
+	if l, _ := fa.List("project"); len(l) != 1 { // nothing was exchanged: no link ran
 		t.Fatalf("studio's feed after removing attic: %v", l)
 	}
 
@@ -161,4 +169,65 @@ func TestFeedResetOnJoinRemoveLeave(t *testing.T) {
 	if l, _ := fa.List("project"); len(l) != 1 {
 		t.Fatalf("studio's feed after attic left: %v", l)
 	}
+}
+
+// A machine whose feed is a copy left from a workspace it has left (it
+// knows of other machines' copies, and no machine is in its workspace now)
+// starts empty when it joins another; studio, joined by it, keeps its own.
+func TestFeedLeftFromAnOldWorkspaceIsDroppedOnJoin(t *testing.T) {
+	a, b, c := newDeck(t, "studio"), newDeck(t, "attic"), newDeck(t, "laptop")
+	for _, d := range []*deck{a, b, c} {
+		d.s.Node.Dir = d.dir
+	}
+	fa, fb, fc := withFeed(t, a), withFeed(t, b), withFeed(t, c)
+	_ = fc.Put("project", "old/name", "laptop's workspace")
+	// attic was in laptop's workspace and took its feed in, then removed it.
+	code, _, _ := c.s.Node.Invite()
+	if _, err := b.s.Node.Join(context.Background(), c.addr, code); err != nil {
+		t.Fatal(err)
+	}
+	batch, _ := fc.Next("attic")
+	if _, err := fb.Apply("laptop", batch); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := b.s.Node.Remove(context.Background(), "laptop"); err != nil {
+		t.Fatal(err)
+	}
+	if l, _ := fb.List("project"); len(l) != 1 {
+		t.Fatalf("attic, having removed laptop, keeps its feed: %v", l)
+	}
+	_ = fa.Put("project", "p1/name", "web")
+	code, _, _ = a.s.Node.Invite()
+	if _, err := b.s.Node.Join(context.Background(), a.addr, code); err != nil {
+		t.Fatal(err)
+	}
+	if l, _ := fb.List("project"); len(l) != 0 {
+		t.Fatalf("attic brought an old workspace's feed into studio's: %v", l)
+	}
+	if l, _ := fa.List("project"); len(l) != 1 {
+		t.Fatalf("studio's feed: %v", l)
+	}
+}
+
+// A push answered 410 (the other machine forgot this copy: this machine
+// was removed while out of reach) starts this machine's feed empty, and
+// the next push goes through.
+func TestFeedResetOn410(t *testing.T) {
+	fast(t)
+	a, b, _, _, _ := pair(t)
+	fa, fb := withFeed(t, a), withFeed(t, b)
+	_ = fb.Put("project", "p1/name", "web")
+	batch, _ := fb.Next("studio")
+	if _, err := fa.Apply("attic", batch); err != nil {
+		t.Fatal(err)
+	}
+	_ = fa.Forget("attic") // as if studio removed attic while attic was out of reach
+	_ = fb.Put("project", "p2/name", "docs")
+	old := fb.Epoch()
+	run(t, a)
+	run(t, b)
+	// Emptied: a new copy (studio then sends back what it has, p1).
+	waitFor(t, "attic starts over", 3*time.Second, func() bool { return fb.Epoch() != old })
+	_ = fb.Put("project", "p3/name", "site")
+	waitFor(t, "attic's new copy taken in", 3*time.Second, func() bool { return value(fa, "project", "p3/name") == `"site"` })
 }

@@ -548,3 +548,35 @@ func TestPathIsEscaped(t *testing.T) {
 		t.Fatalf("files beside the folder: %v", entries)
 	}
 }
+
+// A batch from a machine saying it has less of this copy than was
+// confirmed is a batch still on its way, not a lost copy: nothing is sent
+// again. Only less than it said before lowers what it confirmed.
+func TestNoResendForABatchOnItsWay(t *testing.T) {
+	a, b := newMachine(t, "studio"), newMachine(t, "attic")
+	must(t, a.f.Put("project", "p1/name", "web"))
+	send(t, a, b)
+	must(t, b.f.Put("project", "p2/name", "docs"))
+	early, _ := b.f.Next("studio") // says it has 1 of studio's copy
+	must(t, a.f.Put("project", "p3/name", "site"))
+	send(t, a, b) // studio's acked for attic: 2
+	if _, err := a.f.Apply("attic", early); err != nil {
+		t.Fatal(err)
+	}
+	if nb, _ := a.f.Next("attic"); nb.From != 2 {
+		t.Fatalf("a batch on its way lowered what attic confirmed to %d", nb.From)
+	}
+	later, _ := b.f.Next("studio") // says 2
+	if _, err := a.f.Apply("attic", later); err != nil {
+		t.Fatal(err)
+	}
+	gone := later
+	gone.Have = 0 // attic's copy went back: it has less than it said
+	gone.From = gone.Upto
+	if _, err := a.f.Apply("attic", gone); err != nil {
+		t.Fatal(err)
+	}
+	if nb, _ := a.f.Next("attic"); nb.From != 0 {
+		t.Fatalf("less than attic said before didn't start it over: from %d", nb.From)
+	}
+}
