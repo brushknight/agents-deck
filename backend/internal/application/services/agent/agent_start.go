@@ -119,7 +119,9 @@ func (s *Starts) Start(ctx context.Context, c agentstart.AgentStartCommand) (Sta
 	if c.Project == "" && c.Folder == "" {
 		return Started{}, apperrors.With(apperrors.ErrInvalid, "give project (from list_projects) or folder")
 	}
-	if c.Project == "" && !filepath.IsAbs(c.Folder) {
+	// A full path for this machine's system, or one that starts at a root
+	// (/work/shop): another machine may run a different one.
+	if c.Project == "" && !filepath.IsAbs(c.Folder) && !strings.HasPrefix(c.Folder, "/") {
 		// A relative folder would be read from wherever the service runs.
 		return Started{}, apperrors.With(apperrors.ErrInvalid, "folder must be a full path, as the machine it runs on names it: "+c.Folder)
 	}
