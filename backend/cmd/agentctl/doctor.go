@@ -61,6 +61,9 @@ type doctorEnv struct {
 	// separate: AGENTSTERM_HOME points at a data folder of its own (a test
 	// instance). The login item is the main deck's, so it is left alone.
 	separate bool
+	// clockProblem: the service's clockProblem (GET /admin/v1/system), another
+	// machine's clock too far from this one's; nil: not asked.
+	clockProblem func() string
 }
 
 func doctor(args []string) error {
@@ -112,6 +115,15 @@ func doctor(args []string) error {
 			}
 			return r.TmuxProblem
 		},
+		clockProblem: func() string {
+			var r struct {
+				ClockProblem string `json:"clockProblem"`
+			}
+			if callTimeout("GET", "/admin/v1/system", nil, &r, 3*time.Second) != nil {
+				return ""
+			}
+			return r.ClockProblem
+		},
 		login: m.Registration(), cfg: loadConfig(), separate: paths.Separate(),
 	}
 	if sd, ok := m.(*service.Systemd); ok {
@@ -135,6 +147,7 @@ func doctorChecks(e doctorEnv) []check {
 		Config: hostcheck.Config{LocalAddr: e.cfg.LocalAddr, DeviceAddr: e.cfg.DeviceAddr, Broken: e.cfg.Broken != nil,
 			Problem: e.cfg.problem()},
 		Separate: e.separate, AwayWord: node.AwayWord, TmuxProblem: e.tmuxProblem,
+		ClockProblem: e.clockProblem,
 	}
 	if e.machines != nil {
 		host.Machines = func() []hostcheck.Machine {

@@ -64,3 +64,31 @@ func TestStatusOfTmuxNotAnswering(t *testing.T) {
 		t.Errorf("json: %s", b)
 	}
 }
+
+func TestStatusClockProblem(t *testing.T) {
+	st := deckfacts.Status{Clocks: deckfacts.ClockFacts{Peers: []deckfacts.PeerClock{{Machine: "attic", Skew: -3 * time.Minute, Skewed: true}}}}
+	if got := StatusOf(st).ClockProblem; !strings.HasPrefix(got, "attic's clock is 3 minutes behind this machine's: ") {
+		t.Errorf("clockProblem = %q", got)
+	}
+	st.Clocks.Peers[0].Skewed = false
+	if got := StatusOf(st).ClockProblem; got != "" {
+		t.Errorf("not skewed, yet clockProblem = %q", got)
+	}
+}
+
+// A refused machine and this machine's own readings ahead are named even
+// with wall clocks that agree: that is the case of a date wrong at start
+// and fixed since.
+func TestClockProblemRefusedAndAhead(t *testing.T) {
+	got := ClockProblemOf(deckfacts.ClockFacts{Peers: []deckfacts.PeerClock{{Machine: "laptop", Skew: 0, Refused: 3 * time.Hour}}})
+	if !strings.HasPrefix(got, "laptop's clock readings are 3 hours ahead of this machine's clock (its date was wrong at some point): this machine doesn't take them in until real time catches up, in 3 hours") {
+		t.Errorf("refused: %q", got)
+	}
+	got = ClockProblemOf(deckfacts.ClockFacts{Ahead: 3 * time.Hour})
+	if !strings.HasPrefix(got, "this machine's clock readings are 3 hours ahead of its own clock (its date was wrong at some point): other machines don't take them in") {
+		t.Errorf("ahead: %q", got)
+	}
+	if got := ClockProblemOf(deckfacts.ClockFacts{Ahead: time.Minute}); got != "" { // a restart's SaveAhead, under MaxAhead
+		t.Errorf("a minute ahead, yet: %q", got)
+	}
+}

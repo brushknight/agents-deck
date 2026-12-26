@@ -16,6 +16,7 @@ import (
 	"github.com/brushknight/agents-deck/backend/internal/application/apperrors"
 	"github.com/brushknight/agents-deck/backend/internal/application/bus"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/in/queries/doctorcheck"
+	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/deckfacts"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/hostcheck"
 	"github.com/brushknight/agents-deck/backend/internal/domain/access"
 )
@@ -240,5 +241,23 @@ func TestDoctorTmuxNotAnswering(t *testing.T) {
 	check(t, h)
 	if asked != 0 {
 		t.Errorf("asked a service that doesn't run %d times", asked)
+	}
+}
+
+func TestDoctorClockSkew(t *testing.T) {
+	h := host()
+	problem := ClockProblemOf(deckfacts.ClockFacts{Peers: []deckfacts.PeerClock{
+		{Machine: "attic", Skew: 2 * time.Minute, RTT: 40 * time.Millisecond, Skewed: true},
+		{Machine: "loft", Skew: -5 * time.Second}, // close enough: not named
+	}})
+	h.ClockProblem = func() string { return problem }
+	got := check(t, h)
+	want := "1 clock: attic's clock is 2 minutes ahead of this machine's: turn on automatic date and time on each machine. Until then, changes shared between machines may be put in the wrong order / fix: keep automatic date and time on, on each machine (macOS: System Settings, General, Date & Time; Linux: timedatectl set-ntp true); readings ahead catch up by themselves\n"
+	if !strings.Contains(got, want) {
+		t.Errorf("got:\n%s\nwant a line:\n%s", got, want)
+	}
+	h.ClockProblem = func() string { return "" }
+	if got := check(t, h); strings.Contains(got, " clock: ") {
+		t.Errorf("clocks agree, yet:\n%s", got)
 	}
 }

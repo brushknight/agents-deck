@@ -28,6 +28,11 @@ type Host struct {
 	// instance). The login item is the main deck's, so it is left alone.
 	Separate bool
 	AwayWord string // what screens call a machine that can't be reached
+
+	// ClockProblem: the service says another machine's clock is too far
+	// from this one's ("": none is, or the service couldn't be asked).
+	// nil: not asked.
+	ClockProblem func() string
 }
 
 // Machine is another machine, as the service sees it.

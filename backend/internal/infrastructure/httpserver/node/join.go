@@ -21,6 +21,7 @@ import (
 	"time"
 
 	"github.com/brushknight/agents-deck/backend/internal/application/devices"
+	"github.com/brushknight/agents-deck/backend/internal/domain/clock"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/pki"
 )
 
@@ -63,6 +64,11 @@ type Hello struct {
 	Name        string `json:"name"`
 	Version     string `json:"version"`
 	Fingerprint string `json:"fingerprint"` // its CA
+	// Clock is its HLC when it answered, and Wall its wall clock then, in
+	// Unix milliseconds (clock.go). Both absent from a machine from before
+	// clocks (0.8.0 and older), which ignores them too.
+	Clock clock.Timestamp `json:"clock,omitzero"`
+	Wall  int64           `json:"wall,omitempty"`
 }
 
 // ---- the member's side (served on the device listener only) -----------------------------------
@@ -173,12 +179,12 @@ func (m *Manager) ServeJoinFinish(w http.ResponseWriter, r *http.Request, d devi
 		writeErr(w, http.StatusInternalServerError, err.Error())
 		return
 	}
-	writeJSON(w, http.StatusOK, Hello{Name: m.Name, Version: m.Version, Fingerprint: m.CA.Fingerprint()})
+	writeJSON(w, http.StatusOK, m.hello())
 }
 
-// ServeHello: GET /node/v1/hello, for nodes.
+// ServeHello: GET /node/v1/hello, for nodes: the heartbeat's answer.
 func (m *Manager) ServeHello(w http.ResponseWriter, r *http.Request, d devices.Device) {
-	writeJSON(w, http.StatusOK, Hello{Name: m.Name, Version: m.Version, Fingerprint: m.CA.Fingerprint()})
+	writeJSON(w, http.StatusOK, m.hello())
 }
 
 // ServeLeave: POST /node/v1/leave: the calling machine removed this one, or
