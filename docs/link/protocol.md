@@ -171,7 +171,11 @@ the request's `seq`: `Result` (the web API's status code and error text) or a ty
 
 `Result.code` is the HTTP status the web API would give: 204 done, 400 bad request, 403 beyond the
 board's scope (or not approved yet), 404 no such agent, 409 the prompt changed, 501 not available,
-500 failed. Each command goes on the deck's command bus with the board as the caller, with the scope the
+500 failed. For another machine's agent (`Agent.machine_tag`) while that machine is out of reach: 202 when
+the call waits for it (a queued prompt, see the web API's "Acting on another machine's agent"), and
+503 when it is refused (an answer, an interrupt, a prompt for now, a dismiss, a resume, a focus, a handoff), with `error` naming the machine and
+since when at its start, so they survive the cut to `Result.error`'s 96 bytes. Each command goes on
+the deck's command bus with the board as the caller, with the scope the
 deck gave it, as the web API's command for that endpoint does: the same rules, body limits and answers,
 and one line in the deck's audit log under the board's name.
 
