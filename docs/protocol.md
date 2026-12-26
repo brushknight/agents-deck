@@ -763,9 +763,11 @@ it says it listens, from its last hello (at most 8). Each machine announces its 
 address it listens on, or, when it listens on every address (`"deviceAddr": ":7341"`), each of its LAN
 addresses and its `.local` name. While a machine is reachable, the heartbeat goes to `address` on the
 connection kept open; when it isn't, or that heartbeat fails, every address it may be at is dialled at
-once, and the first that answers becomes `address`. Every dial pins the machine's CA as before, so an
-address that leads elsewhere only fails: no address, announced or not, can make another host pass for
-the machine. An announced address is kept only when it is `host:port` with a port number and a host
+once, and the first that answers becomes `address`. Every dial pins the machine's CA as before, and
+the certificate that answers must be a server certificate (the CA also signs boards', phones' and other
+machines' client certificates, and none of those passes), so an address that leads elsewhere only
+fails: no address, announced or not, can make another host pass for the machine. Dials that lose are
+closed, and a connection nobody used for a minute is closed too. An announced address is kept only when it is `host:port` with a port number and a host
 that isn't `0.0.0.0`, `::` or multicast. `machines.json` is written only when one of the three changes.
 A `machines.json` from 0.8.0 or older has only `address`: it becomes the first known address, and the
 file is saved that way once at start.
