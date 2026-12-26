@@ -32,7 +32,8 @@ func TestAdminNeverOnNetwork(t *testing.T) {
 		"/admin/v1/bluetooth", "/admin/v1/bluetooth/scan", "/admin/v1/bluetooth/boards", "/admin/v1/bluetooth/boards/6B1F2C3D-0000-4000-8000-0000000000A1/add",
 		"/admin/v1/devices/panel/uplink", "/admin/v1/devices/panel/firmware-file", "/admin/v1/devices/panel/install-file",
 		"/admin/v1/ports/cu.x/firmware-file", "/admin/v1/ports/cu.x/install-file",
-		"/admin/v1/firmware/builds", "/admin/v1/firmware/builds/made-up-board/0.2.0-dev.7"}
+		"/admin/v1/firmware/builds", "/admin/v1/firmware/builds/made-up-board/0.2.0-dev.7",
+		"/admin/v1/machines", "/admin/v1/machines/check", "/admin/v1/machines/join", "/admin/v1/machines/invite", "/admin/v1/outbox"}
 	for _, dev := range []string{"", "viewer", "panel", "boss", "gone"} {
 		hdr := map[string]string{}
 		ps := paths

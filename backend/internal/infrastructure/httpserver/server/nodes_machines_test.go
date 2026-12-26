@@ -16,6 +16,7 @@ import (
 	"github.com/brushknight/agents-deck/backend/internal/application/devices"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/machines"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/sessions"
+	machinerule "github.com/brushknight/agents-deck/backend/internal/domain/machine"
 	"github.com/brushknight/agents-deck/backend/internal/domain/model"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/httpserver/httpapi"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/httpserver/node"
@@ -174,6 +175,12 @@ func TestRemoteAgentsInTheState(t *testing.T) {
 	own, ok := stateAgent(t, b, "p0c4d1")
 	if !ok || own["machine"] != "attic" || own["machineTag"] != nil || own["reachable"] != true {
 		t.Fatalf("attic's own agent: %v", own)
+	}
+	// Each in its machine's colour, the one the service gives every screen.
+	colors := machinerule.ColorsOf([]string{"studio", "attic"})
+	colorOf := func(x map[string]any) int { f, _ := x["machineColor"].(float64); return int(f) }
+	if colorOf(got) != colors["studio"] || colorOf(own) != colors["attic"] {
+		t.Fatalf("colours: studio's agent %v, attic's %v, want %v", got["machineColor"], own["machineColor"], colors)
 	}
 	waitFor(t, "attic's agent in studio's state", 2*time.Second, func() bool { _, ok := stateAgent(t, a, "p0c4d1@a"); return ok })
 

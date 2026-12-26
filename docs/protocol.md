@@ -70,7 +70,7 @@ written over: every edit is refused until you fix the file and restart.
 | POST | `/v1/agents/{id}/resume` | – | `204` — restarts an exited Claude agent (`resumable: true`) on its previous conversation, same slot; `409` when another action held the agent past the wait (10 s from a board, Telegram, another machine or MCP) |
 | POST | `/v1/agents/{id}/pet/hatch` | – | `204`: hatches the agent's pet egg that is ready (`pet.ready`), once someone has seen it: the web does this when you open the agent or its pet. It gets its name, level and mystery hat, and every screen sees it. `409` when the egg isn't ready, has hatched already, or Agent pets is off; `404` unknown agent |
 | GET | `/v1/accounts` | – | `200` `{"accounts": [{"name": "work", "color": "yellow", "default": true}]}` — the Claude accounts agents can run in (`config.json` `"accounts"`); empty while only one is set up |
-| GET | `/v1/machines` | – | `200` `{"machines": [{"name": "attic", "reachable": true, "rttMs": 38, "version": "0.6.0", "waiting": 0}]}`: the other machines of a multi-node workspace ([Machines](#machines-multi-node)); one that can't be reached has `"reachable": false` and `"awaySince"` (and `"oneWay": true` when it reaches this machine but this machine can't reach it), and screens call it "out of reach". `waiting` is how many calls wait in this machine's outbox for it. Empty without a workspace. `/v1/events` sends `event: machines` with the same body when one changes |
+| GET | `/v1/machines` | – | `200` `{"machines": [{"name": "attic", "reachable": true, "rttMs": 38, "version": "0.6.0", "waiting": 0, "color": 0}]}`: the other machines of a multi-node workspace ([Machines](#machines-multi-node)); `color` is the machine's colour, 0 to 7 (see "Colours" under Machines); one that can't be reached has `"reachable": false` and `"awaySince"` (and `"oneWay": true` when it reaches this machine but this machine can't reach it), and screens call it "out of reach". `waiting` is how many calls wait in this machine's outbox for it. Empty without a workspace. `/v1/events` sends `event: machines` with the same body when one changes |
 | GET | `/v1/links` | – | `200` `{"links": [["k3f9a2", "m7q2xd"]]}`: the links between agents, the agent map's lines ([Links between agents](#links-between-agents)). A link is a pair of ids, the smaller first, with no direction: the map draws it from the tile higher on the map. Empty when there are none |
 | PUT | `/v1/links/{a}/{b}` | – | `204`: links agents `a` and `b` (either order; `204` too when they were linked already). `400` for the same id twice or an id that isn't shaped like one, `404` when either isn't on the deck, `403` when the caller may not ([who may change what](#links-between-agents)), `409` at 2000 links. Admin scope. Web only: boards read the links (`GetLinks`) and don't change them |
 | DELETE | `/v1/links/{a}/{b}` | – | `204`: removes the link. `404` when they aren't linked, `403` when the caller may not. Admin scope. Web only |
@@ -235,6 +235,8 @@ each message between two agents. The server keeps where the tiles sit; the page 
   "machineTag": "s",              // another machine's agent only: its id here is "k3f9a2@s" (see Machines)
   "reachable": true,              // false: its machine is out of reach, this is its last known state (show it grey);
                                   // always true for this machine's own agents
+  "machineColor": 1,              // multi-node: its machine's colour, 0 to 7 (see "Colours" under Machines);
+                                  // omitted when 0, and always without other machines
   "stuck": false,                 // working or waiting with no status change for "stuck after" (30 min by
                                   // default; stuckAfterMinutes in /admin/v1/settings). Never for a tool whose
                                   // turns the deck can't see (Codex or a shell it started in tmux: "running"
@@ -719,6 +721,9 @@ on `127.0.0.1`, and `/admin/v1` and MCP are never on the network.
 3. signs the member's request with its own CA and adds the member as a node;
 4. hands it that certificate: `POST /node/v1/join/finish {"cert"}`, now with its own certificate.
 
+The dashboard's Join a workspace runs step 1 on its own as soon as the address and the code are typed
+(`POST /admin/v1/machines/check`), shows the fingerprint it matched, and turns Join on only then.
+
 Each machine keeps the other in `machines.json` (0600): its address, its CA (the listener is checked
 against it, not against its host name) and the certificate and key this machine holds there. Machine
 names are the host name, or `machineName` in `config.json` (lowercase letters, digits and dashes;
@@ -893,6 +898,15 @@ rule, for one of its own agents (no tag: a call never goes on to a third machine
 `400 {"error": "bad path"}` there, with a line (`"detail": "not run: not a call for an agent"`), and
 does not run.
 
+**Colours.** Every screen draws a machine in the same colour, on every machine of the workspace:
+the service picks it and screens draw the number they get (`color` in `GET /v1/machines` and
+`/admin/v1/machines`, `machineColor` on each agent, Deck Link `MachineInfo.color` and
+`Agent.machine_color`). Going through the machines' names in order (this one's included), each takes
+the colour the FNV-1a hash of its name picks, modulo 8, or the next free one, so no two machines share a
+colour up to eight. The palette, in order: 0 teal `#4FB3A6`, 1 yellow `#E8B94A`, 2 blue `#8FA8E8`,
+3 pink `#D97BA6`, 4 green `#9BC46B`, 5 brown `#C98B6B`, 6 purple `#B48FE0`, 7 red `#E07A5F`. A colour
+can change when a machine joins or leaves, so a screen keeps none.
+
 **State and events.** `GET /v1/machines` says, per machine, whether it is `reachable` (with `rttMs`),
 since when it isn't (`awaySince`), its version and how many calls wait for it; `/v1/events` sends
 `event: machines` with the same body when that changes. With `onAway` `"ask"` (the default; a
@@ -933,6 +947,14 @@ admin package checks this table against its own routes (`TestDocsListEveryCall`)
 | POST | `/admin/v1/agents/restart-idle` | `{"dry"}` (optional) | `{"results": [{"id", "title", "result", "reason"}]}`: every idle agent that can restart is `restarting`, one at a time 3 s apart; the rest `skipped` or `failed` with why. One failing doesn't stop the others |
 | POST | `/admin/v1/accounts/{name}/color` | `{"color"}` | `204`; `409` on a demo deck, which never changes your accounts |
 | POST | `/admin/v1/accounts/{name}/default` | – | `204`: new agents start in this account, as `agentctl accounts default <name>` does; `404` for an account that isn't set up; `409` on a demo deck |
+| GET | `/admin/v1/machines` | – | the dashboard's Machines page: `{"enabled": true, "name", "color", "machines": [...], "words": {"away"}}`, the same as `GET /local/machines` (`agentctl machines`): this machine's name and colour, and per machine its state as in `GET /v1/machines` with `address`, `joined`, `lastSeen` and `scope`. `words.away` is what screens say for a machine that can't be reached ("out of reach"). Without a network listener: `{"enabled": false, "why"}` (`/local/machines` answers `501`). These machine routes are the same handlers as `/local/machines…`, on the unix socket and the dashboard only |
+| POST | `/admin/v1/machines/check` | `{"address", "code"}` | `{"name", "fingerprint"}`: the first step of joining on its own, before Join: the machine at `address` sent a CA that matches the fingerprint in the code, and its listener is signed by it. The code is not sent, so it stays good for Join. `502` with why (can't reach it, another machine made the code, its name can't join); `400` without both |
+| POST | `/admin/v1/machines/invite` | – | `{"name", "code", "expires", "port", "fingerprint"}`: a one-time join code (`agentctl machines invite`) |
+| POST | `/admin/v1/machines/join` | `{"address", "code"}` | `{"name", "address", "scope"}`: this machine joins the workspace of the machine at `address` (`agentctl machines join`); `502` with why |
+| POST | `/admin/v1/machines/remove` | `{"name"}` | `{"name", "told"}` (`agentctl machines remove`) |
+| POST | `/admin/v1/machines/leave` | – | `{"left"}` (`agentctl machines leave`) |
+| GET | `/admin/v1/outbox` | – | `{"outbox": [{"machine", "waiting", "answers"}]}`: the calls waiting for each machine (`agentctl machines waiting`) |
+| POST | `/admin/v1/outbox/cancel` | `{"key"}` | `204`: a waiting call won't go (`agentctl machines cancel`); `404` when it went already |
 | GET | `/admin/v1/projects` | – | `{"projects": [{"id", "name", "folders", "folder", "paths", "path", "tool", "account", "hat": {"shape", "color"}, "tags", "elsewhere": [{"machine", "folder"}], "aliases"}], "tools", "canStart"}`: what you start agents in (on the shared feed, the same on every machine of a workspace; a demo deck keeps `projects.json` in the data folder), each one or more folders (at most 20 on each machine). `folders` are this machine's, `elsewhere` the project's folders on the other machines; a project may have none here. `tags` are short words (at most 20, each 1 to 32 of `a-z`, digits, `-`, `.`, `_`). `aliases` are the ids of projects with the same name, made on another machine, that became this one: an agent set to one is in this project, and the id works wherever a project's id does. `id` stays the same through renames. `folders` are as written (`~/` allowed), `paths` the same in full; `folder` and `path` are the first, where agents start by default. `tool` is `claude`, `codex` or `shell` (empty: claude), `account` a Claude account (empty: the default), `hat` empty for the folder's own; `canStart` is false where this service can't start agents (demo mode). Each agent on `/v1` carries the project it works in (`project`, `projectFolder`): the deepest project folder that holds its working folder. A folder belongs to one project; a `projects.json` from an older version where two projects list the same folder still loads, and the first in the list gets that folder's agents |
 | POST | `/admin/v1/projects` | `{"name", "folders", "tool", "account", "hat", "tags"}` (`"folder"` alone: one folder) | the project as kept. Repeated folders are dropped; tags are trimmed, made lower case and kept once. `400` for an empty or long name (40 characters), no folder or more than 20, a bad tag or more than 20, a folder that isn't a full path to a folder on this computer (`~/` is allowed), an unknown tool, account or hat; `409` for a name that is taken (names compare without case), or a folder another project has already (the error names it; `~/` and the full path are the same folder). A folder inside another project's folder is fine: its agents are the deeper project's |
 | GET | `/admin/v1/projects/{name}/today` | `{name}` is the project's name (any case) or id | `{"project": {"id", "name"}, "since", "folders": [{"folder", "path", "agents": [{"id", "name", "status", "worktree"}], "activeMin"}]}`: the project's day so far. `since` is midnight on this computer's clock. A folder per project folder, in the project's order (`folder` as written, `path` in full), with the agents working in it now, in the deck's order: the agents whose project folder it is (the deepest wins, as on `/v1`). `worktree` is the git worktree inside the folder an agent works in, relative to it (omitted for the folder's own checkout). `activeMin` is the minutes the folder's agents spent `running` today, agents removed today included, from the status changes the service saw (it reads no transcripts). `404` for an unknown project |

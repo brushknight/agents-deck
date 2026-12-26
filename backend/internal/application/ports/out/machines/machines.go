@@ -26,6 +26,10 @@ type State struct {
 	// OneWay: it calls this machine, but this machine can't reach it (its
 	// port 7341 closed, or no route): its calls arrive, ours wait.
 	OneWay bool `json:"oneWay,omitempty"`
+	// Color is its colour, 0 to 7 (domain/machine ColorsOf): the same on
+	// every machine of the workspace. A screen draws entry Color of its
+	// palette and keeps none: it can change when a machine joins or leaves.
+	Color int `json:"color"`
 }
 
 // Call is one call for another machine: one of the API's calls for one of

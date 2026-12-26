@@ -2485,6 +2485,10 @@ type Agent struct {
 	Machine    string `protobuf:"bytes,47,opt,name=machine,proto3" json:"machine,omitempty"`
 	MachineTag string `protobuf:"bytes,48,opt,name=machine_tag,json=machineTag,proto3" json:"machine_tag,omitempty"`
 	Reachable  bool   `protobuf:"varint,49,opt,name=reachable,proto3" json:"reachable,omitempty"`
+	// Multi-node: that machine's colour, 0 to 7 (State.agents[].machineColor;
+	// tile). A board draws entry machine_color of its palette, in the order
+	// docs/protocol.md gives (Machines); 0 on a deck without other machines.
+	MachineColor uint32 `protobuf:"varint,55,opt,name=machine_color,json=machineColor,proto3" json:"machine_color,omitempty"`
 	// Stuck: working or waiting with no status change for "stuck after"
 	// (State.agents[].stuck; tile).
 	Stuck bool `protobuf:"varint,53,opt,name=stuck,proto3" json:"stuck,omitempty"`
@@ -2866,6 +2870,13 @@ func (x *Agent) GetReachable() bool {
 		return x.Reachable
 	}
 	return false
+}
+
+func (x *Agent) GetMachineColor() uint32 {
+	if x != nil {
+		return x.MachineColor
+	}
+	return 0
 }
 
 func (x *Agent) GetStuck() bool {
@@ -5608,6 +5619,7 @@ type MachineInfo struct {
 	Version       string                 `protobuf:"bytes,5,opt,name=version,proto3" json:"version,omitempty"`
 	Waiting       uint32                 `protobuf:"varint,6,opt,name=waiting,proto3" json:"waiting,omitempty"`             // calls waiting in this deck's outbox for it
 	OneWay        bool                   `protobuf:"varint,7,opt,name=one_way,json=oneWay,proto3" json:"one_way,omitempty"` // it reaches this deck, this deck can't reach it (port 7341?)
+	Color         uint32                 `protobuf:"varint,8,opt,name=color,proto3" json:"color,omitempty"`                 // its colour, 0 to 7, the same on every machine (Agent.machine_color)
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -5689,6 +5701,13 @@ func (x *MachineInfo) GetOneWay() bool {
 		return x.OneWay
 	}
 	return false
+}
+
+func (x *MachineInfo) GetColor() uint32 {
+	if x != nil {
+		return x.Color
+	}
+	return 0
 }
 
 type QueueList struct {
@@ -6589,7 +6608,7 @@ const file_agentsdeck_link_v1_link_proto_rawDesc = "" +
 	"\fAgentChanged\x12/\n" +
 	"\x05agent\x18\x01 \x01(\v2\x19.agentsdeck.link.v1.AgentR\x05agent\"\x1e\n" +
 	"\fAgentRemoved\x12\x0e\n" +
-	"\x02id\x18\x01 \x01(\tR\x02id\"\xa2\r\n" +
+	"\x02id\x18\x01 \x01(\tR\x02id\"\xc7\r\n" +
 	"\x05Agent\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x12\n" +
 	"\x04slot\x18\x02 \x01(\rR\x04slot\x12\x14\n" +
@@ -6645,7 +6664,8 @@ const file_agentsdeck_link_v1_link_proto_rawDesc = "" +
 	"\amachine\x18/ \x01(\tR\amachine\x12\x1f\n" +
 	"\vmachine_tag\x180 \x01(\tR\n" +
 	"machineTag\x12\x1c\n" +
-	"\treachable\x181 \x01(\bR\treachable\x12\x14\n" +
+	"\treachable\x181 \x01(\bR\treachable\x12#\n" +
+	"\rmachine_color\x187 \x01(\rR\fmachineColor\x12\x14\n" +
 	"\x05stuck\x185 \x01(\bR\x05stuck\x12\x12\n" +
 	"\x04rank\x186 \x01(\rR\x04rank\"6\n" +
 	"\bActivity\x12\x12\n" +
@@ -6829,7 +6849,7 @@ const file_agentsdeck_link_v1_link_proto_rawDesc = "" +
 	"\x01a\x18\x01 \x01(\tR\x01a\x12\f\n" +
 	"\x01b\x18\x02 \x01(\tR\x01b\x12\x13\n" +
 	"\x05a_tag\x18\x03 \x01(\tR\x04aTag\x12\x13\n" +
-	"\x05b_tag\x18\x04 \x01(\tR\x04bTag\"\xc7\x01\n" +
+	"\x05b_tag\x18\x04 \x01(\tR\x04bTag\"\xdd\x01\n" +
 	"\vMachineInfo\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x1c\n" +
 	"\treachable\x18\x02 \x01(\bR\treachable\x12\"\n" +
@@ -6837,7 +6857,8 @@ const file_agentsdeck_link_v1_link_proto_rawDesc = "" +
 	"\x06rtt_ms\x18\x04 \x01(\rR\x05rttMs\x12\x18\n" +
 	"\aversion\x18\x05 \x01(\tR\aversion\x12\x18\n" +
 	"\awaiting\x18\x06 \x01(\rR\awaiting\x12\x17\n" +
-	"\aone_way\x18\a \x01(\bR\x06oneWay\"]\n" +
+	"\aone_way\x18\a \x01(\bR\x06oneWay\x12\x14\n" +
+	"\x05color\x18\b \x01(\rR\x05color\"]\n" +
 	"\tQueueList\x12:\n" +
 	"\aprompts\x18\x01 \x03(\v2 .agentsdeck.link.v1.QueuedPromptR\aprompts\x12\x14\n" +
 	"\x05total\x18\x02 \x01(\rR\x05total\"d\n" +
