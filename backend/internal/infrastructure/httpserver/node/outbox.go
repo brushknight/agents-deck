@@ -205,17 +205,30 @@ func (m *Manager) deliver(ctx context.Context, name string) {
 		m.omu.Lock()
 		dir := m.outboxDir(name)
 		_ = os.MkdirAll(filepath.Join(dir, "results"), 0o700)
+		type answered struct {
+			c machines.Call
+			a machines.Answer
+		}
+		var intros []answered
 		for _, a := range answers {
-			_ = writeJSONFile(filepath.Join(dir, "results", a.Key+".json"), a)
+			kept := a
 			for _, c := range calls {
 				if c.Key == a.Key {
+					if c.Path == introducePath {
+						intros = append(intros, answered{c, a})
+						kept = scrubToken(c, a)
+					}
 					_ = os.Remove(filepath.Join(dir, fmt.Sprintf("%012d.json", c.Seq)))
 				}
 			}
+			_ = writeJSONFile(filepath.Join(dir, "results", a.Key+".json"), kept)
 		}
 		m.inflight[name] = nil
 		pruneResults(filepath.Join(dir, "results"), m.clock())
 		m.omu.Unlock()
+		for _, x := range intros {
+			m.introduced(name, x.c, x.a) // introduce.go: enqueues, so after omu
+		}
 		if err != nil || len(answers) < len(calls) {
 			return
 		}
@@ -317,7 +330,9 @@ func (m *Manager) runOnce(from devices.Device, seen map[string]machines.Answer, 
 		return machines.Answer{}, errNotKept
 	}
 	code, body := http.StatusNotImplemented, []byte(`{"error":"this machine runs no calls from others"}`)
-	if m.Exec != nil {
+	if nodeCall(c.Path) {
+		code, body = m.runNodeCall(from, c) // introduce.go
+	} else if m.Exec != nil {
 		code, body = m.Exec(from, c)
 	}
 	a := machines.Answer{Key: c.Key, Code: code, At: m.clock().UTC()}

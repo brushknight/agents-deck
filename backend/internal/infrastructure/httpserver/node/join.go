@@ -47,11 +47,15 @@ type caAnswer struct {
 }
 
 type joinRequest struct {
-	Code string `json:"code"` // the code's secret
-	Name string `json:"name"` // the joining machine
-	CSR  string `json:"csr"`  // for a certificate from this machine's CA
-	CA   string `json:"ca"`   // the joining machine's CA
-	Port string `json:"port"` // its device listener's port
+	Code string `json:"code,omitempty"` // the code's secret
+	// Or an introduction token (introduce.go), with the joining machine's
+	// CA's signature over it, its name, CSR and CA.
+	Token string `json:"token,omitempty"`
+	Proof []byte `json:"proof,omitempty"`
+	Name  string `json:"name"` // the joining machine
+	CSR   string `json:"csr"`  // for a certificate from this machine's CA
+	CA    string `json:"ca"`   // the joining machine's CA
+	Port  string `json:"port"` // its device listener's port
 }
 
 type joinAnswer struct {
@@ -90,7 +94,16 @@ func (m *Manager) ServeJoin(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, "bad json")
 		return
 	}
-	if !m.redeem(req.Code) {
+	by := ""
+	if req.hasToken() {
+		var err error
+		if by, err = m.redeemToken(req); err != nil {
+			time.Sleep(300 * time.Millisecond) // slow down guessing
+			m.audit(req.Name, "join", http.StatusUnauthorized, "introduction token refused: "+err.Error())
+			writeErr(w, http.StatusUnauthorized, err.Error())
+			return
+		}
+	} else if !m.redeem(req.Code) {
 		time.Sleep(300 * time.Millisecond) // slow down guessing
 		m.audit(req.Name, "join", http.StatusUnauthorized, "code expired, used or wrong")
 		writeErr(w, http.StatusUnauthorized, "the join code expired, was used already or is wrong: run `agentctl machines invite` again")
@@ -131,7 +144,7 @@ func (m *Manager) ServeJoin(w http.ResponseWriter, r *http.Request) {
 	if m.pending == nil {
 		m.pending = map[string]pendingKey{}
 	}
-	m.pending[req.Name] = pendingKey{keyPEM: keyPEM, expires: m.clock().Add(JoinCodeTTL)}
+	m.pending[req.Name] = pendingKey{keyPEM: keyPEM, expires: m.clock().Add(JoinCodeTTL), by: by}
 	m.mu.Unlock()
 	if err := m.put(Machine{Name: req.Name, Address: net.JoinHostPort(host, port), CA: req.CA,
 		CAFingerprint: pki.Fingerprint(theirCA.Raw), Key: string(keyPEM), Joined: m.clock().UTC()}); err != nil {
@@ -144,8 +157,12 @@ func (m *Manager) ServeJoin(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusInternalServerError, err.Error())
 		return
 	}
-	m.audit(req.Name, "join", http.StatusOK, "scope "+string(devices.NodeJoinScope))
-	log.Printf("node: %s joined (scope %s)", req.Name, devices.NodeJoinScope)
+	how := ""
+	if by != "" {
+		how = ", introduced by " + by
+	}
+	m.audit(req.Name, "join", http.StatusOK, "scope "+string(devices.NodeJoinScope)+how)
+	log.Printf("node: %s joined (scope %s%s)", req.Name, devices.NodeJoinScope, how)
 	writeJSON(w, http.StatusOK, joinAnswer{Name: m.Name, Cert: string(certPEM), CSR: string(csrPEM)})
 }
 
@@ -183,6 +200,13 @@ func (m *Manager) ServeJoinFinish(w http.ResponseWriter, r *http.Request, d devi
 		writeErr(w, http.StatusInternalServerError, err.Error())
 		return
 	}
+	// Linked both ways: this machine took d in, so it introduces it to the
+	// others (introduce.go), all but the one that introduced it here.
+	if p.by != "" {
+		m.spendToken(d.Name)
+	}
+	m.ensureSelf()
+	m.introduceAll(d.Name, p.by)
 	writeJSON(w, http.StatusOK, m.hello())
 }
 
@@ -213,6 +237,8 @@ func (m *Manager) forget(name, why string) error {
 		return fmt.Errorf("%s's certificate no longer works here, but it is still listed: %w", name, err)
 	}
 	m.forgetRemote(name)
+	m.dropMember(name)
+	m.forgetIntros(name)
 	m.audit(name, "remove", http.StatusOK, why)
 	log.Printf("node: %s %s", name, why)
 	return nil
@@ -221,6 +247,8 @@ func (m *Manager) forget(name, why string) error {
 // ---- the joining machine's side -----------------------------------------------------------------
 
 // Join joins the workspace of the machine at address with a code it made.
+// That machine then introduces this one to the other members
+// (introduce.go), which this machine joins as their tokens come.
 func (m *Manager) Join(ctx context.Context, address, code string) (Machine, error) {
 	secret, fp, err := parseCode(code)
 	if err != nil {
@@ -234,6 +262,13 @@ func (m *Manager) Join(ctx context.Context, address, code string) (Machine, erro
 
 	if devices.Reserved(m.Name) {
 		return Machine{}, errorf("this machine is called %q, a name kept for the deck itself: set another machineName in config.json, restart and join again", m.Name)
+	}
+	if in := m.List(); len(in) > 0 {
+		names := make([]string, len(in))
+		for i, x := range in {
+			names[i] = x.Name
+		}
+		return Machine{}, errorf("this machine is in a workspace already (with %s): run `agentctl machines leave` first; a member's code joins this machine to every member", strings.Join(names, ", "))
 	}
 
 	// 1. Its CA, checked against the code; its listener must be signed by it.
@@ -262,19 +297,36 @@ func (m *Manager) Join(ctx context.Context, address, code string) (Machine, erro
 		return Machine{}, errorf("%s has this machine's name, %q: give one of them another name (machineName in config.json)", addr, m.Name)
 	}
 
-	// 2. Join with the code.
+	// 2 to 4: join with the code.
 	keyPEM, csrPEM, err := newKeyAndCSR(m.Name)
 	if err != nil {
 		return Machine{}, err
 	}
-	var ans joinAnswer
-	if _, err := post(ctx, Pinned(theirCA, nil), base+"/node/v1/join", joinRequest{
+	x, err := m.joinWith(ctx, addr, ca.Name, theirCA, ca.CA, joinRequest{
 		Code: secret, Name: m.Name, CSR: string(csrPEM), CA: string(m.CA.PEM), Port: m.DevicePort,
-	}, &ans); err != nil {
+	}, keyPEM, nil)
+	if err != nil {
 		return Machine{}, err
 	}
-	if ans.Name != ca.Name {
-		return Machine{}, errorf("%s answered as %q, then as %q: not joining", addr, ca.Name, ans.Name)
+	m.audit(x.Name, "join", http.StatusOK, "joined its workspace, scope "+string(devices.NodeJoinScope))
+	log.Printf("node: joined %s at %s", x.Name, addr)
+	return x, nil
+}
+
+// joinWith is a join's steps 2 to 4 with the machine at addr, whose CA was
+// checked (theirCA): req carries a code or an introduction token, and the
+// request for keyPEM's certificate there. announced is where else it may be
+// (an introduction's addresses).
+func (m *Manager) joinWith(ctx context.Context, addr, name string, theirCA *x509.Certificate, theirCAPEM string, req joinRequest, keyPEM []byte, announced []string) (Machine, error) {
+	base := "https://" + addr
+
+	// 2. Join with the code or token.
+	var ans joinAnswer
+	if _, err := post(ctx, Pinned(theirCA, nil), base+"/node/v1/join", req, &ans); err != nil {
+		return Machine{}, err
+	}
+	if ans.Name != name {
+		return Machine{}, errorf("%s answered as %q, then as %q: not joining", addr, name, ans.Name)
 	}
 
 	// 3. Its certificate here, and how to reach it.
@@ -285,8 +337,8 @@ func (m *Manager) Join(ctx context.Context, address, code string) (Machine, erro
 	if err := m.Devices.AddNode(ans.Name, devices.NodeJoinScope, pki.SerialHex(cert), pki.Fingerprint(cert.Raw)); err != nil {
 		return Machine{}, err
 	}
-	x := Machine{Name: ans.Name, Address: addr, CA: ca.CA, CAFingerprint: pki.Fingerprint(theirCA.Raw),
-		Cert: ans.Cert, Key: string(keyPEM), Joined: m.clock().UTC()}
+	x := Machine{Name: ans.Name, Address: addr, CA: theirCAPEM, CAFingerprint: pki.Fingerprint(theirCA.Raw),
+		Cert: ans.Cert, Key: string(keyPEM), Joined: m.clock().UTC(), Announced: cleanAddresses(announced)}
 	if err := m.put(x); err != nil {
 		_ = m.Devices.Remove(ans.Name) // not joined: a try later isn't refused for the name
 		return Machine{}, err
@@ -301,8 +353,7 @@ func (m *Manager) Join(ctx context.Context, address, code string) (Machine, erro
 		_ = m.forget(x.Name, "join didn't finish: "+err.Error())
 		return Machine{}, fmt.Errorf("joining %s didn't finish: %w", x.Name, err)
 	}
-	m.audit(x.Name, "join", http.StatusOK, "joined its workspace, scope "+string(devices.NodeJoinScope))
-	log.Printf("node: joined %s at %s", x.Name, addr)
+	m.ensureSelf()
 	return x, nil
 }
 
@@ -331,6 +382,8 @@ func (m *Manager) Leave(ctx context.Context) (names []string, err error) {
 		}
 		names = append(names, x.Name)
 	}
+	m.clearMembers()
+	m.clearIntros()
 	return names, nil
 }
 
@@ -463,7 +516,7 @@ func do(c *http.Client, req *http.Request, out any) (*http.Response, error) {
 		if e.Error == "" {
 			e.Error = resp.Status
 		}
-		return resp, errors.New(e.Error)
+		return resp, &statusError{code: resp.StatusCode, msg: e.Error}
 	}
 	if out != nil {
 		if err := json.NewDecoder(io.LimitReader(resp.Body, 1<<20)).Decode(out); err != nil {

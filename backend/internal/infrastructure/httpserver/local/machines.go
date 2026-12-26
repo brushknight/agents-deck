@@ -5,11 +5,13 @@ import (
 	"encoding/json"
 	"io"
 	"net/http"
+	"sort"
 	"time"
 
 	"github.com/brushknight/agents-deck/backend/internal/application/devices"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/machines"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/httpserver/httpapi"
+	"github.com/brushknight/agents-deck/backend/internal/infrastructure/httpserver/node"
 )
 
 // MachineRow is one line of `agentctl machines` (GET /local/machines).
@@ -19,6 +21,18 @@ type MachineRow struct {
 	Joined   time.Time `json:"joined"`
 	LastSeen time.Time `json:"lastSeen,omitzero"` // its last request here
 	Scope    string    `json:"scope"`             // what it may do here
+}
+
+// MemberRow is a member of the workspace this machine isn't linked with
+// yet (GET /local/machines "members"). State: "joining" (this machine holds
+// an introduction token for it and joins it when it can be reached),
+// "expected" (it was introduced here and joins when it can), or "member"
+// (another member's list has it; no introduction is under way here).
+type MemberRow struct {
+	Name    string `json:"name"`
+	State   string `json:"state"`
+	By      string `json:"by,omitempty"`      // who introduced it ("joining", "expected")
+	AddedBy string `json:"addedBy,omitempty"` // whose record this machine holds
 }
 
 // OutboxRow is one machine's part of GET /local/outbox: its waiting calls,
@@ -58,7 +72,7 @@ func machinesRoutes(mux *http.ServeMux, deps func() Deps) {
 			}
 			rows = append(rows, row)
 		}
-		httpapi.WriteJSON(w, http.StatusOK, map[string]any{"name": d.Node.Name, "machines": rows})
+		httpapi.WriteJSON(w, http.StatusOK, map[string]any{"name": d.Node.Name, "machines": rows, "members": memberRows(d.Node)})
 	})
 	mux.HandleFunc("POST /local/machines/invite", func(w http.ResponseWriter, r *http.Request) {
 		d, ok := need(w)
@@ -151,4 +165,39 @@ func machinesRoutes(mux *http.ServeMux, deps func() Deps) {
 		}
 		httpapi.WriteJSON(w, http.StatusOK, map[string]any{"left": names})
 	})
+}
+
+// memberRows is every member this machine isn't linked with yet, by name.
+func memberRows(n *node.Manager) []MemberRow {
+	linked := map[string]bool{n.Name: true}
+	for _, x := range n.List() {
+		linked[x.Name] = true
+	}
+	rows := map[string]MemberRow{}
+	for _, r := range n.Members() {
+		if !linked[r.Name] {
+			rows[r.Name] = MemberRow{Name: r.Name, State: "member", AddedBy: r.AddedBy}
+		}
+	}
+	joining, expecting := n.Introductions()
+	for _, e := range expecting {
+		if !linked[e.Name] {
+			row := rows[e.Name]
+			row.Name, row.State, row.By = e.Name, "expected", e.By
+			rows[e.Name] = row
+		}
+	}
+	for _, j := range joining {
+		if !linked[j.Name] {
+			row := rows[j.Name]
+			row.Name, row.State, row.By = j.Name, "joining", j.By
+			rows[j.Name] = row
+		}
+	}
+	out := make([]MemberRow, 0, len(rows))
+	for _, r := range rows {
+		out = append(out, r)
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].Name < out[j].Name })
+	return out
 }
