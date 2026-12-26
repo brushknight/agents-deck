@@ -121,6 +121,8 @@ func (m *Manager) Remove(ctx context.Context, name string) (told bool, err error
 	if name == m.Name {
 		return false, errorf("%q is this machine: agentctl machines leave takes it out", name)
 	}
+	m.removing.Lock() // applyRemovals waits: it would tell and forget the machine a second time
+	defer m.removing.Unlock()
 	x, linked := m.Get(name)
 	fp := x.CAFingerprint
 	if !linked {
