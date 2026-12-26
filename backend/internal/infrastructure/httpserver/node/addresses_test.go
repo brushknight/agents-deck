@@ -6,6 +6,7 @@ import (
 	"crypto/x509"
 	"encoding/json"
 	"encoding/pem"
+	"errors"
 	"fmt"
 	"net"
 	"net/http"
@@ -164,7 +165,7 @@ func TestDialAllTakesTheFirstAnswer(t *testing.T) {
 	c := live.Client() // trusts the test server only
 	liveAddr := strings.TrimPrefix(live.URL, "https://")
 	start := time.Now()
-	a, err := m.dialAll(context.Background(), c, []string{silent.Addr().String(), closedAddr, liveAddr}, 5*time.Second)
+	a, err := m.dialAll(context.Background(), c, nil, []string{silent.Addr().String(), closedAddr, liveAddr}, 5*time.Second)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -174,8 +175,45 @@ func TestDialAllTakesTheFirstAnswer(t *testing.T) {
 	if d := time.Since(start); d > 2*time.Second {
 		t.Fatalf("took %s: waited for the silent address", d)
 	}
-	if _, err := m.dialAll(context.Background(), c, []string{closedAddr}, time.Second); err == nil {
+	if _, err := m.dialAll(context.Background(), c, nil, []string{closedAddr}, time.Second); err == nil {
 		t.Fatal("nothing answers, yet no error")
+	}
+}
+
+// The heartbeat's dials skip dialFallback: on a link client (its dial
+// wrapped), each address is dialled once, as it is, not walked through
+// the machine's known addresses as well.
+func TestDialAllDialsEachAddressAsItIs(t *testing.T) {
+	live := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_ = json.NewEncoder(w).Encode(Hello{Name: "attic"})
+	}))
+	defer live.Close()
+	liveAddr := strings.TrimPrefix(live.URL, "https://")
+	m := &Manager{Name: "studio", Path: filepath.Join(t.TempDir(), "machines.json")}
+	if err := m.put(Machine{Name: "attic", Address: "attic.invalid:7341", Known: []string{liveAddr}}); err != nil {
+		t.Fatal(err)
+	}
+	var mu sync.Mutex
+	dialled := map[string]int{}
+	direct := func(ctx context.Context, network, addr string) (net.Conn, error) {
+		mu.Lock()
+		dialled[addr]++
+		mu.Unlock()
+		if addr != liveAddr {
+			return nil, errors.New("no such host")
+		}
+		return (&net.Dialer{}).DialContext(ctx, network, addr)
+	}
+	c := live.Client()
+	tr := c.Transport.(*http.Transport)
+	tr.DialContext = m.dialFallback("attic", direct) // as linkClient does
+	if _, err := m.dialAll(context.Background(), c, direct, []string{"attic.invalid:7341", liveAddr}, 5*time.Second); err != nil {
+		t.Fatal(err)
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if dialled["attic.invalid:7341"] != 1 || dialled[liveAddr] != 1 {
+		t.Fatalf("dials: %v, want each address once", dialled)
 	}
 }
 
@@ -210,7 +248,7 @@ func TestDialAllLeavesNoLoserOpen(t *testing.T) {
 	m := &Manager{Name: "studio"}
 	addrs := []string{strings.TrimPrefix(a.URL, "https://"), strings.TrimPrefix(b.URL, "https://")}
 	for range 5 {
-		if _, err := m.dialAll(context.Background(), c, addrs, 5*time.Second); err != nil {
+		if _, err := m.dialAll(context.Background(), c, nil, addrs, 5*time.Second); err != nil {
 			t.Fatal(err)
 		}
 	}
