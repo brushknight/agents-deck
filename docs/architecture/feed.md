@@ -32,8 +32,8 @@ key. Names are at most 256 bytes; a value is any JSON up to 64 KiB.
 | `MembersBy(coll, key)` | `Members`, with the machines whose adds keep each element in |
 | `Do(ops...)` | several of the changes above (`PutOp`, `DeleteOp`, `AddOp`, `RemoveOp`) in one transaction, each stamped after the one before |
 | `OnChange(fn)` | adds a listener, told which collections changed, here or from another machine (none after `Reset`: everything); it must not wait or write |
-| `ResetFor(reason)`, `Reset()` | empties the feed and starts a new copy, saying why (`ResetLeft`, `ResetRemoved`, `ResetStale`; `Reset` is stale); see below |
-| `OnReset(fn)` | adds a hook: `fn(reason)` reads before a reset, the function it returns writes after it |
+| `Reset(why)` | empties the feed and starts a new copy; see below |
+| `OnReset(fn)` | adds a hook told why the feed was emptied (`func(why feed.ResetReason)`); every hook is told |
 
 Pick the shape per field, not per record. A project's name and colour are two registers
 (`project`, `<id>/name` and `<id>/colour`), so renaming on one machine and recolouring on another both
@@ -48,17 +48,27 @@ machine has since left (`Feed.Orphaned()` is true and no machine is in its works
 empties it before the other machine is known, and refuses to join if it can't.
 
 A machine's feed starts empty when the machine itself leaves a workspace:
-`node.Manager.ResetFeed(reason, why)` calls `ResetFor(reason)`. Today `Leave` (`ResetLeft`), being
-told "removed" over `POST /node/v1/leave` (`ResetRemoved`), and a push answered `410` or a join with a
-copy left from an earlier workspace (`ResetStale`) call it. Code that adds another way for this
-machine to leave (the membership work) calls `ResetFeed` from that path too, with its reason.
-Another machine leaving is different: that is `Feed.Forget(name)` (through `node`'s `forget`), which
-stops it holding tombstones back and refuses its old copy if it ever sends it again.
+`node.Manager.ResetFeed(why, detail)` calls `Reset(why)`, and every `OnReset` hook gets the reason:
+
+| reason | when |
+|---|---|
+| `feed.ResetLeft` | `Leave`: this machine left the workspace |
+| `feed.ResetRemoved` | another machine removed this one (`POST /node/v1/leave` with `"why": "removed"`) |
+| `feed.ResetStale` | the workspace no longer takes this copy: a push answered `410` (removed while out of reach), or `Join` with a copy left from a workspace this machine left |
+
+A hook that wants to keep this machine's own records (state only this machine wrote) may carry them
+into the new copy after `ResetLeft` or `ResetRemoved`, never after `ResetStale`: a stale copy may hold
+values the workspace deleted since. Joining is not a reset: the joining machine's feed merges into
+the workspace's.
+
+Code that adds another way for this machine to leave (the membership work) calls `ResetFeed` from
+that path too, with one of these reasons. Another machine leaving is different: that is
+`Feed.Forget(name)` (through `node`'s `forget`), which stops it holding tombstones back and refuses
+its old copy if it ever sends it again.
 
 What else is on the feed goes with the reset, except what a hook added with `OnReset` puts back: it
-is told the reason, reads the feed before the reset and writes after it. The records keep this
-machine's own part that way after a leave or a removal, never after a stale copy, whose records may
-be what the others deleted since (see "The records" below).
+runs once the feed is empty, so it writes what it kept in memory. The records keep this machine's own
+part that way after a leave or a removal, never after a stale copy (see "The records" below).
 
 ## What to keep in mind
 
@@ -126,8 +136,9 @@ the project index), so a change made on another machine redraws the screens here
   and remove `feed-import.json`.
 - **Across a reset** for leaving or being removed (`ResetLeft`, `ResetRemoved`): the projects with a
   folder on this machine, with those folders, name, tool, account, hat, tags and aliases, and the
-  links and spots between this machine's own agents are read before and written again after
-  (`Watch` hooks `OnReset`). In a workspace joined later, a project with the name of one there joins
+  links and spots between this machine's own agents are written again after the reset (`Watch`
+  hooks `OnReset`), from what this machine last read: the project list it last showed and the links
+  and map books, which reload only after the hook. In a workspace joined later, a project with the name of one there joins
   it. Other machines' folders, links and tiles of other machines' agents, the view and workspace
   settings stay with the workspace left. Nothing is carried across a stale copy (`ResetStale`: a
   `410`, or a copy left from a workspace left): it may hold what the others deleted since; the

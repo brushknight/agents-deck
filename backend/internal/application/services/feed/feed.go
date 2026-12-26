@@ -100,7 +100,7 @@ type Service struct {
 	mu        sync.Mutex // one change at a time: a write here, or a batch in
 	changed   []func(collections []string)
 	peerReset func(peer string)
-	resets    []func(reason ResetReason) (after func())
+	resets    []func(why ResetReason)
 	reported  map[string]int64 // what each machine last said it has of this copy (Batch.Have)
 }
 
@@ -154,20 +154,10 @@ func (s *Service) OnPeerReset(fn func(peer string)) {
 	s.mu.Unlock()
 }
 
-// Reset empties this machine's feed and names it anew: every entry and
-// everything known of other machines goes. The hook for leaving a
-// workspace: call it when this machine leaves, is removed, or joins a
-// workspace from outside, so nothing deleted in one workspace comes back
-// in it later, and nothing of one workspace leaks into another.
-// OnChange is told with no collections: everything may have changed.
-//
-// Each OnReset hook runs first, while the feed can still be read, and what
-// it returns runs once the feed is empty, before OnChange is told. Reset is
-// ResetFor a copy that went stale, the most careful reason: nothing is
-// carried across it.
-func (s *Service) Reset() error { return s.ResetFor(ResetStale) }
-
-// ResetReason is why this machine's feed starts empty.
+// ResetReason is why this machine's feed was emptied (Reset). Hooks get
+// it (OnReset): a machine's own records that were only in the feed may be
+// carried into the new copy after ResetLeft or ResetRemoved, never after
+// ResetStale.
 type ResetReason string
 
 const (
@@ -175,49 +165,43 @@ const (
 	ResetLeft ResetReason = "left"
 	// ResetRemoved: another machine removed this one from the workspace.
 	ResetRemoved ResetReason = "removed"
-	// ResetStale: this machine's copy is no longer taken (410: removed
-	// while out of reach, or a copy left from a workspace it left). What
-	// it holds may be what the others deleted since.
+	// ResetStale: the copy is one the workspace no longer takes: a machine
+	// refused it (410, removed while out of reach), or it is left from a
+	// workspace this machine left before joining another.
 	ResetStale ResetReason = "stale"
 )
 
-// ResetFor is Reset, saying why (OnReset hooks are told).
-func (s *Service) ResetFor(reason ResetReason) error {
+// OnReset adds a hook told, after Reset, why the feed was emptied. Every
+// hook added is told, in the order added. Add them before the feed is
+// used.
+func (s *Service) OnReset(fn func(why ResetReason)) {
 	s.mu.Lock()
-	hooks := s.resets
+	s.resets = append(s.resets, fn)
 	s.mu.Unlock()
-	var afters []func()
-	for _, h := range hooks {
-		if after := h(reason); after != nil {
-			afters = append(afters, after)
-		}
-	}
+}
+
+// Reset empties this machine's feed and names it anew: every entry and
+// everything known of other machines goes. The hook for this machine
+// leaving a workspace (why says how), so nothing deleted in one workspace
+// comes back in it later, and nothing of one workspace leaks into another.
+// Every OnReset hook is told why, then OnChange with no collections:
+// everything may have changed.
+func (s *Service) Reset(why ResetReason) error {
 	s.mu.Lock()
 	err := s.repo.Reset()
 	s.reported = nil
-	fns := s.changed
+	fns, hooks := s.changed, append([]func(ResetReason){}, s.resets...)
 	s.mu.Unlock()
 	if err != nil {
 		return err
 	}
-	for _, after := range afters {
-		after()
+	for _, h := range hooks {
+		h(why)
 	}
 	for _, fn := range fns {
 		fn(nil)
 	}
 	return nil
-}
-
-// OnReset adds a hook to Reset: fn runs before the feed is emptied, while
-// it can still be read, and the function it returns (nil: none) runs once
-// the feed is empty; it may write to it. The shared records carry this
-// machine's own part across a reset with it (services/records). Add hooks
-// before the feed is used.
-func (s *Service) OnReset(fn func(reason ResetReason) (after func())) {
-	s.mu.Lock()
-	s.resets = append(s.resets, fn)
-	s.mu.Unlock()
 }
 
 // Close closes the feed's file.

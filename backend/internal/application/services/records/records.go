@@ -44,7 +44,7 @@ type Feed interface {
 	Members(collection, key string) ([]string, error)
 	MembersBy(collection, key string) ([]feed.Member, error)
 	OnChange(fn func(collections []string))
-	OnReset(fn func(reason feed.ResetReason) (after func()))
+	OnReset(fn func(why feed.ResetReason))
 }
 
 // IDs turns agent ids between this machine's view and the workspace's.
@@ -180,22 +180,25 @@ func (w *Watch) changed(collections []string) {
 // with a folder on this machine (with those folders, the name, tool,
 // account, hat, tags and the ids that became the project, so agents set
 // to them keep it), and the links and map spots between its own agents.
-// Read before the reset, brought back after it (Migrate), so in a
-// workspace joined later they meet its records and a project with the same
-// name joins the one there. The rest (other machines' folders, workspace
-// settings) belongs to the workspace left, and goes with it.
+// The feed is empty by now (feed.Service.OnReset hooks run after the
+// reset), so they are taken from what this machine last read of it (the
+// project list it last showed, the links and map books, which reload only
+// after this), and written again (Migrate): in a workspace joined later
+// they meet its records, and a project with the same name joins the one
+// there. The rest (other machines' folders, workspace settings) belongs to
+// the workspace left, and goes with it.
 //
 // Nothing is carried across a stale copy (feed.ResetStale: the workspace
 // stopped taking it): what it holds may be what the others deleted since,
 // and carrying it would bring that back. The workspace's copy comes back
 // from the other machines instead.
-func (w *Watch) carry(reason feed.ResetReason) func() {
-	if reason != feed.ResetLeft && reason != feed.ResetRemoved {
-		return nil
+func (w *Watch) carry(why feed.ResetReason) {
+	if why != feed.ResetLeft && why != feed.ResetRemoved {
+		return
 	}
 	var in Legacy
 	if w.projects != nil {
-		for _, q := range w.projects.List() { // this machine's own folders only (see Projects)
+		for _, q := range w.projects.last() { // this machine's own folders only (see Projects)
 			if len(q.Folders) > 0 {
 				q.Elsewhere = nil
 				in.Projects = append(in.Projects, q)
@@ -221,14 +224,12 @@ func (w *Watch) carry(reason feed.ResetReason) func() {
 			in.Positions, _ = json.Marshal(d)
 		}
 	}
-	return func() {
-		out, err := Migrate(w.projects, w.links, w.positions, nil, in)
-		if err != nil {
-			log.Printf("the shared feed started empty, and this machine's projects, links and map spots weren't all put back: %v", err)
-			return
-		}
-		log.Printf("the shared feed started empty: this machine's %d projects, %d links and %d map spots are on it again", out.Projects+out.Merged, out.Links, out.Spots)
+	out, err := Migrate(w.projects, w.links, w.positions, nil, in)
+	if err != nil {
+		log.Printf("the shared feed started empty (%s), and this machine's projects, links and map spots weren't all put back: %v", why, err)
+		return
 	}
+	log.Printf("the shared feed started empty (%s): this machine's %d projects, %d links and %d map spots are on it again", why, out.Projects+out.Merged, out.Links, out.Spots)
 }
 
 // Machines is told that the machines of the workspace changed: the tags of
@@ -257,6 +258,7 @@ func (w *Watch) Once() {
 		if err := w.projects.Settle(); err != nil {
 			log.Printf("projects: settling projects with the same name: %v", err)
 		}
+		w.projects.List() // read now: what a reset carries (last)
 		if w.OnProjects != nil {
 			w.OnProjects()
 		}

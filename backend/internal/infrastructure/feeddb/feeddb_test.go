@@ -475,8 +475,14 @@ func TestResetStartsEmpty(t *testing.T) {
 	send(t, b, a)
 	var told [][]string
 	b.f.OnChange(func(c []string) { told = append(told, c) })
+	var why []feed.ResetReason
+	b.f.OnReset(func(r feed.ResetReason) { why = append(why, r) })
+	b.f.OnReset(func(r feed.ResetReason) { why = append(why, "second:"+r) })
 	epoch := b.f.Epoch()
-	must(t, b.f.Reset())
+	must(t, b.f.Reset(feed.ResetLeft))
+	if !reflect.DeepEqual(why, []feed.ResetReason{feed.ResetLeft, "second:" + feed.ResetLeft}) {
+		t.Fatalf("OnReset hooks told %v, want left to each, in order", why)
+	}
 	if b.f.Epoch() == epoch {
 		t.Fatal("same epoch after Reset")
 	}
@@ -506,7 +512,7 @@ func TestForgottenCopyRefused(t *testing.T) {
 		t.Fatalf("a batch from a forgotten copy: %v, want ErrRetired", err)
 	}
 	// Reset (as on joining again), it is taken in.
-	must(t, b.f.Reset())
+	must(t, b.f.Reset(feed.ResetStale))
 	must(t, b.f.Put("project", "p3/name", "site"))
 	send(t, b, a)
 	if got := list(t, a, "project"); got["p3/name"] != `"site"` {

@@ -474,7 +474,7 @@ func TestOwnRecordsCarriedAcrossALeave(t *testing.T) {
 		t.Fatalf("studio before: %+v", a.book.List())
 	}
 
-	must(t, a.f.ResetFor(feed.ResetRemoved))
+	must(t, a.f.Reset(feed.ResetRemoved))
 	a.watch.Once()
 	list := a.book.List()
 	if len(list) != 1 || list[0].Name != "shop" || !slices.Equal(list[0].Tags, []string{"web"}) || !slices.Equal(list[0].Folders, []string{"/src/shop"}) {

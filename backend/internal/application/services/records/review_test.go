@@ -28,7 +28,7 @@ func TestCarryAcrossALeaveKeepsAliases(t *testing.T) {
 	if project.Find(b.book.List(), pb.ID) < 0 {
 		t.Fatal("setup: alias not found before reset")
 	}
-	must(t, b.f.ResetFor(feed.ResetLeft))
+	must(t, b.f.Reset(feed.ResetLeft))
 	b.watch.Once()
 	list := b.book.List()
 	if i := project.Find(list, pb.ID); i < 0 || list[i].ID != pa.ID {
@@ -49,7 +49,7 @@ func TestStaleResetBringsNothingBack(t *testing.T) {
 	a.w.step(time.Minute)
 	must(t, a.book.Remove("shop")) // attic is away and doesn't see it
 	b.w.step(2 * time.Minute)
-	must(t, b.f.ResetFor(feed.ResetStale)) // attic's copy is refused (410) and starts over
+	must(t, b.f.Reset(feed.ResetStale)) // attic's copy is refused (410) and starts over
 	b.watch.Once()
 	sync2(t, a, b)
 	if i := project.Find(a.book.List(), "shop"); i >= 0 {
@@ -105,7 +105,7 @@ func TestFolderAddedByAnotherMachineIsntOurs(t *testing.T) {
 		t.Errorf("studio lists %v as its own folders of shop (written by attic); start may pick /", p.Folders)
 	}
 	// Nor does a reset carry it as studio's own.
-	must(t, a.f.ResetFor(feed.ResetLeft))
+	must(t, a.f.Reset(feed.ResetLeft))
 	a.watch.Once()
 	if p := find(t, a, "shop"); slices.Contains(p.Folders, "/") {
 		t.Errorf("after leaving, studio lists %v as its own folders of shop", p.Folders)

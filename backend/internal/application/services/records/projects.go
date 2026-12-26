@@ -333,6 +333,15 @@ func (p *Projects) List() []project.Project {
 	return clone(p.cache)
 }
 
+// last is the list as this machine last read it, even when the feed has
+// changed since (or was emptied: Watch.carry reads it then). Edit and
+// Watch read the list again after every change.
+func (p *Projects) last() []project.Project {
+	p.cmu.Lock()
+	defer p.cmu.Unlock()
+	return clone(p.cache)
+}
+
 // Edit changes the list: fn gets it as it is on the feed and returns the
 // list to keep. What changed is written, field by field, in one go: a
 // project not in the old list is new, one missing from the new list is
@@ -356,6 +365,7 @@ func (p *Projects) Edit(fn func(list []project.Project) ([]project.Project, erro
 		return err
 	}
 	p.invalidate()
+	p.List() // read again, for last
 	return nil
 }
 
