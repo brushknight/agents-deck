@@ -224,30 +224,73 @@ func TestDecksFindEachOther(t *testing.T) {
 	})
 }
 
-// A resolver asking from a port other than 5353 gets the answer by unicast,
-// with its query's id.
-func TestLegacyQueryGetsUnicast(t *testing.T) {
+// A resolver asking from a port other than 5353 (on the link) gets no
+// answer: decks don't ask that way, and unicast answers make reflectors.
+func TestLegacyQueryGetsNoAnswer(t *testing.T) {
 	lan := NewMemNet()
 	run(t, lan.Join(ip5), Config{Self: Instance{Name: "attic", CA: fpAttic, Port: 7341}, Announce: true})
 	asker := lan.Join(ip9)
-	time.Sleep(50 * time.Millisecond)
+	time.Sleep(1500 * time.Millisecond) // past attic's two announcements
+	for len(asker.Packets()) > 0 {
+		<-asker.Packets()
+	}
 	q, _ := message{id: 0x1234, questions: []question{{name: service, qtype: typePTR}}}.pack()
 	lan.Send(q, netip.AddrPortFrom(ip9, 40000))
-	end := time.After(3 * time.Second)
+	end := time.After(time.Second)
 	for {
 		select {
 		case p := <-asker.Packets():
-			m, err := unpack(p.Data)
-			if err == nil && m.response && m.id == 0x1234 {
-				if len(m.questions) != 1 || len(instances(m)) != 1 {
-					t.Fatalf("legacy answer: %+v", m)
-				}
-				return
+			if m, err := unpack(p.Data); err == nil && m.response {
+				t.Fatalf("answered a legacy query: id %#x", m.id)
 			}
 		case <-end:
-			t.Fatal("no unicast answer")
+			return
 		}
 	}
+}
+
+// Announcements from off the link, or carrying addresses off the link,
+// don't count: the first is dropped, the second keeps only its source.
+func TestOffLinkAnnouncementsDropped(t *testing.T) {
+	lan := NewMemNet()
+	var f found
+	run(t, lan.Join(ip9), Config{Self: Instance{Name: "studio", CA: fpOther, Port: 7341}, Found: f.add})
+	time.Sleep(50 * time.Millisecond)
+	far := netip.MustParseAddr("198.51.100.7")
+	lan.Send(announcement(Instance{Name: "attic", CA: fpAttic, Port: 7341}, []netip.Addr{ip5}, ttl, 0, nil), netip.AddrPortFrom(far, Port))
+	steer := announcement(Instance{Name: "renderer", CA: fpAttic, Port: 7341}, []netip.Addr{far, netip.MustParseAddr("203.0.113.9")}, ttl, 0, nil)
+	lan.Send(steer, netip.AddrPortFrom(ip6, Port))
+	eventually(t, "renderer found", func() bool { return f.has(func(in Instance) bool { return in.Name == "renderer" }) })
+	if f.has(func(in Instance) bool { return in.Name == "attic" }) {
+		t.Fatal("an announcement from off the link was taken")
+	}
+	if !f.has(func(in Instance) bool { return in.Name == "renderer" && slices.Equal(in.Addrs, []netip.Addr{ip6}) }) {
+		t.Fatalf("off-link addresses kept: %+v", f.in)
+	}
+}
+
+// A deck announces only while Active says so: it starts quiet, announces
+// once it turns on, and says goodbye when it turns off.
+func TestAnnounceFollowsActive(t *testing.T) {
+	lan := NewMemNet()
+	var mu sync.Mutex
+	active := false
+	var f found
+	run(t, lan.Join(ip5), Config{Self: Instance{Name: "attic", CA: fpAttic, Port: 7341}, Announce: true, ActiveEvery: 50 * time.Millisecond,
+		Active: func() bool { mu.Lock(); defer mu.Unlock(); return active }})
+	run(t, lan.Join(ip9), Config{Self: Instance{Name: "studio", CA: fpOther, Port: 7341}, Announce: true, Found: f.add})
+	time.Sleep(1500 * time.Millisecond)
+	if f.has(func(in Instance) bool { return in.Name == "attic" }) {
+		t.Fatal("announced outside a workspace")
+	}
+	mu.Lock()
+	active = true
+	mu.Unlock()
+	eventually(t, "announced once active", func() bool { return f.has(func(in Instance) bool { return in.Name == "attic" && in.TTL > 0 }) })
+	mu.Lock()
+	active = false
+	mu.Unlock()
+	eventually(t, "goodbye once inactive", func() bool { return f.has(func(in Instance) bool { return in.Name == "attic" && in.TTL == 0 }) })
 }
 
 // Interfaces going away and coming back with another address: nothing
@@ -270,7 +313,7 @@ func TestInterfaceChangesInMemory(t *testing.T) {
 // block multicast); the real network has its own test below.
 func TestUDPTransportFollowsInterfaces(t *testing.T) {
 	var mu sync.Mutex
-	ifs := []iface{{net.Interface{Index: 1, Name: "en0"}, []netip.Addr{ip5}}}
+	ifs := []iface{{net.Interface{Index: 1, Name: "en0"}, prefixesOf([]netip.Addr{ip5})}}
 	var ifsErr error
 	opened := map[string]int{}
 	list := func() ([]iface, error) {
@@ -308,10 +351,17 @@ func TestUDPTransportFollowsInterfaces(t *testing.T) {
 	}
 	// A second interface, one with IPv6 too, one that won't open.
 	set([]iface{
-		{net.Interface{Index: 1, Name: "en0"}, []netip.Addr{ip5}},
-		{net.Interface{Index: 2, Name: "en1"}, []netip.Addr{ip6, netip.MustParseAddr("2001:db8::6")}},
-		{net.Interface{Index: 3, Name: "broken0"}, []netip.Addr{ip9}},
+		{net.Interface{Index: 1, Name: "en0"}, prefixesOf([]netip.Addr{ip5})},
+		{net.Interface{Index: 2, Name: "en1"}, prefixesOf([]netip.Addr{ip6, netip.MustParseAddr("2001:db8::6")})},
+		{net.Interface{Index: 3, Name: "broken0"}, prefixesOf([]netip.Addr{ip9})},
+		{net.Interface{Index: 5, Name: "llw0"}, prefixesOf([]netip.Addr{netip.MustParseAddr("fe80::5")})}, // link-local only: no socket
 	}, nil)
+	mu.Lock()
+	if opened["udp6 llw0"]+opened["udp4 llw0"] != 0 {
+		mu.Unlock()
+		t.Fatal("opened a socket on an interface with no usable address")
+	}
+	mu.Unlock()
 	select {
 	case <-u.Changed():
 	default:
@@ -327,7 +377,7 @@ func TestUDPTransportFollowsInterfaces(t *testing.T) {
 		t.Fatal("a failed read closed every socket")
 	}
 	// en0 changes its address: the same socket, new local addresses.
-	set([]iface{{net.Interface{Index: 1, Name: "en0"}, []netip.Addr{ip9}}}, nil)
+	set([]iface{{net.Interface{Index: 1, Name: "en0"}, prefixesOf([]netip.Addr{ip9})}}, nil)
 	if count() != 1 {
 		t.Fatalf("%d sockets after en1 left, want 1", count())
 	}
@@ -342,13 +392,13 @@ func TestUDPTransportFollowsInterfaces(t *testing.T) {
 		t.Fatalf("%d sockets with no interface", count())
 	}
 	u.Multicast(func([]netip.Addr) []byte { t.Fatal("built a packet with no interface"); return nil })
-	set([]iface{{net.Interface{Index: 4, Name: "en0"}, []netip.Addr{ip6}}}, nil)
+	set([]iface{{net.Interface{Index: 4, Name: "en0"}, prefixesOf([]netip.Addr{ip6})}}, nil)
 	if count() != 1 {
 		t.Fatalf("%d sockets after en0 came back", count())
 	}
 	// Repeated failures are logged once each.
-	set([]iface{{net.Interface{Index: 3, Name: "broken0"}, []netip.Addr{ip9}}}, nil)
-	set([]iface{{net.Interface{Index: 3, Name: "broken0"}, []netip.Addr{ip9}}}, nil)
+	set([]iface{{net.Interface{Index: 3, Name: "broken0"}, prefixesOf([]netip.Addr{ip9})}}, nil)
+	set([]iface{{net.Interface{Index: 3, Name: "broken0"}, prefixesOf([]netip.Addr{ip9})}}, nil)
 	mu.Lock()
 	broken := 0
 	for _, l := range logs {

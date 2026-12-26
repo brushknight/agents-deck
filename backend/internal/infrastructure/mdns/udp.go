@@ -11,7 +11,14 @@ package mdns
 // and each interface's announcement carries that interface's addresses.
 // Questions go out with the QU bit off, so answers come back by multicast,
 // which every socket on the port gets (a unicast answer would reach only
-// one of them).
+// one of them). On Linux a socket bound to the port also gets the groups
+// other sockets joined on other interfaces unless IP_MULTICAST_ALL is off,
+// so it is turned off there (multicast_linux.go): each socket hears its own
+// interface only, as on macOS.
+//
+// Each packet comes with the receiving interface's prefixes, so Run can
+// drop anything whose source isn't on that link (unicast to 5353 from
+// elsewhere included).
 //
 // Interfaces come and go (Wi-Fi joins another network, a cable is pulled,
 // a VPN comes up): they are read again every scanEvery, sockets for new
@@ -36,16 +43,17 @@ var (
 
 const scanEvery = 10 * time.Second
 
-// iface is a LAN interface and its addresses.
+// iface is a LAN interface and its prefixes (address and mask).
 type iface struct {
-	ifi   net.Interface
-	addrs []netip.Addr
+	ifi      net.Interface
+	prefixes []netip.Prefix
 }
 
 type udpSock struct {
-	conn  *net.UDPConn
-	v6    bool
-	local []netip.Addr // u.mu
+	conn     *net.UDPConn
+	v6       bool
+	local    []netip.Addr   // u.mu: the interface's usable addresses
+	prefixes []netip.Prefix // u.mu: the interface's prefixes, what is on its link
 }
 
 type udpTransport struct {
@@ -112,14 +120,14 @@ func lanInterfaces() ([]iface, error) {
 		if err != nil {
 			continue
 		}
-		var addrs []netip.Addr
+		var prefixes []netip.Prefix
 		for _, a := range as {
-			if p, err := netip.ParsePrefix(a.String()); err == nil {
-				addrs = append(addrs, p.Addr().Unmap())
+			if p, err := netip.ParsePrefix(a.String()); err == nil && !p.Addr().IsLoopback() {
+				prefixes = append(prefixes, netip.PrefixFrom(p.Addr().Unmap(), p.Bits()))
 			}
 		}
-		if len(addrs) > 0 {
-			out = append(out, iface{ifi, addrs})
+		if len(prefixes) > 0 {
+			out = append(out, iface{ifi, prefixes})
 		}
 	}
 	return out, nil
@@ -140,16 +148,24 @@ func (u *udpTransport) scan() {
 	want := map[string]bool{}
 	changed := false
 	for _, it := range ifs {
-		local := slices.DeleteFunc(slices.Clone(it.addrs), func(a netip.Addr) bool { return !usable(a) })
+		var local []netip.Addr
+		for _, p := range it.prefixes {
+			if usable(p.Addr()) {
+				local = append(local, p.Addr())
+			}
+		}
 		for _, v6 := range []bool{false, true} {
-			if !hasFamily(it.addrs, v6) {
+			// An interface without a usable address of the family (only
+			// link-local, say) gets no socket: nothing to announce there,
+			// and no questions go out on it either.
+			if !hasFamily(local, v6) {
 				continue
 			}
 			key := sockKey(it.ifi, v6)
 			want[key] = true
 			if s := u.socks[key]; s != nil {
-				if !slices.Equal(s.local, local) {
-					s.local, changed = local, true
+				if !slices.Equal(s.local, local) || !slices.Equal(s.prefixes, it.prefixes) {
+					s.local, s.prefixes, changed = local, slices.Clone(it.prefixes), true
 				}
 				continue
 			}
@@ -163,8 +179,13 @@ func (u *udpTransport) scan() {
 				u.logOnceLocked(key, err)
 				continue
 			}
+			if err := multicastOwnInterfaceOnly(conn, v6); err != nil {
+				u.logOnceLocked(key, err)
+				_ = conn.Close()
+				continue
+			}
 			delete(u.failed, key)
-			s := &udpSock{conn: conn, v6: v6, local: local}
+			s := &udpSock{conn: conn, v6: v6, local: local, prefixes: slices.Clone(it.prefixes)}
 			u.socks[key] = s
 			changed = true
 			u.wg.Add(1)
@@ -230,9 +251,9 @@ func (u *udpTransport) read(s *udpSock) {
 			continue
 		}
 		u.mu.Lock()
-		local := slices.Clone(s.local)
+		local, prefixes := slices.Clone(s.local), slices.Clone(s.prefixes)
 		u.mu.Unlock()
-		p := Packet{Data: slices.Clone(buf[:n]), From: netip.AddrPortFrom(from.Addr().Unmap(), from.Port()), Local: local}
+		p := Packet{Data: slices.Clone(buf[:n]), From: netip.AddrPortFrom(from.Addr().Unmap(), from.Port()), Local: local, Prefixes: prefixes}
 		select {
 		case u.out <- p:
 		case <-u.done:
@@ -265,21 +286,6 @@ func (u *udpTransport) Multicast(build func(local []netip.Addr) []byte) {
 			g = group6
 		}
 		_, _ = s.conn.WriteToUDPAddrPort(b, g) // a failure (interface going down) is mended by the next scan
-	}
-}
-
-func (u *udpTransport) Unicast(b []byte, to netip.AddrPort) {
-	u.mu.Lock()
-	var s *udpSock
-	for _, c := range u.socks {
-		if c.v6 == !to.Addr().Is4() {
-			s = c
-			break
-		}
-	}
-	u.mu.Unlock()
-	if s != nil {
-		_, _ = s.conn.WriteToUDPAddrPort(b, to)
 	}
 }
 
