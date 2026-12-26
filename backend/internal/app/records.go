@@ -357,6 +357,10 @@ type feedImport struct {
 	// HandRepaired: when the same was done again for tiles another
 	// machine's map replaced before tiles were ranked; once only.
 	HandRepaired *time.Time `json:"handRepaired,omitempty"`
+	// HandRepaired2: when the same was done again for tiles the earlier
+	// build placed at start whatever their project
+	// (records.StartWindow); once only.
+	HandRepaired2 *time.Time `json:"handRepaired2,omitempty"`
 }
 
 // migrate brings projects.json, links.json, positions.json (or the older
@@ -441,12 +445,13 @@ func (m *RecordsModule) migrate(configOnAway func() string) {
 // come back, from positions.json (or map-views.json), which stays as it
 // was: a tile removed, dragged or laid out since stays as it is
 // (records.Positions.RestoreHand). feed-import.json says it was done
-// (handRestored for the first, handRepaired for both: a deck that did the
-// first runs again for the second).
+// (handRestored for the first, handRepaired for the second, handRepaired2
+// for tiles placed at start with their project: a deck that did the first
+// ones runs again for the next).
 func (m *RecordsModule) restoreSpots() {
 	var mk feedImport
 	raw, err := os.ReadFile(paths.FeedImport())
-	if err != nil || json.Unmarshal(raw, &mk) != nil || mk.HandRepaired != nil || m.positions == nil {
+	if err != nil || json.Unmarshal(raw, &mk) != nil || mk.HandRepaired2 != nil || m.positions == nil {
 		return
 	}
 	old, err := os.ReadFile(paths.Positions())
@@ -472,7 +477,10 @@ func (m *RecordsModule) restoreSpots() {
 	if mk.HandRestored == nil {
 		mk.HandRestored = &now
 	}
-	mk.HandRepaired = &now
+	if mk.HandRepaired == nil {
+		mk.HandRepaired = &now
+	}
+	mk.HandRepaired2 = &now
 	if err := filestore.WriteJSON(paths.FeedImport(), mk); err != nil {
 		log.Printf("the shared feed: %s not written, the map tiles are checked again next start: %v", filepath.Base(paths.FeedImport()), err)
 	}
