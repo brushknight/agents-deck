@@ -46,6 +46,7 @@ var groups = []group{
 	{"linkpb", "the generated Deck Link protobuf code", linkpb},
 	{"decklink", "boards over USB serial, Bluetooth and Wi-Fi", []string{"internal/infrastructure/decklink"}},
 	{"telegram", "the Telegram bridge", []string{"internal/infrastructure/telegram"}},
+	{"mdns", "LAN discovery: decks announce and find each other over multicast DNS", []string{"internal/infrastructure/mdns"}},
 	{"harnesses", "tmux, the terminal, Claude Code, Codex, Orca, herdr, cmux, iTerm2, the watchers", []string{
 		"internal/infrastructure/tmux", "internal/infrastructure/tmuxtest", "internal/infrastructure/term",
 		"internal/infrastructure/claude", "internal/infrastructure/codex", "internal/infrastructure/orca",
