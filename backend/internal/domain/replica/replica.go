@@ -134,7 +134,7 @@ func Check(e Entry) error {
 		return bad("no collection or key")
 	case e.Stamp.IsZero() || e.Stamp.Node == "":
 		return bad("no timestamp")
-	case len(e.Value) > MaxValue:
+	case ValueSize(e.Value) > MaxValue:
 		return bad(fmt.Sprintf("a value over %d bytes", MaxValue))
 	case len(e.Value) > 0 && !json.Valid(e.Value):
 		return bad("a value that isn't JSON")
@@ -161,6 +161,32 @@ func Check(e Entry) error {
 		return bad("an unknown kind")
 	}
 	return nil
+}
+
+// ValueSize is how long a JSON value is with the escapes Go's encoder may
+// add for HTML ("\u003c" for "<", and ">", "&", U+2028, U+2029) taken as
+// the characters they stand for. The same value counts the same whether it
+// was sent escaped or not, so a value one machine accepted is never over
+// MaxValue on another.
+func ValueSize(v []byte) int {
+	n := len(v)
+	for i := 0; i+1 < len(v); i++ {
+		if v[i] != '\\' {
+			continue
+		}
+		if v[i+1] == 'u' && i+6 <= len(v) {
+			switch string(v[i+2 : i+6]) {
+			case "003c", "003e", "0026", "003C", "003E":
+				n -= 5 // six bytes for one
+			case "2028", "2029":
+				n -= 3 // six bytes for three
+			}
+			i += 5
+			continue
+		}
+		i++ // a two-byte escape: \" \\ \n...
+	}
+	return n
 }
 
 // Merge is what a machine keeps of an entry it had (have; nil: none) and

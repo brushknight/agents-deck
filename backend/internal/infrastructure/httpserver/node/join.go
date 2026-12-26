@@ -212,7 +212,7 @@ func (m *Manager) ServeLeave(w http.ResponseWriter, r *http.Request, d devices.D
 		return
 	}
 	if b.Why == leaveRemoved {
-		m.ResetFeed(d.Name + " removed this machine from its workspace")
+		_ = m.ResetFeed(d.Name + " removed this machine from its workspace")
 	}
 	w.WriteHeader(http.StatusNoContent)
 }
@@ -278,6 +278,13 @@ func (m *Manager) Join(ctx context.Context, address, code string) (Machine, erro
 		return Machine{}, errorf("%s has this machine's name, %q: give one of them another name (machineName in config.json)", addr, m.Name)
 	}
 
+	// The shared feed: kept and merged into the workspace, unless it is a
+	// copy left from a workspace this machine has left (decided before the
+	// machine is known here, so the link can't push the old copy first).
+	if err := m.feedForJoin(); err != nil {
+		return Machine{}, err
+	}
+
 	// 2. Join with the code.
 	keyPEM, csrPEM, err := newKeyAndCSR(m.Name)
 	if err != nil {
@@ -318,7 +325,6 @@ func (m *Manager) Join(ctx context.Context, address, code string) (Machine, erro
 		return Machine{}, fmt.Errorf("joining %s didn't finish: %w", x.Name, err)
 	}
 	m.audit(x.Name, "join", http.StatusOK, "joined its workspace, scope "+string(devices.NodeJoinScope))
-	m.ResetFeed("joined " + x.Name + "'s workspace, whose shared feed it takes")
 	log.Printf("node: joined %s at %s", x.Name, addr)
 	return x, nil
 }
@@ -353,7 +359,7 @@ func (m *Manager) Leave(ctx context.Context) (names []string, err error) {
 		}
 		names = append(names, x.Name)
 	}
-	m.ResetFeed("left the workspace")
+	_ = m.ResetFeed("left the workspace")
 	return names, nil
 }
 
@@ -451,8 +457,11 @@ func get(ctx context.Context, c *http.Client, url string, out any) (*http.Respon
 }
 
 func post(ctx context.Context, c *http.Client, url string, in, out any) (*http.Response, error) {
-	b, _ := json.Marshal(in)
-	req, _ := http.NewRequestWithContext(ctx, http.MethodPost, url, bytes.NewReader(b))
+	var buf bytes.Buffer
+	enc := json.NewEncoder(&buf)
+	enc.SetEscapeHTML(false) // "<" as one byte: the shared feed's batches are sized that way
+	_ = enc.Encode(in)
+	req, _ := http.NewRequestWithContext(ctx, http.MethodPost, url, &buf)
 	req.Header.Set("Content-Type", "application/json")
 	return do(c, req, out)
 }

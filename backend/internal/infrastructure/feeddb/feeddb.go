@@ -13,6 +13,7 @@
 //
 //	meta(k, v)       epoch, seq (the last change's number), schema, horizon
 //	                 (the latest removal among collected tombstones, JSON)
+//	                 and horizon_seq (the newest collected tombstone's seq)
 //	entries(...)     one row per entry (replica.Entry), seq indexed
 //	peers(name, ...) per other machine: what it confirmed (acked), and what
 //	                 this machine has of its copy (recv_epoch, recv_seq)
@@ -189,13 +190,25 @@ func horizonOf(q querier) (clock.Timestamp, error) {
 	return t, json.Unmarshal([]byte(v), &t)
 }
 
-func seqOf(q querier) (int64, error) {
-	v, _, err := getMeta(q, "seq")
+func seqOf(q querier) (int64, error) { return metaInt(q, "seq") }
+
+func metaInt(q querier, k string) (int64, error) {
+	v, _, err := getMeta(q, k)
 	if err != nil {
 		return 0, err
 	}
 	n, _ := strconv.ParseInt(v, 10, 64)
 	return n, nil
+}
+
+// HorizonSeq is the seq of the newest collected tombstone.
+func (d *DB) HorizonSeq() (int64, error) { return metaInt(d.db, "horizon_seq") }
+
+// Orphaned says whether this copy knows of other machines' copies.
+func (d *DB) Orphaned() (bool, error) {
+	var n int
+	err := d.db.QueryRow(`SELECT (SELECT count(*) FROM peers) + (SELECT count(*) FROM retired)`).Scan(&n)
+	return n > 0, err
 }
 
 // Close closes the file.
@@ -218,7 +231,7 @@ func (d *DB) NewEpoch() error {
 // Reset drops every entry and everything known of other machines, and
 // names the copy anew. The change numbers go on from where they were.
 func (d *DB) Reset() error {
-	return d.renew(`DELETE FROM entries; DELETE FROM peers; DELETE FROM retired; DELETE FROM meta WHERE k = 'horizon'`)
+	return d.renew(`DELETE FROM entries; DELETE FROM peers; DELETE FROM retired; DELETE FROM meta WHERE k IN ('horizon', 'horizon_seq')`)
 }
 
 // renew runs stmt and sets a new epoch, in one transaction.
@@ -334,7 +347,7 @@ func (d *DB) Merge(entries []replica.Entry, from *repository.FeedSource) (int, e
 		return 0, err
 	}
 	var horizon clock.Timestamp
-	if from != nil {
+	if from != nil && from.CheckStale {
 		if horizon, err = horizonOf(tx); err != nil {
 			return 0, err
 		}
@@ -352,7 +365,7 @@ func (d *DB) Merge(entries []replica.Entry, from *repository.FeedSource) (int, e
 		case !errors.Is(err, sql.ErrNoRows):
 			return 0, err
 		}
-		if from != nil && replica.Stale(prev, in, horizon) {
+		if from != nil && from.CheckStale && replica.Stale(prev, in, horizon) {
 			from.Skipped++
 			continue
 		}
@@ -484,6 +497,7 @@ func (d *DB) Collect(seen int64, drop func(e replica.Entry) bool) (int, error) {
 	}
 	var ids []int64
 	var horizon clock.Timestamp
+	var horizonSeq int64
 	for rows.Next() {
 		var rowid int64
 		var e replica.Entry
@@ -499,6 +513,7 @@ func (d *DB) Collect(seen int64, drop func(e replica.Entry) bool) (int, error) {
 			if horizon.Before(e.Last()) {
 				horizon = e.Last()
 			}
+			horizonSeq = max(horizonSeq, seq)
 		}
 	}
 	if err := rows.Err(); err != nil {
@@ -519,6 +534,15 @@ func (d *DB) Collect(seen int64, drop func(e replica.Entry) bool) (int, error) {
 		if old.Before(horizon) {
 			b, _ := json.Marshal(horizon)
 			if err := setMeta(tx, "horizon", string(b)); err != nil {
+				return 0, err
+			}
+		}
+		oldSeq, err := metaInt(tx, "horizon_seq")
+		if err != nil {
+			return 0, err
+		}
+		if horizonSeq > oldSeq {
+			if err := setMeta(tx, "horizon_seq", strconv.FormatInt(horizonSeq, 10)); err != nil {
 				return 0, err
 			}
 		}

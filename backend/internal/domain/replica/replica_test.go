@@ -234,3 +234,21 @@ func TestEntryJSON(t *testing.T) {
 		t.Fatalf("round trip: %+v %v", back, err)
 	}
 }
+
+func TestValueSizeCountsHTMLEscapesAsCharacters(t *testing.T) {
+	for v, want := range map[string]int{
+		`"<a>&"`:                6,
+		`"\u003ca\u003e\u0026"`: 6,
+		`"\u2028"`:              5, // three bytes of UTF-8, and the quotes
+		`"\\u003c"`:             9, // an escaped backslash, then text: not shortened
+		`"\"x"`:                 5,
+	} {
+		if got := ValueSize([]byte(v)); got != want {
+			t.Errorf("%s: %d, want %d", v, got, want)
+		}
+	}
+	escaped, _ := json.Marshal(strings.Repeat("<", MaxValue-2))
+	if err := Check(Entry{Kind: Register, Collection: "c", Key: "k", Stamp: ts(1, 0, "a"), Value: escaped}); err != nil {
+		t.Fatalf("a value at the limit, escaped: %v", err)
+	}
+}

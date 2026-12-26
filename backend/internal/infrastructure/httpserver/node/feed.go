@@ -31,14 +31,19 @@ package node
 // doesn't turn the link loop into a 1-second retry. Each is logged once.
 //
 // Leaving a workspace resets the feed (ResetFeed): on Leave, when another
-// machine says it removed this one, and on Join. A copy kept across a
-// leave would bring back, on rejoining, what the others deleted and
-// collected meanwhile, and carry one workspace's state into another.
+// machine says it removed this one, and when a machine answers 410 (it
+// forgot this machine's copy: removed while out of reach). A copy kept
+// across a leave would bring back, on rejoining, what the others deleted
+// and collected meanwhile, and carry one workspace's state into another.
+// Joining keeps the feed and merges it into the workspace (any machine may
+// be the one that joins), unless it is a copy left from a workspace this
+// machine has left (feedForJoin).
 
 import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"log"
 	"net/http"
@@ -106,6 +111,12 @@ func (m *Manager) pushFeed(ctx context.Context, name string) (int, error) {
 			case code == http.StatusConflict:
 				m.feedPaused(name, err)
 				return sent, nil
+			case code == http.StatusGone:
+				// It forgot this machine's copy: this machine was removed
+				// while out of reach, and joined again. Start over; the
+				// others send everything back.
+				_ = m.ResetFeed(name + " no longer takes this machine's copy of the feed (removed while out of reach)")
+				return sent, nil
 			case code >= 400 && code < 500:
 				m.feedRefused(name, code, err)
 				return sent, nil
@@ -159,21 +170,45 @@ func (m *Manager) feedRefused(name string, code int, err error) {
 
 // ResetFeed empties this machine's shared feed and starts a new copy
 // (feed.Service.Reset), saying why in the log. The hook for every way this
-// machine leaves a workspace or enters one: Leave, being removed (POST
-// /node/v1/leave with "why": "removed"), and Join call it; the membership
-// PRs (introductions, removal reaching every member) call it from their
-// own paths when this machine itself leaves, is removed, or joins from
-// outside. Never for another machine leaving: that is Feed.Forget, through
-// forget.
-func (m *Manager) ResetFeed(why string) {
+// machine itself leaves a workspace: Leave, being removed (POST
+// /node/v1/leave with "why": "removed"), a 410 to a push, and a join with
+// a copy left from an earlier workspace (feedForJoin) call it; the
+// membership PRs (introductions, removal reaching every member) call it
+// from their own paths when this machine leaves or is removed. Never for
+// another machine leaving: that is Feed.Forget, through forget.
+func (m *Manager) ResetFeed(why string) error {
 	if m.Feed == nil {
-		return
+		return nil
 	}
 	if err := m.Feed.Reset(); err != nil {
 		log.Printf("node: the shared feed was not emptied (%s): %v", why, err)
-		return
+		return err
 	}
 	log.Printf("node: the shared feed starts empty: %s", why)
+	return nil
+}
+
+// feedForJoin decides about the feed before this machine joins a
+// workspace. It is kept, and merged into the workspace, unless it is left
+// from a workspace this machine has since left: no machine is in this
+// one's workspace now, yet the feed knows of other machines' copies. That
+// copy is emptied first; if it can't be, the join is refused, rather than
+// bring the old workspace's state, deletions undone, into this one.
+func (m *Manager) feedForJoin() error {
+	if m.Feed == nil || len(m.List()) > 0 {
+		return nil
+	}
+	old, err := m.Feed.Orphaned()
+	if err != nil {
+		return fmt.Errorf("the shared feed can't be read, so this machine doesn't join: %w", err)
+	}
+	if !old {
+		return nil
+	}
+	if err := m.ResetFeed("joining a workspace with a copy left from one this machine left"); err != nil {
+		return fmt.Errorf("the shared feed left from an earlier workspace couldn't be emptied, so this machine doesn't join: %w", err)
+	}
+	return nil
 }
 
 // feedPaused logs, once per pause, that a machine refused this machine's
