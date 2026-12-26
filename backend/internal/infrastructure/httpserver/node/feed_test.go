@@ -2,6 +2,7 @@ package node
 
 import (
 	"context"
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
@@ -146,6 +147,61 @@ func TestFeedGoesToAMachineThatRestartsWithOne(t *testing.T) {
 	}
 	if batches.Load() == 0 {
 		t.Fatal("the feed didn't go to attic after it restarted with one")
+	}
+}
+
+// A machine that comes back on another version is sent the whole feed
+// again, once: its merge rules may differ (replica.Rules). One that only
+// restarted gets only what it misses.
+func TestFeedGoesAgainToAMachineOnANewVersion(t *testing.T) {
+	var version atomic.Value
+	version.Store("1.0.0")
+	var started atomic.Int64
+	started.Store(1000)
+	var seq atomic.Int64
+	ts := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case strings.HasSuffix(r.URL.Path, "/node/v1/hello"):
+			writeJSON(w, http.StatusOK, Hello{Name: "attic", Version: version.Load().(string), Started: started.Load()})
+		case strings.HasSuffix(r.URL.Path, "/node/v1/feed"):
+			var b feed.Batch
+			_ = json.NewDecoder(r.Body).Decode(&b)
+			seq.Store(b.Upto)
+			writeJSON(w, http.StatusOK, feedAnswer{Epoch: b.Epoch, Seq: b.Upto})
+		}
+	}))
+	t.Cleanup(ts.Close)
+	m, _ := feedSender(t, http.StatusOK)
+	if err := m.put(Machine{Name: "attic", Address: strings.TrimPrefix(ts.URL, "https://"), Cert: "x"}); err != nil {
+		t.Fatal(err)
+	}
+	m.peer("attic").client, m.peer("attic").clientCert = ts.Client(), "x"
+	ctx := context.Background()
+	push := func() int {
+		t.Helper()
+		if err := m.beat(ctx, "attic"); err != nil {
+			t.Fatal(err)
+		}
+		n, err := m.pushFeed(ctx, "attic")
+		if err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
+	if n := push(); n != 1 {
+		t.Fatalf("first push sent %d entries, want 1", n)
+	}
+	started.Store(2000) // a restart, same version
+	if n := push(); n != 0 {
+		t.Fatalf("after a restart on the same version %d entries went again", n)
+	}
+	version.Store("1.1.0")
+	started.Store(3000)
+	if n := push(); n != 1 {
+		t.Fatalf("after an update %d entries went, want the whole feed (1)", n)
+	}
+	if n := push(); n != 0 {
+		t.Fatalf("the whole feed went again at the next heartbeat (%d)", n)
 	}
 }
 

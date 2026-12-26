@@ -189,6 +189,13 @@ func ValueSize(v []byte) int {
 	return n
 }
 
+// Rules numbers how entries merge, raised with each change to it: 1, the
+// later stamp wins; 2, map tiles rank first (RankBy). Copies merged under
+// older rules may each hold another winner and never send it again: a
+// feed kept under older rules is sent to every machine again, and takes
+// every machine's in again, once (feed.New).
+const Rules = 2
+
 // Ranker ranks the writes of a collection's registers: the higher rank
 // wins before the stamps are compared (RankBy).
 type Ranker func(Entry) int
