@@ -36,7 +36,12 @@ var (
 	AwayAfter      = 40 * time.Second // this long without word: out of reach
 	BackoffMin     = 1 * time.Second  // reconnecting: the first wait,
 	BackoffMax     = 60 * time.Second // doubling up to this
-	WatchEvery     = time.Second      // how often reachability is looked at
+	// A machine that keeps no shared feed (an older version) is asked again
+	// after FeedRetryMin, doubling up to FeedRetryMax, and at once when its
+	// hello says it restarted or changed version (feed.go).
+	FeedRetryMin = 30 * time.Second
+	FeedRetryMax = 5 * time.Minute
+	WatchEvery   = time.Second // how often reachability is looked at
 )
 
 // AwayWord is what screens say about a machine that can't be reached. Every
@@ -63,6 +68,7 @@ type peer struct {
 	lastOK, heard, awaySince time.Time
 	rtt                      time.Duration
 	version                  string
+	started                  int64 // its hello's Started (0: not said)
 	reachable, asked         bool
 	wake                     chan struct{}
 	client                   *http.Client
@@ -78,10 +84,11 @@ type peer struct {
 	// batches for the clock.
 	feedChecked  bool
 	feedPausedAt time.Time
-	// feedNone: it answered 404 (no feed), skipped until it is reachable
-	// again; feedHoldUntil: it refused a batch (4xx), held until then;
-	// feedRefusedAt: since when it refuses (logged once).
-	feedNone      bool
+	// feedHoldUntil: it answered 404 (no feed: feedNoneWait, doubling) or
+	// refused a batch (4xx: BackoffMax), held until then, or until its
+	// hello says it restarted or changed version, or it comes back from out
+	// of reach; feedRefusedAt: since when it refuses (logged once).
+	feedNoneWait  time.Duration
 	feedHoldUntil time.Time
 	feedRefusedAt time.Time
 }
@@ -90,20 +97,22 @@ type peer struct {
 // link's goroutines never read the shared ones.
 type timings struct {
 	heartbeat, away, backoffMin, backoffMax, watch, ask time.Duration
+	feedRetryMin, feedRetryMax                          time.Duration
 }
 
 func current() timings {
-	return timings{HeartbeatEvery, AwayAfter, BackoffMin, BackoffMax, WatchEvery, AskAfter}
+	return timings{HeartbeatEvery, AwayAfter, BackoffMin, BackoffMax, WatchEvery, AskAfter, FeedRetryMin, FeedRetryMax}
 }
 
 // linkState is the link's part of the Manager.
 type linkState struct {
-	tm     timings // set by Run before anything starts
-	lmu    sync.Mutex
-	peers  map[string]*peer
-	events notifier.Notifier // the deck's (SetNotifier); nil: nobody hears
-	OnAway func() string     // config.json "onAway"; nil: DefaultOnAway
-	hlc    *clock.HLC        // this machine's clock (clock.go); lmu guards the pointer, not the clock
+	tm      timings // set by Run before anything starts
+	lmu     sync.Mutex
+	peers   map[string]*peer
+	events  notifier.Notifier // the deck's (SetNotifier); nil: nobody hears
+	OnAway  func() string     // config.json "onAway"; nil: DefaultOnAway
+	hlc     *clock.HLC        // this machine's clock (clock.go); lmu guards the pointer, not the clock
+	started time.Time         // when this machine's link started (Hello.Started)
 }
 
 func (m *Manager) peer(name string) *peer {
@@ -170,6 +179,9 @@ func (m *Manager) Run(ctx context.Context) {
 	m.lmu.Lock()
 	m.tm = current()
 	tm := m.tm
+	if m.started.IsZero() {
+		m.started = m.clock()
+	}
 	m.lmu.Unlock()
 	running := map[string]context.CancelFunc{}
 	t := time.NewTicker(tm.watch)
@@ -278,7 +290,12 @@ func (m *Manager) beat(ctx context.Context, name string) error {
 	received, rtt := m.clock(), time.Since(start)
 	m.lmu.Lock()
 	p := m.peer(name)
-	p.lastOK, p.rtt, p.version = received, rtt, h.Version
+	if (p.version != "" && h.Version != p.version) || (p.started != 0 && h.Started != p.started) {
+		// It restarted, perhaps on another version: what was held back
+		// from it (it had no feed, or refused a batch) goes again now.
+		p.feedHoldUntil, p.feedNoneWait, p.feedChecked = time.Time{}, 0, false
+	}
+	p.lastOK, p.rtt, p.version, p.started = received, rtt, h.Version, h.Started
 	m.lmu.Unlock()
 	m.noteClock(name, h, sent, received, rtt)
 	m.watch()
@@ -332,7 +349,7 @@ func (m *Manager) watch() {
 				p.awaySince, p.asked = time.Time{}, false
 				log.Printf("node: %s is reachable", name)
 			} else {
-				p.feedChecked, p.feedNone = false, false // back later: check where it is first, and whether it has a feed
+				p.feedChecked, p.feedHoldUntil, p.feedNoneWait = false, time.Time{}, 0 // back later: check where it is first, and whether it has a feed
 				p.awaySince = last
 				if last.IsZero() {
 					p.awaySince = now

@@ -47,7 +47,7 @@ func withRecords(t *testing.T, d *deck) deckRecords {
 	if err != nil {
 		t.Fatal(err)
 	}
-	pb, pos, err := records.OpenPositions(f, ids)
+	pb, pos, err := records.OpenPositions(f, ids, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -349,6 +349,32 @@ func (s *Service) List(collection string) (map[string]json.RawMessage, error) {
 	return out, nil
 }
 
+// Stamped is a register's value and when it was written.
+type Stamped struct {
+	Value json.RawMessage
+	Stamp clock.Timestamp
+}
+
+// ListStamped is List with when each register was written.
+func (s *Service) ListStamped(collection string) (map[string]Stamped, error) {
+	if err := s.inHook(afterReset, readInOnReset); err != nil {
+		return nil, err
+	}
+	s.gate.RLock()
+	defer s.gate.RUnlock()
+	es, err := s.repo.Registers(collection)
+	if err != nil {
+		return nil, err
+	}
+	out := map[string]Stamped{}
+	for _, e := range es {
+		if !e.Deleted {
+			out[e.Key] = Stamped{Value: e.Value, Stamp: e.Stamp}
+		}
+	}
+	return out, nil
+}
+
 // ---- sets --------------------------------------------------------------------------------------
 
 // Add puts elem in the set (collection, key). Every add is its own entry
