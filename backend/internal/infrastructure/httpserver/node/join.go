@@ -131,6 +131,25 @@ func (m *Manager) ServeJoin(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusConflict, fmt.Sprintf("a machine called %q is linked with %s already, with another CA: remove it there first (agentctl machines remove %s)", req.Name, m.Name, req.Name))
 		return
 	}
+	if by != "" && m.isRemoved(req.Name) {
+		// Removed since it was introduced: a token doesn't bring it back
+		// (removal.go); only a fresh join with a code does.
+		m.audit(req.Name, "join", http.StatusConflict, "refused: removed from the workspace since it was introduced")
+		writeErr(w, http.StatusConflict, fmt.Sprintf("%q was removed from the workspace: only a new join code brings it back", req.Name))
+		return
+	}
+	if by == "" {
+		// applyRemovals waits while a fresh join replaces a removal: it would
+		// drop the new device before revive's record is in.
+		m.removing.Lock()
+		defer m.removing.Unlock()
+		if len(m.List()) == 0 {
+			// Linked with nobody: this machine's own removal from an
+			// earlier workspace goes (it would hand it to the new member).
+			// The removals of others stay, for them to learn of.
+			m.dropOwnRemoval()
+		}
+	}
 	cert, certPEM, err := m.CA.SignCSR(req.Name, []byte(req.CSR))
 	if err != nil {
 		writeErr(w, http.StatusBadRequest, err.Error())
@@ -142,6 +161,16 @@ func (m *Manager) ServeJoin(w http.ResponseWriter, r *http.Request) {
 		}
 		writeErr(w, http.StatusConflict, err.Error())
 		return
+	}
+	if by == "" {
+		// A fresh join with a code: a record newer than the machine's
+		// removal, before it is linked, so the removal isn't applied to it
+		// (removal.go).
+		if err := m.revive(req.Name, req.CA, nil); err != nil {
+			_ = m.Devices.Remove(req.Name)
+			writeErr(w, http.StatusInternalServerError, err.Error())
+			return
+		}
 	}
 	keyPEM, csrPEM, err := newKeyAndCSR(m.Name)
 	if err != nil {
@@ -208,6 +237,13 @@ func (m *Manager) ServeJoinFinish(w http.ResponseWriter, r *http.Request, d devi
 		writeErr(w, http.StatusBadRequest, "that certificate isn't for the key this machine asked about, or isn't from "+d.Name+"'s CA")
 		return
 	}
+	if m.isRemoved(d.Name) {
+		// Removed while its join was under way (the removal came between
+		// join and join/finish): not linked, and nobody is told of it.
+		_ = m.forget(d.Name, "removed from the workspace before its join finished")
+		writeErr(w, http.StatusConflict, d.Name+" was removed from the workspace before its join finished")
+		return
+	}
 	x.Cert = b.Cert
 	if err := m.put(x); err != nil {
 		writeErr(w, http.StatusInternalServerError, err.Error())
@@ -228,7 +264,8 @@ func (m *Manager) ServeHello(w http.ResponseWriter, r *http.Request, d devices.D
 }
 
 // ServeLeave: POST /node/v1/leave: the calling machine removed this one, or
-// left; it is forgotten here too.
+// left; it is forgotten here too. A removal of this machine comes as a
+// record first (removal.go): that one makes it leave every member.
 func (m *Manager) ServeLeave(w http.ResponseWriter, r *http.Request, d devices.Device) {
 	if err := m.forget(d.Name, "left the workspace (told by "+d.Name+")"); err != nil {
 		writeErr(w, http.StatusServiceUnavailable, err.Error())
@@ -260,6 +297,7 @@ func (m *Manager) forgetWith(name, why string, keepIntros bool) error {
 		return fmt.Errorf("%s's certificate no longer works here, but it is still listed: %w", name, err)
 	}
 	m.forgetRemote(name)
+	m.dropClient(name)
 	m.dropMember(name)
 	if !keepIntros {
 		m.forgetIntros(name)
@@ -295,6 +333,10 @@ func (m *Manager) Join(ctx context.Context, address, code string) (Machine, erro
 		}
 		return Machine{}, errorf("this machine is in a workspace already (with %s): run `agentctl machines leave` first; a member's code joins this machine to every member", strings.Join(names, ", "))
 	}
+	// Linked with nobody: what is left of an earlier workspace (its own
+	// removal, introductions) goes; the new one's list comes with the link.
+	m.wipeMembers()
+	m.clearIntros()
 
 	// 1. Its CA, checked against the code; its listener must be signed by it.
 	var ca caAnswer
@@ -382,38 +424,18 @@ func (m *Manager) joinWith(ctx context.Context, addr, name string, theirCA *x509
 		_ = m.forgetWith(x.Name, "join didn't finish: "+err.Error(), introducedBy != "")
 		return Machine{}, &finishError{fmt.Errorf("joining %s didn't finish: %w", x.Name, err)}
 	}
+	// Its clock first, so this machine's own record is dated after
+	// everything the member has seen (a removal of this machine among it):
+	// a clock behind would date it before (removal.go). One hello; a
+	// machine from before clocks sends none, and nothing is observed.
+	var hello Hello
+	hctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	if _, err := get(hctx, client, base+"/node/v1/hello", &hello); err == nil && !hello.Clock.IsZero() {
+		_, _ = m.HLC().Observe(hello.Clock)
+	}
+	cancel()
 	m.ensureSelf()
 	return x, nil
-}
-
-// Remove takes a machine out of the workspace here and tells it, when it can
-// be reached, so it forgets this one too.
-func (m *Manager) Remove(ctx context.Context, name string) (told bool, err error) {
-	x, ok := m.Get(name)
-	if !ok {
-		return false, fmt.Errorf("no machine called %q: agentctl machines lists them", name)
-	}
-	if c, err := m.Client(x); err == nil {
-		cctx, cancel := context.WithTimeout(ctx, 5*time.Second)
-		_, err = post(cctx, c, "https://"+x.Address+"/node/v1/leave", struct{}{}, nil)
-		cancel()
-		told = err == nil
-	}
-	return told, m.forget(name, "removed here")
-}
-
-// Leave takes this machine out of the workspace: every machine is told,
-// when it can be reached, and forgotten here.
-func (m *Manager) Leave(ctx context.Context) (names []string, err error) {
-	for _, x := range m.List() {
-		if _, err := m.Remove(ctx, x.Name); err != nil {
-			return names, err
-		}
-		names = append(names, x.Name)
-	}
-	m.clearMembers()
-	m.clearIntros()
-	return names, nil
 }
 
 // Client calls a machine: its listener is checked against its CA (pinned,

@@ -21,6 +21,8 @@ package node
 //     CA pinned). The rest is skipped and comes again once this machine is
 //     linked with the writer. A record that names another CA for a machine
 //     this one is linked with is refused, whoever signed it.
+//   - A removal is a record too (removal.go): it is taken only from a
+//     writer with admin scope here, or from the removed machine itself.
 //   - The list says who is a member; trust stays pairwise. Being in the list
 //     gives a machine no access anywhere: only a node certificate does, from
 //     a join with a code or an introduction token (introduce.go).
@@ -61,6 +63,15 @@ type workspaceState struct {
 	sent    map[string]membersSent      // machine → what this machine last sent it
 	intros  *introFile                  // nil: not read yet (introduce.go)
 	wake    chan struct{}               // a new token to use (introduce.go)
+	// removing: applyRemovals runs (removal.go).
+	removing sync.Mutex
+	// OnLeft runs when this machine leaves the workspace or is removed
+	// (removal.go, onLeft); nil: nothing.
+	OnLeft func(why string)
+	// left: the CAs of the machines this one was linked with when it left
+	// (removal.go, left.json); nil: not read yet.
+	left     []string
+	leftDone bool // it left since it started (left.json may not be written)
 }
 
 // membersSent: the digest last sent to a machine, when, and the digest it
@@ -106,21 +117,35 @@ func (m *Manager) saveMembers() error {
 }
 
 // Members is the member list, by name: this machine and every other member
-// it knows of, linked here or not yet.
+// it knows of, linked here or not yet. Removed machines aren't in it.
 func (m *Manager) Members() []workspace.Member {
 	m.wmu.Lock()
 	defer m.wmu.Unlock()
-	return workspace.Sorted(m.loadMembers())
+	return workspace.Live(m.loadMembers())
+}
+
+// Removals is the removals the list keeps, by name.
+func (m *Manager) Removals() []workspace.Member {
+	m.wmu.Lock()
+	defer m.wmu.Unlock()
+	var out []workspace.Member
+	for _, r := range workspace.Sorted(m.loadMembers()) {
+		if r.Removed {
+			out = append(out, r)
+		}
+	}
+	return out
 }
 
 // record writes and signs a record about a machine, by this machine.
-func (m *Manager) record(name, caPEM string, addresses []string) (workspace.Member, error) {
+// fresh: this machine took it in with a join code (workspace.Undoes).
+func (m *Manager) record(name, caPEM string, addresses []string, fresh bool) (workspace.Member, error) {
 	ca, err := parseCert([]byte(caPEM))
 	if err != nil {
 		return workspace.Member{}, fmt.Errorf("%s's CA: %w", name, err)
 	}
 	r := workspace.Member{Name: name, CAFingerprint: pki.Fingerprint(ca.Raw), CA: caPEM,
-		Addresses: cleanAddresses(addresses), AddedBy: m.Name, Added: m.HLC().Now()}
+		Addresses: cleanAddresses(addresses), Fresh: fresh, AddedBy: m.Name, Added: m.HLC().Now()}
 	if r.Sig, err = m.CA.Sign(pki.PurposeMember, r.Signed()); err != nil {
 		return workspace.Member{}, err
 	}
@@ -137,8 +162,8 @@ func (m *Manager) announced() []string {
 
 // addMember writes a record about a machine (this one, or one it took in)
 // and keeps it.
-func (m *Manager) addMember(name, caPEM string, addresses []string) (workspace.Member, error) {
-	r, err := m.record(name, caPEM, addresses)
+func (m *Manager) addMember(name, caPEM string, addresses []string, fresh bool) (workspace.Member, error) {
+	r, err := m.record(name, caPEM, addresses, fresh)
 	if err != nil {
 		return r, err
 	}
@@ -155,7 +180,7 @@ func (m *Manager) ensureSelf() {
 	if ok {
 		return
 	}
-	if _, err := m.addMember(m.Name, string(m.CA.PEM), m.announced()); err != nil {
+	if _, err := m.addMember(m.Name, string(m.CA.PEM), m.announced(), false); err != nil {
 		log.Printf("node: this machine's member record not kept: %v", briefErr(err))
 	}
 }
@@ -163,7 +188,17 @@ func (m *Manager) ensureSelf() {
 // takeMember merges one record, after checking its signature against its
 // writer's CA: this machine's own, or the CA pinned for a machine it is
 // linked with. A writer this machine isn't linked with: errUnknownWriter.
-func (m *Manager) takeMember(r workspace.Member) (bool, error) {
+// A removal also needs a writer with admin scope here, or the removed
+// machine itself (it left): else errNotAdmin.
+func (m *Manager) takeMember(r workspace.Member) (bool, error) { return m.take(r, false) }
+
+// errRemovedHere: the list holds a removal of the machine a record is for
+// (take with unlessRemoved).
+var errRemovedHere = errors.New("removed from the workspace")
+
+// take is takeMember; unlessRemoved refuses the record while the list
+// holds a removal of its name, checked under the same lock as the write.
+func (m *Manager) take(r workspace.Member, unlessRemoved bool) (bool, error) {
 	if err := workspace.Check(r); err != nil {
 		return false, err
 	}
@@ -186,6 +221,9 @@ func (m *Manager) takeMember(r workspace.Member) (bool, error) {
 	if err := pki.Verify(writer, pki.PurposeMember, r.Signed(), r.Sig); err != nil {
 		return false, err
 	}
+	if r.Removed {
+		return m.takeRemoval(r)
+	}
 	ca, err := parseCert([]byte(r.CA))
 	if err != nil || !ca.IsCA || pki.Fingerprint(ca.Raw) != r.CAFingerprint {
 		return false, errors.New("the record's CA doesn't match its fingerprint")
@@ -203,6 +241,9 @@ func (m *Manager) takeMember(r workspace.Member) (bool, error) {
 	m.wmu.Lock()
 	defer m.wmu.Unlock()
 	list := m.loadMembers()
+	if have, ok := list[r.Name]; unlessRemoved && ok && have.Removed {
+		return false, errRemovedHere
+	}
 	changed, err := workspace.Merge(list, r, pinned)
 	if errors.Is(err, workspace.ErrFull) && workspace.Evict(list, func(n string) bool { return linked[n] }) {
 		// A full list never refuses a record: a member that isn't linked
@@ -218,6 +259,37 @@ func (m *Manager) takeMember(r workspace.Member) (bool, error) {
 	return true, nil
 }
 
+// takeRemoval merges a removal whose signature was checked.
+func (m *Manager) takeRemoval(r workspace.Member) (bool, error) {
+	if r.AddedBy != m.Name && r.AddedBy != r.Name {
+		d, ok := m.Devices.Get(r.AddedBy)
+		if !ok || d.Kind != devices.Node || d.Scope != access.Admin {
+			return false, errNotAdmin
+		}
+	}
+	if r.Added.Before(m.removedHorizon()) {
+		return false, nil // pruned here already
+	}
+	m.wmu.Lock()
+	changed, err := workspace.Merge(m.loadMembers(), r, "")
+	if changed {
+		if err := m.saveMembers(); err != nil {
+			log.Printf("node: %s not saved: %v", membersFile, briefErr(err))
+		}
+	}
+	m.wmu.Unlock()
+	if err != nil || !changed {
+		return false, err
+	}
+	_, _ = m.HLC().Observe(r.Added) // what this machine writes next is newer
+	m.forgetIntros(r.Name)
+	if r.AddedBy != m.Name {
+		log.Printf("node: %s was removed from the workspace by %s", r.Name, r.AddedBy)
+	}
+	m.wakeAll()
+	return true, nil
+}
+
 // errTooNew: a record written further ahead than any clock may be.
 var errTooNew = errors.New("the record is dated further ahead than any clock may be")
 
@@ -227,9 +299,10 @@ var errNotItsWriter = errors.New("written by neither the member nor the machine 
 
 // mayWrite says whether a record arriving in another machine's list is one
 // this machine takes: written by the member itself, by this machine, or by
-// a machine that introduced the member here.
+// a machine that introduced the member here. A removal is taken from any
+// writer with admin scope here (takeRemoval).
 func (m *Manager) mayWrite(r workspace.Member) bool {
-	if r.Self() || r.AddedBy == m.Name {
+	if r.Self() || r.AddedBy == m.Name || r.Removed { // a removal has its own rule (takeRemoval)
 		return true
 	}
 	if r.Name == m.Name {
@@ -242,14 +315,13 @@ func (m *Manager) mayWrite(r workspace.Member) bool {
 // with (yet): skipped, not refused.
 var errUnknownWriter = errors.New("written by a machine this one isn't linked with")
 
-// dropMember takes a machine out of the list here (it was removed here).
-// Another member may send its record again until removal reaches every
-// member (P4).
+// dropMember takes a machine's record out of the list here (it is
+// forgotten here). A removal stays: it keeps older records out.
 func (m *Manager) dropMember(name string) {
 	m.wmu.Lock()
 	defer m.wmu.Unlock()
 	list := m.loadMembers()
-	if _, ok := list[name]; !ok {
+	if r, ok := list[name]; !ok || r.Removed {
 		return
 	}
 	delete(list, name)
@@ -257,12 +329,43 @@ func (m *Manager) dropMember(name string) {
 	_ = m.saveMembers()
 }
 
-// clearMembers empties the list (this machine left the workspace).
+// clearMembers empties the list (this machine left the workspace). Only this machine's own removal stays, to answer
+// the members that ask (ServeRemoved).
 func (m *Manager) clearMembers() {
 	m.wmu.Lock()
 	defer m.wmu.Unlock()
+	self, removed := m.loadMembers()[m.Name]
+	m.members, m.sent = map[string]workspace.Member{}, nil
+	if removed && self.Removed {
+		m.members[m.Name] = self
+		if err := m.saveMembers(); err == nil {
+			return
+		}
+	}
+	_ = os.Remove(filepath.Join(m.stateDir(), membersFile))
+}
+
+// wipeMembers empties the list whole: this machine joins a workspace with
+// a code, and starts from that workspace's list.
+func (m *Manager) wipeMembers() {
+	m.wmu.Lock()
+	defer m.wmu.Unlock()
+	m.forgetLeftCAs()
 	m.members, m.sent = map[string]workspace.Member{}, nil
 	_ = os.Remove(filepath.Join(m.stateDir(), membersFile))
+}
+
+// dropOwnRemoval forgets this machine's own removal and left.json: it
+// starts a workspace again by taking a machine in. Other records stay.
+func (m *Manager) dropOwnRemoval() {
+	m.wmu.Lock()
+	defer m.wmu.Unlock()
+	m.forgetLeftCAs()
+	list := m.loadMembers()
+	if r, ok := list[m.Name]; ok && r.Removed {
+		delete(list, m.Name)
+		_ = m.saveMembers()
+	}
 }
 
 type membersPush struct {
@@ -281,7 +384,7 @@ func (m *Manager) ServeMembers(w http.ResponseWriter, r *http.Request, from devi
 		return
 	}
 	var in membersPush
-	if err := json.NewDecoder(io.LimitReader(r.Body, 1<<20)).Decode(&in); err != nil || len(in.Members) > 2*workspace.MaxMembers {
+	if err := json.NewDecoder(io.LimitReader(r.Body, 1<<20)).Decode(&in); err != nil || len(in.Members) > 2*(workspace.MaxMembers+workspace.MaxRemoved) {
 		writeErr(w, http.StatusBadRequest, "bad json")
 		return
 	}

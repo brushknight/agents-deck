@@ -123,7 +123,7 @@ func TestRefusedIntroductionKeepsNoRecord(t *testing.T) {
 	from := linkAs(t, member, introducer, access.Admin)
 	linkAs(t, member, testManager(t, "garage"), access.Admin) // garage, linked with its CA
 	other := testCA(t, t.TempDir(), "garage")                 // another garage
-	r, err := introducer.record("garage", string(other.PEM), nil)
+	r, err := introducer.record("garage", string(other.PEM), nil, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -168,14 +168,14 @@ func TestFullMemberListMakesRoom(t *testing.T) {
 	m := testManager(t, "studio")
 	m.ensureSelf()
 	for i := range workspace.MaxMembers - 1 {
-		if _, err := m.addMember(fmt.Sprintf("old-%02d", i), string(testCA(t, t.TempDir(), "x").PEM), nil); err != nil {
+		if _, err := m.addMember(fmt.Sprintf("old-%02d", i), string(testCA(t, t.TempDir(), "x").PEM), nil, false); err != nil {
 			t.Fatal(err)
 		}
 	}
 	if n := len(m.Members()); n != workspace.MaxMembers {
 		t.Fatalf("%d members", n)
 	}
-	if _, err := m.addMember("garage", string(testCA(t, t.TempDir(), "garage").PEM), nil); err != nil {
+	if _, err := m.addMember("garage", string(testCA(t, t.TempDir(), "garage").PEM), nil, false); err != nil {
 		t.Fatalf("a full list refused a record: %v", err)
 	}
 	names := map[string]bool{}
@@ -193,4 +193,44 @@ func mustJSON(v any) []byte {
 		panic(err)
 	}
 	return b
+}
+
+// A finish the other machine keeps refusing ends the token after a few
+// tries; a finish that failed for want of a connection, or a refusal
+// before finish, is judged as before.
+func TestFinishRefusedAfterAFewTries(t *testing.T) {
+	refused := &finishError{fmt.Errorf("joining studio didn't finish: %w", &statusError{code: http.StatusConflict, msg: "no join in progress"})}
+	offline := &finishError{errors.New("joining studio didn't finish: connection refused")}
+	for fails := 1; fails < maxFinishFails; fails++ {
+		if finishRefused(refused, fails) {
+			t.Fatalf("given up after %d", fails)
+		}
+	}
+	if !finishRefused(refused, maxFinishFails) {
+		t.Fatal("a finish refused every time is tried for good")
+	}
+	if finishRefused(offline, 10) {
+		t.Fatal("a finish without a connection was taken for a refusal")
+	}
+	if finishRefused(&statusError{code: http.StatusUnauthorized}, 10) {
+		t.Fatal("a refusal before finish counted as a finish")
+	}
+}
+
+// The newest held token goes first; tokens out stay under maxIssued in
+// all, the oldest going first.
+func TestNewestTokenFirstAndIssuedCapped(t *testing.T) {
+	now := time.Now()
+	ps := newestFirst([]introToken{{Token: "old", Expires: now}, {Token: "new", Expires: now.Add(time.Hour)}, {Token: "mid", Expires: now.Add(time.Minute)}})
+	if ps[0].Token != "new" || ps[1].Token != "mid" || ps[2].Token != "old" {
+		t.Fatalf("order: %+v", ps)
+	}
+	var ts []issued
+	for i := range maxIssued + 5 {
+		ts = append(ts, issued{Hash: fmt.Sprint(i), Name: fmt.Sprint("m", i)})
+		ts = keepNewest(ts, fmt.Sprint("m", i), maxTokensPerName)
+	}
+	if len(ts) != maxIssued || ts[0].Hash != "5" || ts[len(ts)-1].Hash != fmt.Sprint(maxIssued+4) {
+		t.Fatalf("kept %d, from %s to %s", len(ts), ts[0].Hash, ts[len(ts)-1].Hash)
+	}
 }

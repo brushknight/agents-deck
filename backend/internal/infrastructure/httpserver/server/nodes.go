@@ -24,9 +24,10 @@ import (
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/httpserver/httpapi"
 )
 
-// ServeNode answers /node/v1/ on the device listener. Only the CA and the
-// join itself are served without a certificate (like POST /v1/pair, the
-// code is the key); the rest is for machines that joined: kind node only,
+// ServeNode answers /node/v1/ on the device listener. Only the CA, the
+// join itself (like POST /v1/pair, the code is the key) and a removed
+// machine's question whether it was removed (signed by its CA) are served
+// without a certificate; the rest is for machines that joined: kind node only,
 // every other device gets 403.
 func (s *Server) ServeNode(w http.ResponseWriter, r *http.Request, d devices.Device, paired bool) {
 	if s.Node == nil {
@@ -40,6 +41,9 @@ func (s *Server) ServeNode(w http.ResponseWriter, r *http.Request, d devices.Dev
 		return
 	case "POST /join":
 		s.Node.ServeJoin(w, r)
+		return
+	case "POST /removed":
+		s.Node.ServeRemoved(w, r)
 		return
 	}
 	if !paired || d.Kind != devices.Node {

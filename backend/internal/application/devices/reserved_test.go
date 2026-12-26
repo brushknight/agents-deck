@@ -123,3 +123,33 @@ func TestAddNodeKeepsALinkedMachine(t *testing.T) {
 		t.Fatalf("after joining again: %+v", d)
 	}
 }
+
+// A node from before CAs were kept: joining again keeps its narrowed
+// scope, and BackfillNodeCA fills its CA in, once.
+func TestNodeFromBeforeCAsKeepsItsScope(t *testing.T) {
+	r := &Registry{Path: filepath.Join(t.TempDir(), "devices.json"), Files: filestore.JSON{}}
+	if err := r.AddNode("garage", access.Admin, "01", "aa", ""); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.SetScope("garage", access.Act); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.AddNode("garage", access.Admin, "02", "bb", ""); err != nil {
+		t.Fatal(err)
+	}
+	if d, _ := r.Get("garage"); d.Scope != access.Act {
+		t.Fatalf("scope widened on joining again: %+v", d)
+	}
+	if ch, err := r.BackfillNodeCA("garage", "ca-one"); !ch || err != nil {
+		t.Fatalf("backfill: %v %v", ch, err)
+	}
+	if ch, _ := r.BackfillNodeCA("garage", "ca-two"); ch {
+		t.Fatal("backfill replaced a kept CA")
+	}
+	if ch, err := r.BackfillNodeCA("nobody", "ca-one"); ch || err != nil {
+		t.Fatalf("backfill of an unknown device: %v %v", ch, err)
+	}
+	if err := r.AddNode("garage", access.Admin, "03", "cc", "ca-two"); !errors.Is(err, ErrOtherNode) {
+		t.Fatalf("another CA after the backfill: %v", err)
+	}
+}
