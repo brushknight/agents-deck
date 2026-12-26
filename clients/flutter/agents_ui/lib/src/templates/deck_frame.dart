@@ -4,8 +4,8 @@ import '../atoms/deck_pixels.dart';
 import '../tokens/deck_hud.dart';
 
 /// The deck's layout: the pages on top, the row of page bars under them,
-/// and an optional readout in that row's left corner (the usage, on the
-/// panel). The tiles keep their width and get a little shorter so the bar
+/// and optional readouts in that row's corners (the usage on the left, on
+/// the panel; the machines on the right, with more than one). The tiles keep their width and get a little shorter so the bar
 /// row fits in the same square.
 class DeckFrame extends StatelessWidget {
   const DeckFrame({
@@ -13,6 +13,7 @@ class DeckFrame extends StatelessWidget {
     required this.pages,
     required this.bars,
     this.corner,
+    this.trailing,
   });
 
   /// The pages, side by side (a page view).
@@ -24,18 +25,22 @@ class DeckFrame extends StatelessWidget {
   /// Bottom left beside the page bars, 14 px from the screen's edge.
   final Widget? corner;
 
+  /// Bottom right beside the page bars, 14 px from the screen's edge.
+  final Widget? trailing;
+
   static const barsHeight = 34.0;
 
   @override
   Widget build(BuildContext context) {
     final corner = this.corner;
+    final trailing = this.trailing;
     return Padding(
       // On whole device pixels when the host scales the deck.
-      // With a readout in the corner the grid sits 13 px from the top
+      // With a readout in a corner the grid sits 13 px from the top
       // (where the usage row was: up 21 px), its tiles a little taller.
       padding: EdgeInsets.fromLTRB(
         DeckPixels.snap(context, 8),
-        DeckPixels.snap(context, corner != null ? 13 : 8),
+        DeckPixels.snap(context, corner != null || trailing != null ? 13 : 8),
         DeckPixels.snap(context, 8),
         0,
       ),
@@ -53,6 +58,13 @@ class DeckFrame extends StatelessWidget {
                     top: 0,
                     bottom: 0,
                     child: Center(child: corner),
+                  ),
+                if (trailing != null)
+                  Positioned(
+                    right: 14 - DeckPixels.snap(context, 8),
+                    top: 0,
+                    bottom: 0,
+                    child: Center(child: trailing),
                   ),
               ],
             ),

@@ -88,6 +88,11 @@
       "status": "waiting", "statusSince": "2026-11-24T14:09:00Z",
       "waiting": { "id": "p3", "kind": "permission", "title": "Run this command?", "detail": "rsync -a quarry/ backup/",
         "context": "Run command · rsync",
-        "options": [ { "key": "1", "label": "Yes", "primary": true }, { "key": "2", "label": "No" } ] } }
+        "options": [ { "key": "1", "label": "Yes", "primary": true }, { "key": "2", "label": "No" } ] } },
+
+    { "id": "running-machine-other", "slot": 24, "title": "Kiln tests", "folder": "kiln", "tool": "claude",
+      "machine": "garage", "machineTag": "g", "machineColor": 4, "reachable": true,
+      "status": "running", "statusSince": "2026-11-24T14:00:00Z",
+      "activity": { "tool": "Bash", "detail": "go test ./..." }, "context": { "used": 30000, "window": 200000 } }
   ]
 }

@@ -92,6 +92,13 @@ struct Agent {
   int64_t lastAt;           // epoch seconds: when it answered, or its latest message; 0 when unknown
   char account[16];         // TILE: its Claude account's name; "" while only one is set up
   uint8_t accountColor;     // index into kHatColors
+  // TILE, multi-machine: its machine's letter (the name's first, upper case;
+  // 0 on a deck of one), that machine's colour (0..7, kMachineRgb in
+  // deck_ui.h), remote (it runs on another machine) and gone (that machine
+  // is out of reach: this is its last known state, drawn grey).
+  char machineLetter;
+  uint8_t machineColor;
+  bool remote, gone;
   uint64_t tokensOut;      // NUMBERS: output tokens
   uint64_t cacheRead;       // NUMBERS: cache-read tokens
   uint32_t ctxUsed, ctxWindow;
@@ -148,6 +155,14 @@ struct Fleet {
   uint8_t limitCount;       // usage limits known (0: none reported, or an older deck)
   LimitSet limits[kMaxLimitSets];
 };
+
+// The deck has another machine's agents: only then does a board show
+// machines (multiMachine in rules/machines.dart and rules/machines.js).
+static inline bool multiMachine(const Fleet& f) {
+  for (int i = 0; i < f.count; i++)
+    if (f.agents[i].remote) return true;
+  return false;
+}
 
 // Bounded copy that never cuts inside a UTF-8 sequence.
 static inline void copyUtf8(char* dst, size_t cap, const char* src) {

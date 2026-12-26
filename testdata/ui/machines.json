@@ -1,0 +1,18 @@
+{
+  "away": "out of reach",
+  "multiMachine": true,
+  "agents": {
+    "waiting-machine-away": {
+      "letter": "A",
+      "color": 0,
+      "away": true,
+      "tile": "out of reach"
+    },
+    "running-machine-other": {
+      "letter": "G",
+      "color": 4,
+      "away": false,
+      "tile": "bash · 15% ctx"
+    }
+  }
+}

@@ -538,6 +538,23 @@ In a workspace of more than one machine, the dashboard shows which machine each 
   Open in terminal is off.
 - Agents, Projects shows a project's folders on the other machines, by machine.
 
+## Machines on the desk panel, the menu bar and boards
+
+The desk panel, the menu bar app and the boards show the same, once the deck has another machine's
+agents:
+
+- Every tile has its machine's letter in the top-left corner, in the machine's colour.
+- The machines' letters sit in the bottom-right corner of the panel and the 4" board, by name; a
+  machine out of reach has a grey letter.
+- When a machine is out of reach, its agents' tiles turn grey and dashed and say "out of reach". One
+  that asks you something stays on the Needs you screen and in its count.
+- An agent on another machine shows that machine on its card. Its terminal is on that machine, so the
+  terminal button is off.
+- The menu bar's status line says "home-1 out of reach" after "running" while it lasts; a click opens
+  Machines.
+
+The round boards and the 1.47" board don't show machines yet.
+
 **Machines** (in the menu under Hardware, where this machine can be in a workspace) lists the machines
 with their version, agents, accounts and how fast they answer. **Invite a machine** makes a one-time code (a new one cancels the one before it)
 and the line to run on the new machine. **Join a workspace** checks the other machine as you type its
