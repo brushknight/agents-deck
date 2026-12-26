@@ -9,6 +9,7 @@ package results
 import (
 	"errors"
 	"path"
+	"slices"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -106,29 +107,62 @@ func CleanPath(rel string) (string, error) {
 	return p, nil
 }
 
+// What may hold a secret (Secret, SecretGlobs), all lower case: a path
+// is compared in lower case, since a folder may not tell case apart (macOS).
+var (
+	secretDirs     = []string{".git", ".ssh", ".gnupg", ".aws"}
+	secretNames    = []string{".netrc", ".npmrc", ".pypirc"}
+	secretPrefixes = []string{".env", "id_rsa", "id_ed25519", "id_ecdsa", "id_dsa"}
+	secretExts     = []string{".pem", ".key", ".p12", ".pfx", ".keystore", ".jks"}
+)
+
 // Secret says whether a path inside a folder names a file that may hold a
-// secret: anything in a .git folder, .env files, private keys and key
-// stores.
+// secret: anything in a .git, .ssh, .gnupg or .aws folder, .env files
+// (.env, .envrc, .env.local, ...), private keys and key stores. Case
+// doesn't count.
 func Secret(p string) bool {
-	parts := strings.Split(p, "/")
-	for _, part := range parts[:len(parts)-1] {
-		if part == ".git" || part == ".ssh" || part == ".gnupg" || part == ".aws" {
+	parts := strings.Split(strings.ToLower(p), "/")
+	for _, part := range parts {
+		if slices.Contains(secretDirs, part) {
 			return true
 		}
 	}
-	name := strings.ToLower(parts[len(parts)-1])
-	switch {
-	case name == ".git", name == ".env", strings.HasPrefix(name, ".env."), name == ".netrc", name == ".npmrc", name == ".pypirc":
-		return true
-	case strings.HasPrefix(name, "id_rsa"), strings.HasPrefix(name, "id_ed25519"), strings.HasPrefix(name, "id_ecdsa"), strings.HasPrefix(name, "id_dsa"):
+	name := parts[len(parts)-1]
+	if slices.Contains(secretNames, name) {
 		return true
 	}
-	for _, ext := range []string{".pem", ".key", ".p12", ".pfx", ".keystore", ".jks"} {
+	for _, pre := range secretPrefixes {
+		if strings.HasPrefix(name, pre) {
+			return true
+		}
+	}
+	for _, ext := range secretExts {
 		if strings.HasSuffix(name, ext) {
 			return true
 		}
 	}
 	return false
+}
+
+// SecretGlobs are git pathspecs that leave out what Secret names, for a
+// diff: ":(exclude,icase,glob)..." each.
+func SecretGlobs() []string {
+	var out []string
+	add := func(g string) { out = append(out, ":(exclude,icase,glob)"+g) }
+	for _, d := range secretDirs {
+		add("**/" + d + "/**")
+		add("**/" + d)
+	}
+	for _, n := range secretNames {
+		add("**/" + n)
+	}
+	for _, p := range secretPrefixes {
+		add("**/" + p + "*")
+	}
+	for _, e := range secretExts {
+		add("**/*" + e)
+	}
+	return out
 }
 
 // Clean is text from another machine (a file's path, a branch, an answer)

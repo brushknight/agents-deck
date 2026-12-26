@@ -227,7 +227,7 @@ func notThere(err error) error {
 		return apperrors.Invalid(err)
 	case errors.Is(err, port.ErrNoFolder), errors.Is(err, port.ErrNotFile):
 		return apperrors.With(apperrors.ErrMissing, err.Error())
-	case errors.Is(err, port.ErrNoRepo), errors.Is(err, port.ErrTooBig):
+	case errors.Is(err, port.ErrNoRepo), errors.Is(err, port.ErrTooBig), errors.Is(err, port.ErrTooWide), errors.Is(err, port.ErrUnsafeRepo):
 		return apperrors.With(apperrors.ErrConflict, err.Error())
 	}
 	return err

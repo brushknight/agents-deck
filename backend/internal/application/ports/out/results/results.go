@@ -20,6 +20,12 @@ var (
 	ErrNotFile = errors.New("no such file in the agent's folder")
 	// ErrTooBig: the file is over results.MaxFile.
 	ErrTooBig = fmt.Errorf("the file is over %d MB: copy it on its machine", results.MaxFile>>20)
+	// ErrTooWide: the agent's folder is the home folder or the disk's root
+	// (or above home): too much to read files or a diff from.
+	ErrTooWide = errors.New("the agent's folder is your home folder or the disk's root: its files and diff aren't read from there")
+	// ErrUnsafeRepo: git can't read this repository without running a
+	// program of its own (or git is older than 2.40), so it isn't read.
+	ErrUnsafeRepo = errors.New("this repository's git settings could run a program, so its changes aren't read here: look on its machine")
 	// ErrNoRepo: the folder isn't in a git repository, so there is no diff.
 	ErrNoRepo = errors.New("the agent's folder isn't in a git repository: there is no diff")
 )

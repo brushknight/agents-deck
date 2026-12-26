@@ -194,9 +194,19 @@ never through the outbox: a machine out of reach answers `503`. That machine:
   view, the diff and a file need act;
 - reads only inside the agent's folder: a path with `..` or one that starts with `/` is refused, a
   link is followed only while it stays inside the folder, only regular files are read, and files
-  that may hold secrets are refused, links to them too;
-- runs git with nothing of the repository's own that could run a program (hooks, fsmonitor,
-  external diff, textconv), and without taking its lock, so a read changes nothing;
+  that may hold secrets are refused, links to them too, in any case (`.GIT/config` too):
+  anything in `.git`, `.ssh`, `.gnupg` or `.aws`, names starting with `.env`, `.netrc`, `.npmrc`,
+  `.pypirc`, SSH keys, and `.pem`, `.key`, `.p12`, `.pfx`, `.keystore` and `.jks` files;
+- reads no files and no diff when the agent's folder is your home folder, a folder above it, or
+  the disk's root (`409`);
+- runs git with every setting that could run a program turned off, the repository's own and any
+  it includes: filters (`filter.*.clean`, `smudge`, `process`), diff drivers and textconv,
+  fsmonitor, hooks, pagers and helpers; it takes no attributes from the folder (`--attr-source`
+  with the empty tree, so git 2.40 or later; with an older git the summary and diff answer `409`),
+  leaves submodules out, and takes no lock, so a read runs nothing of the repository's and
+  changes nothing;
+- leaves files that may hold secrets out of the diff, and replaces any part of it that still
+  names one with "not shown: may hold a secret";
 - never sends the read on to a third machine;
 - writes each diff and file read, and each summary another machine asked for, to its audit log,
   with who asked.
