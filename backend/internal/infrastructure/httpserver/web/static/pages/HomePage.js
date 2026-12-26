@@ -5,15 +5,22 @@
 // another (they swap) or onto a free spot: the service keeps the order, so
 // the boards follow.
 //
-// Two more ways to see Home: By project (a section per project, the switch
-// over the tiles; this browser remembers it), and Panel view (the page as
+// More ways to see Home: By project (a section per project, the switch
+// over the tiles; this browser remembers it), By machine (a section per
+// machine, once the workspace has more than one), and Panel view (the page as
 // the wall panel draws it, for a spare screen, with the "Needs you" screen
 // one step left of the first page).
 //
 // HomePage(ctx): the page reads what pages/app.js has read through
 // data/queries.js, and keeps the browser to it:
 //   store            what the pages have read (S): state, system, update,
-//                    devices, ports, projects, live, accounts; page, arg, panel
+//                    devices, ports, projects, live, accounts, machines,
+//                    settings; page, arg, panel
+//
+// In a workspace of more than one machine (rules/machines.js), every tile
+// and Needs you row has its machine's letter, a machine out of reach greys
+// its agents' tiles (they leave Needs you until it is back), and a banner
+// over Home says so; another when it is back.
 //   agents()         the agents in the deck's state
 //   load, loadAll    read again
 //   redraw()         draw the open page again
@@ -30,7 +37,7 @@
 //   telegram         needs(), needCard(n), heldCards() (Telegram)
 //   projectFace(p)   a project's face (Start an agent)
 // Returns { route, update, updatePanel, shown, deckShown, order, key,
-// fitDeck, fitPanel }: route is what router.add takes.
+// fitDeck, fitPanel, machinesChanged }: route is what router.add takes.
 
 import { h, put } from '../atoms/dom.js';
 import { icon } from '../atoms/icon.js';
@@ -51,6 +58,7 @@ import { UsageCorner } from '../organisms/UsageCorner.js';
 import { SummaryStrip } from '../organisms/SummaryStrip.js';
 import { PanelHead } from '../organisms/PanelHead.js';
 import { PanelLayout } from '../templates/PanelLayout.js';
+import { MachineBanner } from '../organisms/MachineBanner.js';
 import { TOOL_NAMES, agentName, asksYou } from '../rules/agent.js';
 import { plural } from '../rules/words.js';
 import { say } from '../rules/formats.js';
@@ -59,7 +67,9 @@ import { visibleLimits } from '../rules/limits.js';
 import { boardsWaiting } from '../rules/ready.js';
 import { appUpdate } from '../rules/updates.js';
 import { SPOTS, NEEDS, bySlot, pageCount, pageOf, needsYouSpots } from '../rules/deckPages.js';
-import { groupKey, hasProjects, projectGroups, homeFilter } from '../rules/projectGroups.js';
+import { groupKey as projectKey, hasProjects, projectGroups, homeFilter } from '../rules/projectGroups.js';
+import { multiMachine, machineOf, machineList, machineGroups, awayWord, awayMachines, cameBack } from '../rules/machines.js';
+import { now } from '../rules/clock.js';
 import { ORANGE, BLACK, DIM, GROUND } from '../art/colors.js';
 import * as commands from '../data/commands.js';
 
@@ -85,16 +95,27 @@ export function HomePage(ctx) {
   // and a chip per project to show only that one). This browser remembers both.
   let homePref = { view: 'all', filter: 'all' };
   const saved = ctx.prefs.read();
-  if (saved && ['all', 'project'].includes(saved.view)) homePref = { view: saved.view, filter: typeof saved.filter === 'string' ? saved.filter : 'all' };
+  if (saved && ['all', 'project', 'machine'].includes(saved.view)) homePref = { view: saved.view, filter: typeof saved.filter === 'string' ? saved.filter : 'all' };
   function setHomePref(patch) {
     homePref = { ...homePref, ...patch };
     ctx.prefs.write(homePref);
   }
   const projectsNow = () => S.projects?.projects;
   const someProjects = () => hasProjects(projectsNow(), agents());
-  // byProject: Home's grid is grouped now (the panel view and the agent
-  // page's small deck keep their pages).
-  const byProject = () => homePref.view === 'project' && S.page === 'home' && !S.panel && someProjects();
+  // ---- machines ----
+  const multi = () => multiMachine(S.machines, agents());
+  const away = () => awayWord(S.machines);
+  // machineFor: the machine an agent runs on, for its letter; null on a
+  // deck of one machine. Its colour comes with the agent, from the service.
+  const machineFor = (a) => (multi() ? { name: machineOf(a, S.machines), color: a.machineColor || 0 } : null);
+
+  // homeView: what Home groups by now: 'project', 'machine' or 'all'.
+  const homeView = () => (homePref.view === 'project' && someProjects() ? 'project' : homePref.view === 'machine' && multi() ? 'machine' : 'all');
+  const groupKey = (a) => (homeView() === 'machine' ? `m:${machineOf(a, S.machines)}` : projectKey(a));
+  const homeGroups = () => (homeView() === 'machine' ? machineGroups(S.machines, agents()) : projectGroups(projectsNow(), agents()));
+  // byProject: Home's grid is grouped now, by project or by machine (the
+  // panel view and the agent page's small deck keep their pages).
+  const byProject = () => homeView() !== 'all' && S.page === 'home' && !S.panel;
 
   // ---- tiles ----
   // Home's tile per agent, kept and updated in place, so its critter keeps
@@ -103,7 +124,7 @@ export function HomePage(ctx) {
   // tileFor: Home's tile for a. It takes the agent only, so it is safe as a
   // callback (agents.map(tileFor)): map passes an index and the array too.
   const tileFor = (a) => {
-    const props = { agent: a, selected: a.id === S.arg, current: a.id === S.arg && S.page === 'home', fx: ctx.fx(a) };
+    const props = { agent: a, selected: a.id === S.arg, current: a.id === S.arg && S.page === 'home', fx: ctx.fx(a), machine: machineFor(a), away: away() };
     let t = tiles.get(a.id);
     if (!t) {
       t = AgentTile({ ...props, drag: wireDrag });
@@ -140,14 +161,17 @@ export function HomePage(ctx) {
     });
   }
 
-  // homeBar: over the tiles: All or By project, and in By project a chip per
-  // project (and No project) with its count.
+  // homeBar: over the tiles: All, By project or By machine, and grouped a
+  // chip per group (No project too) with its count.
   function homeBar() {
-    if (!someProjects()) return null;
-    const view = seg('Show', [{ value: 'all', text: 'All' }, { value: 'project', text: 'By project' }], homePref.view,
+    if (!someProjects() && !multi()) return null;
+    const views = [{ value: 'all', text: 'All' }];
+    if (someProjects()) views.push({ value: 'project', text: 'By project' });
+    if (multi()) views.push({ value: 'machine', text: 'By machine' });
+    const view = seg('Show', views, homeView(),
       (v) => { setHomePref({ view: v }); ctx.updateDeck(); deck?.bar.querySelector('[aria-checked="true"]')?.focus(); }, { key: 'home-view' });
-    if (homePref.view !== 'project') return [view];
-    const groups = projectGroups(projectsNow(), agents());
+    if (homeView() === 'all') return [view];
+    const groups = homeGroups();
     const cur = homeFilter(groups, homePref.filter);
     const chipBtn = (key, text, n) => h('button', {
       type: 'button', class: `chip fchip${cur === key ? ' fill' : ''}`, 'aria-pressed': cur === key ? 'true' : 'false', 'data-k': `home-filter:${key}`,
@@ -158,7 +182,7 @@ export function HomePage(ctx) {
   }
 
   // Home's order of agents, for stepping through them with ← →.
-  const order = () => (byProject() ? projectGroups(projectsNow(), agents()).flatMap((g) => g.agents) : bySlot(agents()));
+  const order = () => (byProject() ? homeGroups().flatMap((g) => g.agents) : bySlot(agents()));
 
   const hotPage = (p) => agents().some((a) => asksYou(a) && pageOf(a) === p);
 
@@ -243,8 +267,8 @@ export function HomePage(ctx) {
     const viewSeg = seg('View', [{ value: 'grid', text: 'Grid' }, { value: 'panel', text: 'Panel' }], 'grid', (v) => { if (v === 'panel') { S.panel = true; ctx.redraw(); document.activeElement?.blur(); } }, { key: 'view' });
     if (grouped) {
       deck.grid.update({ off: true });
-      const groups = projectGroups(projectsNow(), agents());
-      deck.groups.update({ groups, filter: homeFilter(groups, homePref.filter), tile: tileFor });
+      const groups = homeGroups();
+      deck.groups.update({ groups, filter: homeFilter(groups, homePref.filter), tile: tileFor, away: away() });
       const n = deck.groups.el.querySelectorAll('.tile').length;
       deck.pager.update({ lead: [h('span', { class: 'sub' }, `${plural(n, 'agent')}${n < agents().length ? ` of ${agents().length}` : ''}`), h('span', { class: 'sp' }), viewSeg] });
     } else {
@@ -259,7 +283,7 @@ export function HomePage(ctx) {
       });
     }
     const lost = agents().filter((a) => a.lost);
-    put(deck.strip, strip(), ctx.cpu.block(), lost.length ? h('div', { class: 'blk lostbar' }, h('div', { class: 'row thin' },
+    put(deck.strip, ...banners(), strip(), ctx.cpu.block(), lost.length ? h('div', { class: 'blk lostbar' }, h('div', { class: 'row thin' },
       h('span', { class: 'txt grow' }, `${lost.length === 1 ? 'One agent was' : `${say(lost.length)} agents were`} lost with tmux. Restore brings ${lost.length === 1 ? 'it' : 'them'} back where ${lost.length === 1 ? 'it' : 'they'} stopped.`),
       btn('Restore all', (e) => ctx.busy(e.currentTarget, async () => { await commands.restoreAll(); await ctx.load('state'); ctx.updateDeck(); }, 'Restoring'), 'p', { 'data-k': 'restore-all' }))) : null);
     const need = agents().filter(asksYou);
@@ -267,13 +291,51 @@ export function HomePage(ctx) {
     const ready = readyRows();
     const needsSec = NeedsYouList({
       id: 'needs', title: 'Needs you', agents: need, cards: tgn.map(ctx.telegram.needCard), empty: 'When an agent asks for a yes or a pick, it shows up here.',
-      href: (a) => `#${S.page === 'home' ? 'home' : 'agent'}/${encodeURIComponent(a.id)}`, fx: ctx.fx,
+      href: (a) => `#${S.page === 'home' ? 'home' : 'agent'}/${encodeURIComponent(a.id)}`, fx: ctx.fx, machine: machineFor,
     }).el;
     const count = need.length + tgn.length;
     const readySec = ReadyList({ rows: ready }).el;
     const title = count ? h('p', { class: 'serif big' }, `${say(count)} need`, count === 1 ? 's ' : ' ', h('em', {}, 'you.'))
       : h('p', { class: 'serif big' }, 'Nothing needs ', h('em', {}, 'you.'));
     put(deck.side, title, needsSec, readySec, usage());
+  }
+
+  // ---- a machine out of reach, and back ----
+  // dismissed: Do nothing on a machine's banner hides it until its next
+  // absence (by the time it went). backs: the machines that came back while
+  // the page was open, until OK.
+  const dismissed = new Map();
+  let backs = [];
+  let seen = null; // the machines' list as last compared
+
+  // machinesChanged: compares the machines' list with the one seen last
+  // (pages/app.js calls it on the machines event, and Home before it draws,
+  // whoever read the list): who came back gets a note.
+  function machinesChanged() {
+    const before = seen, after = S.machines;
+    if (before === after) return;
+    seen = after;
+    for (const b of cameBack(before, after)) {
+      backs = [...backs.filter((x) => x.name !== b.name), { ...b, at: new Date(now()).toISOString() }];
+      dismissed.delete(b.name);
+    }
+    const gone = new Set(awayMachines(after).map((m) => m.name));
+    backs = backs.filter((b) => !gone.has(b.name)); // away again: its banner says so instead
+  }
+
+  function banners() {
+    machinesChanged();
+    if (!multi()) return [];
+    const offer = (S.settings?.onAway || 'ask') === 'ask';
+    const out = awayMachines(S.machines).filter((m) => dismissed.get(m.name) !== m.awaySince).map((m) => MachineBanner({
+      kind: 'away', machine: m, word: away(), now: now(),
+      asking: agents().filter((a) => a.machine === m.name && (a.status === 'waiting' || a.status === 'error')).length,
+      onDismiss: offer ? () => { dismissed.set(m.name, m.awaySince); ctx.updateDeck(); } : null,
+    }).el);
+    for (const b of backs) {
+      out.push(MachineBanner({ kind: 'back', machine: b, at: b.at, waited: b.waited, onDismiss: () => { backs = backs.filter((x) => x !== b); ctx.updateDeck(); } }).el);
+    }
+    return out;
   }
 
   // Turning the deck's pages: the numbers, ‹ ›, and ← → all come here; the
@@ -314,13 +376,16 @@ export function HomePage(ctx) {
   const panelCells = (page) => (page !== NEEDS ? { agents: agents(), page, tile: tileFor, drop: wireDrop } : { spots: needsYouSpots(agents()).spots, tile: tileFor });
   const panelBars = () => ({ pages: pageCount(agents()), current: deckPage || 0, needsYou: needsYouSpots(agents()).count, hot: hotPage, onPage: goPage });
 
+  // panelMachines: Panel view's header letters, in a workspace of more than one machine.
+  const panelMachines = () => ({ machines: multi() ? machineList(S.machines) : [], away: away() });
+
   function drawPanel() {
     deck = null;
     const grid = DeckGrid({ cls: 'grid4 pgrid' });
     grid.update(panelCells(deckPage || 0));
     requestAnimationFrame(fitPanel);
     const leave = () => { S.panel = false; deckPage = Math.max(0, deckPage || 0); ctx.dropPanelAddress(); ctx.redraw(); };
-    const head = PanelHead({ face: critter({ pose: 'hi', body: ORANGE, cut: BLACK }), agents: agents(), needsYou: (deckPage || 0) === NEEDS });
+    const head = PanelHead({ face: critter({ pose: 'hi', body: ORANGE, cut: BLACK }), agents: agents(), needsYou: (deckPage || 0) === NEEDS, ...panelMachines() });
     const bars = PageBars({ cls: 'pager pvpager' });
     bars.update(panelBars());
     const layout = PanelLayout({
@@ -336,7 +401,7 @@ export function HomePage(ctx) {
     if (!panel || !panel.grid.el.isConnected) return ctx.redraw();
     panel.grid.update({ ...panelCells(deckPage || 0), slide });
     slide = 0;
-    panel.head.update({ agents: agents(), needsYou: (deckPage || 0) === NEEDS });
+    panel.head.update({ agents: agents(), needsYou: (deckPage || 0) === NEEDS, ...panelMachines() });
     panel.bars.update(panelBars());
     fitPanel();
     return undefined;
@@ -389,7 +454,7 @@ export function HomePage(ctx) {
   }
 
   return {
-    route: { body: 'home-body', draw: drawHome, needs: ['update', 'devices', 'ports', 'state'], extras: ['projects', 'live', 'telegram'], top: false },
+    route: { body: 'home-body', draw: drawHome, needs: ['update', 'devices', 'ports', 'state'], extras: ['projects', 'live', 'telegram', 'machines', 'settings'], top: false },
     update,
     updatePanel,
     // shown: the deck or Panel view is on screen (a tile then only opens the sidebar).
@@ -399,5 +464,6 @@ export function HomePage(ctx) {
     key,
     fitDeck,
     fitPanel,
+    machinesChanged,
   };
 }

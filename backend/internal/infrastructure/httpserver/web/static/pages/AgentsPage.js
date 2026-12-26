@@ -8,6 +8,8 @@
 //   settings    GET /admin/v1/settings
 //   live, liveError         GET /v1/live, or why it couldn't be read
 //   projects, projectsError GET /admin/v1/projects (an older service has none)
+//   machines                GET /admin/v1/machines: a project's folders on
+//                           the other machines show under it, by machine
 //   mcp, mcpError           GET /admin/v1/mcp (an older service has none)
 //   deck        the deck's agents
 //   cpu, self, machine, platform, readTop   what CpuGuard draws from
@@ -47,6 +49,8 @@ import { ago } from '../rules/time.js';
 import { tilde } from '../rules/formats.js';
 import { projFolders, inProject, lastPart } from '../rules/projects.js';
 import * as queries from '../data/queries.js';
+import { MachineLetter } from '../atoms/MachineLetter.js';
+import { machineInfo } from '../rules/machines.js';
 import * as commands from '../data/commands.js';
 
 const btn = (text, onclick, cls = '', attrs = {}) => Button({ text, onClick: onclick, cls, attrs }).el;
@@ -187,6 +191,18 @@ export function AgentsPage({ el }) {
       }));
   }
 
+  // elsewhere: a project's folders on the other machines of the workspace,
+  // a line per machine with its letter: "H home-1: web, api".
+  function elsewhere(pr) {
+    const by = new Map();
+    for (const f of pr.elsewhere || []) by.set(f.machine, [...(by.get(f.machine) || []), f.folder]);
+    if (!by.size) return null;
+    return h('span', { class: 'pjel' }, [...by].map(([m, folders]) => {
+      const info = machineInfo(p.machines, p.deck, m);
+      return h('span', { class: 'sub pjelm', title: folders.join('\n') }, MachineLetter({ name: m, color: info.color, off: !info.reachable, size: 'sm' }).el, ` ${m}: ${folders.map(lastPart).join(', ')}`);
+    }));
+  }
+
   function projectsSection(accs) {
     if (p.projectsError || !p.projects) return null; // an older service has no projects
     const list = p.projects.projects || [];
@@ -196,18 +212,19 @@ export function AgentsPage({ el }) {
     if (ui.projForm) content.push(projectForm(accs));
     const rows = list.map((pr) => {
       const n = agents.filter((a) => inProject(a, pr)).length;
-      const fs = pr.folders?.length ? pr.folders : [pr.folder];
+      const fs = (pr.folders?.length ? pr.folders : [pr.folder]).filter(Boolean);
       const acc = accs.find((x) => x.name === pr.account);
       const accChip = pr.account ? h('span', { class: 'chip st' }, h('i', { 'aria-hidden': 'true' }), pr.account) : h('span', { class: 'chip st off' }, 'Default account');
       if (acc) accChip.firstChild.style.background = (HAT_COLORS[acc.color] || HAT_COLORS.ink)[0];
       const open = ui.today?.id === pr.id;
-      return row(pr.name, `${fs.length > 1 ? fs.map(lastPart).join(', ') : pr.folder} · ${n ? plural(n, 'agent') : 'no agents'}`, [
+      const here = fs.length > 1 ? fs.map(lastPart).join(', ') : fs.length ? pr.folder : (pr.elsewhere || []).length ? 'no folder on this machine' : '';
+      return row(pr.name, `${here ? `${here} · ` : ''}${n ? plural(n, 'agent') : 'no agents'}`, [
         chip(TOOL_NAMES[pr.tool || 'claude'], 'st'), !pr.tool || pr.tool === 'claude' ? accChip : null,
         btn('Today', async () => { ui.today = open ? null : { id: pr.id }; p.redraw(true); if (!open) { await loadToday(); p.redraw(true); } }, `pjb${open ? ' on' : ''}`,
           { 'aria-expanded': open ? 'true' : 'false', 'aria-label': `${pr.name} today`, 'data-k': `pj-today-${pr.id}` }),
         link('Start agent', `#start//${encodeURIComponent(pr.name)}`, 'pjb', { 'aria-label': `Start an agent in ${pr.name}` }),
         btn('Edit', () => { ui.projForm = { ...pr, folders: [...fs], orig: pr.name, hat: pr.hat ? { ...pr.hat } : null }; ui.openProject = pr.name; p.redraw(true); $('#pj-name')?.focus(); }, 'pjb', { 'aria-label': `Edit ${pr.name}` }),
-      ], { name: true, cls: 'proj', pic: projectFace(pr), extra: open ? projectDay(pr) : null });
+      ], { name: true, cls: 'proj', pic: projectFace(pr), below: elsewhere(pr), extra: open ? projectDay(pr) : null });
     });
     // Folders agents work in that aren't projects yet.
     const seen = [...new Set(agents.filter((a) => !list.some((pr) => inProject(a, pr))).map((a) => a.cwd).filter(Boolean))]

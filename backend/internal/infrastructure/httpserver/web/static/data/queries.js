@@ -10,6 +10,7 @@ const PATHS = {
   system: '/admin/v1/system', settings: '/admin/v1/settings', devices: '/admin/v1/devices',
   ports: '/admin/v1/ports', update: '/admin/v1/update', agents: '/admin/v1/agents', diag: '/admin/v1/diagnostics',
   live: '/v1/live', state: '/v1/state', telegram: '/admin/v1/telegram', projects: '/admin/v1/projects', accounts: '/v1/accounts', mcp: '/admin/v1/mcp', bt: '/admin/v1/bluetooth', btBoards: '/admin/v1/bluetooth/boards', jobList: '/admin/v1/jobs', cpu: '/admin/v1/cpu',
+  machines: '/admin/v1/machines',
 };
 
 // read: one of the page's things by its name (system, state, devices...).

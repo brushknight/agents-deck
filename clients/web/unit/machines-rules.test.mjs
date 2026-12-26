@@ -1,0 +1,81 @@
+// The rules Home, an agent's page and Machines use for the workspace's
+// machines (rules/machines.js), and the needs-you rule for an agent whose
+// machine is out of reach (rules/agent.js). Made-up machines and agents.
+//
+// Plain Node, no packages and no build step: node --test clients/web/unit/*.test.mjs
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+
+const statics = new URL('../../../backend/internal/infrastructure/httpserver/web/static/', import.meta.url);
+const m = await import(new URL('rules/machines.js', statics).href);
+const { asksYou, onNeedsYouScreen } = await import(new URL('rules/agent.js', statics).href);
+
+const ms = {
+  enabled: true, name: 'studio', color: 1, words: { away: 'out of reach' },
+  machines: [
+    { name: 'attic', color: 0, reachable: false, awaySince: '2026-12-26T10:31:00Z', waiting: 3 },
+    { name: 'garage', color: 4, reachable: true },
+  ],
+};
+const agents = [
+  { id: 'a1', slot: 0, machine: 'studio', machineColor: 1, status: 'idle', account: { name: 'work' } },
+  { id: 'b1@a', slot: 1, machine: 'attic', machineTag: 'a', machineColor: 0, reachable: false, status: 'waiting', account: { name: 'personal' } },
+  { id: 'a2', slot: 2, machine: 'studio', machineColor: 1, status: 'running', account: { name: 'personal' } },
+  { id: 'a3', slot: 3, machine: 'studio', machineColor: 1, status: 'running', account: { name: 'work' } },
+];
+
+test('machines show only once the workspace has another machine', () => {
+  assert.equal(m.multiMachine({ name: 'studio', machines: [] }, [{ id: 'a1' }]), false);
+  assert.equal(m.multiMachine(null, [{ id: 'a1' }]), false);
+  assert.equal(m.multiMachine(ms, []), true);
+  assert.equal(m.multiMachine(null, [{ id: 'x@a', machineTag: 'a' }]), true);
+});
+
+test('a machine is its letter, and the service says the away word', () => {
+  assert.equal(m.letterOf('home-1'), 'H');
+  assert.equal(m.letterOf(''), '?');
+  assert.equal(m.awayWord(ms), 'out of reach');
+  assert.equal(m.awayWord(null), '');
+});
+
+test('the list: this machine first, then the others by name', () => {
+  assert.deepEqual(m.machineList(ms).map((x) => [x.name, x.color, x.reachable]), [['studio', 1, true], ['attic', 0, false], ['garage', 4, true]]);
+  assert.deepEqual(m.machineList({ enabled: false }), []);
+});
+
+test('By machine: a group per machine with agents, in the list order', () => {
+  const gs = m.machineGroups(ms, agents);
+  assert.deepEqual(gs.map((g) => [g.key, g.agents.map((a) => a.id)]), [['m:studio', ['a1', 'a2', 'a3']], ['m:attic', ['b1@a']]]);
+  assert.equal(gs[1].machine.reachable, false);
+});
+
+test('away machines, accounts and agents per machine', () => {
+  assert.deepEqual(m.awayMachines(ms).map((x) => x.name), ['attic']);
+  assert.deepEqual(m.accountsOn(ms, agents, 'studio'), ['personal', 'work']);
+  assert.deepEqual(m.accountsOn(ms, [...agents].reverse(), 'studio'), ['personal', 'work']);
+  assert.deepEqual(m.accountsOn(ms, agents, 'garage'), []);
+  assert.equal(m.agentsOn(ms, agents, 'studio'), 3);
+});
+
+test('a machine that came back, with the calls that waited for it', () => {
+  const after = { ...ms, machines: [{ name: 'attic', color: 0, reachable: true, waiting: 0 }, ms.machines[1]] };
+  assert.deepEqual(m.cameBack(ms, after), [{ name: 'attic', color: 0, waited: 3 }]);
+  assert.deepEqual(m.cameBack(after, after), []);
+  assert.deepEqual(m.cameBack(null, after), []);
+});
+
+test('a fingerprint in fours, and how long a machine has been away', () => {
+  assert.equal(m.fpShort('sha256:4f2a9c17b0e355d8aaaa'), 'sha256:4F2A 9C17 B0E3 55D8');
+  assert.equal(m.fpShort(''), '');
+  const at = Date.parse('2026-12-26T10:31:00Z');
+  assert.equal(m.awayFor('2026-12-26T10:31:00Z', at + 30e3), 'under a minute');
+  assert.equal(m.awayFor('2026-12-26T10:31:00Z', at + 12 * 60e3), '12 min');
+  assert.equal(m.awayFor('2026-12-26T10:31:00Z', at + 125 * 60e3), '2 h 5 min');
+});
+
+test('an agent whose machine is out of reach needs nothing of you', () => {
+  assert.equal(asksYou(agents[1]), false);
+  assert.equal(onNeedsYouScreen(agents[1]), false);
+  assert.equal(asksYou({ ...agents[1], reachable: true }), true);
+  assert.equal(asksYou({ status: 'waiting' }), true); // older services send no reachable
+});

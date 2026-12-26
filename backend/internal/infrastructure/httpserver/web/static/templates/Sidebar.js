@@ -12,6 +12,8 @@
 //   counts   { home, boards, updates }, each { n, label }; 0 hides the count
 //   foot     { text, bad }: the service's line
 //   folded   true when the menu is an icon rail (the fold button's words)
+//   shown    { page: true or false }: a page in the menu only some decks
+//            have (Machines: only where this machine can be in a workspace)
 
 export function Sidebar({ el, logo, onFold }) {
   const $ = (sel) => el.querySelector(sel);
@@ -31,6 +33,7 @@ export function Sidebar({ el, logo, onFold }) {
       fold.setAttribute('aria-expanded', props.folded ? 'false' : 'true');
       fold.setAttribute('aria-label', props.folded ? 'Expand the sidebar' : 'Collapse the sidebar');
     }
+    if (props.shown) for (const [page, on] of Object.entries(props.shown)) { const a = el.querySelector(`.nav a[data-page="${page}"]`); if (a) a.hidden = !on; }
     if (props.counts) for (const [page, c] of Object.entries(props.counts)) badge(`#n-${page}`, c);
     if (props.foot) {
       const f = $('#foot');

@@ -1479,3 +1479,33 @@ button.tgslot:hover { border-color: var(--edge); color: var(--ink); }
 .tgneed-t > span { font: 500 12px/17px var(--f-mono); }
 .btn.tgreview { background: var(--term); color: var(--orange); border-color: var(--term); flex: none; }
 .btn.tgreview:hover:not(:disabled) { color: var(--ink); background: var(--term); }
+
+/* machines (multi-node): a machine's letter in its colour, grey while it is
+   out of reach; its agents' tiles grey and dashed then; the banners over
+   Home; the Machines page */
+.mnl { display: inline-flex; align-items: center; justify-content: center; flex: none; width: 13px; height: 13px; background: var(--dim); color: var(--term); font: 700 8px/1 var(--f-mono); }
+.mnl.sm { width: 16px; height: 16px; font-size: 10px; }
+.mnl.lg { width: 22px; height: 22px; font-size: 12px; }
+.mnl.rr { width: 16px; height: 16px; font-size: 10px; margin-left: auto; align-self: center; }
+.mnl.off { background: var(--raised); color: var(--muted); outline: 1px solid var(--edge); }
+.tile > .mnl { position: absolute; top: 6px; left: 6px; }
+.tile > .mnl ~ .qb { left: 24px; }
+.tile.mngone, .tile.mngone.wait, .tile.mngone.hungry { background: var(--panel); background-image: none; border: 1px dashed var(--edge); color: var(--dim); --body: var(--edge); --cut: var(--panel); }
+.tile.mngone .spr { filter: grayscale(1); opacity: 0.55; }
+.tile.mngone .tm { color: var(--dim); font-weight: 400; }
+.tile.mngone .ch { background: var(--raised) !important; }
+.pgroup .rule h2 .mnl { vertical-align: 2px; }
+.pvhead .mnpv { display: inline-flex; gap: 4px; margin-left: 8px; }
+.mnban { margin-bottom: 12px; border-left: 3px solid var(--orange); }
+.mnban.back { border-left-color: var(--ok); }
+.mnban .row { gap: 12px; }
+.mnban .grow { display: flex; flex-direction: column; gap: 2px; }
+.mnban b { font: 700 13px/18px var(--f-mono); color: var(--ink); }
+.mnban .txt { font-size: 13px; line-height: 18px; }
+.mnico { background: var(--ground); }
+.mncode { display: block; font-size: 20px; line-height: 28px; letter-spacing: 0.08em; color: var(--ink); margin: 6px 0 2px; overflow-wrap: anywhere; }
+.mnwarn { color: var(--wait); }
+.mnform > .fields { padding: 16px 16px 4px; }
+.mnacts { padding: 4px 16px 16px; }
+.pjel { display: flex; flex-direction: column; gap: 2px; margin-top: 4px; }
+.pjelm { display: inline-flex; align-items: center; gap: 2px; }

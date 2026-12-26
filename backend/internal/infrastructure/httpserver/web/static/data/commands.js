@@ -48,6 +48,13 @@ export const cpuRelease = () => api('POST', '/admin/v1/cpu/release');
 // cpuAgent: slow, full speed... one agent or program (path is the action).
 export const cpuAgent = (path, id) => api('POST', `/admin/v1/cpu/${path}/${enc(id)}`);
 
+// ---- the workspace's machines (agentctl machines)
+
+export const machinesInvite = () => api('POST', '/admin/v1/machines/invite', {});
+// machinesCheck: the machine at address made this code (its CA matches); the code isn't sent.
+export const machinesCheck = (address, code) => api('POST', '/admin/v1/machines/check', { address, code });
+export const machinesJoin = (address, code) => api('POST', '/admin/v1/machines/join', { address, code });
+
 // ---- settings, accounts, projects
 
 export const settingsPatch = (body) => api('PATCH', '/admin/v1/settings', body);
