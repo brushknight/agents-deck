@@ -71,6 +71,7 @@ func toPB(a model.Agent, fields uint32) *linkpb.Agent {
 		p.MachineTag, p.Reachable = a.MachineTag, a.Reachable
 		p.Stuck = a.Stuck
 		p.Rank = uint32(max(a.Rank, 0))
+		p.Results = uint32(len(a.Results))
 	}
 	if has(linkpb.FieldGroup_FIELDS_CARD) {
 		p.Machine = a.Machine

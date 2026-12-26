@@ -52,6 +52,9 @@ written over: every edit is refused until you fix the file and restart.
 | POST | `/v1/agents/{id}/answer` | `{"promptId": "...", "key": "1"}` | `204`; `409` if `promptId` is no longer the agent's current prompt, or another action (a prompt being typed, a restart) held the agent until the wait gave up (10 s from a board, Telegram, another machine or MCP); `400` if `key` is not one of its options |
 | POST | `/v1/agents/{id}/prompt` | `{"text": "fix the failing test", "mode": "now"}`; `mode` `now` (default), `interrupt`, `queue` or `type`; with `queue`, `"position": "back"` (default) or `"front"` | `204`: types the text into the agent's session and presses Enter, as if you typed it there. Text: 1 to 4000 bytes of UTF-8, newlines and tabs but no other control characters; it goes in as one paste (bracketed, when the program asks for that), so its newlines don't submit it early. Works for agents the deck started (tmux) and agents in herdr, cmux or Orca. `now`: `409` while the agent works on a turn, waits on a question (answer it instead), is still starting or has exited, and while a prompt sent to it just before (`now` or `queue`) is still waiting to start its turn (send with `queue` to have yours go after it). `interrupt` (or the older `"interrupt": true`): a working or asking agent gets Esc first; text typed ahead with `type` that Claude Code hasn't read yet still goes first (Claude Code sends it as the next turn, and this prompt waits for that turn). `queue`: `200` `{"status": "sent"}` when the agent is idle, nothing is queued for it and no prompt sent to it just before is still waiting to start its turn (typed in at once), else `202` `{"status": "queued", "id": "q3k9x2a", "position": 2}`: kept (also when typing it in at once fails, because tmux doesn't answer, say: the queue tries again after 30 s), and typed in once the agent's turn ends (status `idle`), one queued prompt per turn, next first (after a prompt that started no turn in a Claude agent, or in a tool whose turns the deck can't see, the next one goes after 1 minute); `front` puts it before the prompts queued earlier. An agent waiting on a question or permission holds its queue: nothing is answered for you, and the queue goes on after the turn your answer finishes. While the computer is busy, the CPU guard holds every queue (`cpu` in `GET /admin/v1/system`); a prompt to an idle agent with nothing queued still goes in at once, unless it comes from an MCP client (`mcp:<token>`): that one waits in the queue too. At most 20 queued per agent (`409` beyond); kept across restarts (`prompt-queue.json`); `409` for an agent that has exited. `type`: `204`, typed in now even while the agent works, so the tool's own queue holds it, as when you type ahead in its chat (Claude Code reads it at its next step, during the current turn); the deck's queue doesn't list it. `409` while the agent waits on a question (the text would answer it), is starting or has exited. Agents the deck can't see the status of (Codex, Gemini or a shell started here) take it at any time, in every mode. `422` for a session started by hand in another terminal or in the Codex app: nothing can type into another app's terminal. `409` when another action held the agent past the wait (10 s from a board, Telegram, another machine or MCP), in every mode but `queue`, where only a prompt that would go in at once waits for the agent: one that is kept is queued at once, whatever holds the agent. `404` unknown agent |
 | GET | `/v1/agents/{id}/queue` | – | `200` `{"queue": [{"id", "text", "by", "queuedAt"}]}`: the prompts queued for the agent, next first; `by` is who queued it (`mcp:<token>`, or `mcp:<token>/<agent id>` when the deck could tell which agent sent it over `agentctl mcp` ([mcp.md](mcp.md#which-agent-sent-a-call)), a device's name, `web` or `local`). `404` unknown agent |
+| GET | `/v1/agents/{id}/result` | – | `200` `{"agent", "machine", "folder", "git", "branch", "head", "changed": [{"path", "status"}], "more", "answer", "answerAt", "links"}`: what the agent left, read on the machine it runs on: its folder's branch, last commit and the files changed against it (paths inside its folder; `status` is `modified`, `added`, `deleted`, `renamed` or `untracked`; at most 200, `more` counts the rest), and its last answer with the links in it. `git` false: the folder isn't in a git repository. `404` unknown agent or its folder is gone. View scope. See [An agent's results](#an-agents-results). Web only: boards show how many links there are (`results`) |
+| GET | `/v1/agents/{id}/result/diff` | – | `200` `{"diff", "cut"}`: the folder's changes against its last commit (`git diff HEAD`, inside its folder only; new files that were never added aren't in it), cut at 1 MB (`cut` true). `409` the folder isn't in a git repository. Act scope: a diff holds the code itself. Web only: boards can't show a diff |
+| GET | `/v1/agents/{id}/result/file` | `?path=docs/report.html` | `200` `{"path", "size", "data"}`: one file from the agent's folder, `data` in base64, at most 8 MB, to copy to the machine you are on. `path` is relative to the folder; `..`, an absolute path, a link that leads out of the folder and files that may hold secrets (`.env`, keys, `.git/`, `.ssh/`) are refused with `400`. `404` no such file, `409` over 8 MB. Act scope. Web only: boards can't keep a file |
 | POST | `/v1/agents/{id}/queue/{qid}/cancel` | – | `204`: takes a queued prompt back before it is typed in. `404` when it was sent or cancelled already |
 | POST | `/v1/agents/{id}/focus` | – | `204` — brings the agent's terminal to the front on the Mac (iTerm tab / overlay) |
 | POST | `/v1/agents/{id}/interrupt` | – | `204` — sends Esc to the agent (stops the current turn); `409` when another action (a prompt being typed, a restart) held the agent until the wait gave up (10 s from a board, Telegram, another machine or MCP) |
@@ -168,6 +171,39 @@ tiles), whatever the ranks. Rank orders the hierarchy (`get_hierarchy`) and who 
   them is on the web API only. An agent on another machine comes with its id and its machine tag
   apart (`a` and `a_tag`), as in `Agent`.
 
+### An agent's results
+
+What an agent left can be read from any machine of the workspace, and from the CLI
+(`agentctl result`), MCP (`get_result`) and the API above:
+
+- **Links.** The https links in an agent's last answer (a report, a page it published) are its
+  `results` (at most 4), on its tile everywhere, other machines' agents included. A link with a user
+  or password in it, or one a redaction would change, is left out.
+- **Summary.** Its folder's branch, last commit and changed files, with its last answer.
+- **Diff.** The folder's changes against its last commit, cut at 1 MB.
+- **A file.** One file from its folder, copied to the machine you are on, at most 8 MB.
+
+Moving the work itself between machines is git's job: push the branch on the agent's machine and
+pull it on yours. The diff and files are for reading and quick copies.
+
+Each read runs on the agent's own machine, over the machines' TLS link (POST `/node/v1/results`),
+never through the outbox: a machine out of reach answers `503`. That machine:
+
+- gives who asked no more than their scope where they asked and no more than it lets the asking
+  machine do (the lower of the two), and checks it like any other caller's: the summary needs
+  view, the diff and a file need act;
+- reads only inside the agent's folder: a path with `..` or one that starts with `/` is refused, a
+  link is followed only while it stays inside the folder, only regular files are read, and files
+  that may hold secrets are refused, links to them too;
+- runs git with nothing of the repository's own that could run a program (hooks, fsmonitor,
+  external diff, textconv), and without taking its lock, so a read changes nothing;
+- never sends the read on to a third machine;
+- writes each diff and file read, and each summary another machine asked for, to its audit log,
+  with who asked.
+
+The machine that asked takes out control characters from everything it shows, so text from another
+machine can't drive a terminal, and caps each part again.
+
 ### The agent map
 
 The map tab shows every agent as a tile on one canvas, with a line for each link and a comet for
@@ -247,6 +283,10 @@ each message between two agents. The server keeps where the tiles sit; the page 
                                   // message. An interrupted turn keeps the answer before it. Clients show it in place
                                   // of lastPrompt once the agent is idle or has exited
   "lastAnswerAt": "2026-10-08T00:48:10Z", // omitted until there is an answer: when it gave it
+  "results": ["https://example.com/report"], // omitted when none: the https links that answer gave (a report,
+                                  // a page it published), at most 4, each at most 512 bytes; a link with a
+                                  // user or password, or one a redaction would change, is left out. Boards
+                                  // get how many. See "An agent's results"
   "machine": "studio",            // multi-node: the machine it runs on; omitted without other machines
   "machineTag": "s",              // another machine's agent only: its id here is "k3f9a2@s" (see Machines)
   "reachable": true,              // false: its machine is out of reach, this is its last known state (show it grey);
@@ -530,8 +570,8 @@ in `agentctl sessions`.
 
 | scope | may |
 |---|---|
-| `view` | `GET /v1/state`, `/v1/events`, `/v1/hats`, `/v1/accounts`, `/v1/agents/{id}/queue` |
-| `act` | also answer, send and queue prompts (and cancel queued ones), focus, interrupt, move (on the deck and on the Needs you screen), order, map positions, hats, hatch a pet, the magic trick (take, view) |
+| `view` | `GET /v1/state`, `/v1/events`, `/v1/hats`, `/v1/accounts`, `/v1/agents/{id}/queue`, `/v1/agents/{id}/result` |
+| `act` | also an agent's diff and files (`/v1/agents/{id}/result/diff` and `/file`), answer, send and queue prompts (and cancel queued ones), focus, interrupt, move (on the deck and on the Needs you screen), order, map positions, hats, hatch a pet, the magic trick (take, view) |
 | `admin` | also start agents, dismiss, resume, hand over to another account, restore, `GET /v1/live`, add a live session, change links, ranks and projects |
 
 A change that isn't listed here (a new or unknown path) needs `admin`. Only `GET` is a read: `HEAD`,

@@ -2506,7 +2506,11 @@ type Agent struct {
 	Stuck bool `protobuf:"varint,53,opt,name=stuck,proto3" json:"stuck,omitempty"`
 	// Rank: 0 to 100, 50 until it is set (State.agents[].rank; tile). The
 	// hierarchy and who may edit (the agent map's lines follow positions).
-	Rank          uint32 `protobuf:"varint,54,opt,name=rank,proto3" json:"rank,omitempty"`
+	Rank uint32 `protobuf:"varint,54,opt,name=rank,proto3" json:"rank,omitempty"`
+	// Results: how many links the agent's last answer gave
+	// (State.agents[].results, a list of https links; tile). A board can't
+	// open a link: it shows that there are some, and the web shows them.
+	Results       uint32 `protobuf:"varint,55,opt,name=results,proto3" json:"results,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -2894,6 +2898,13 @@ func (x *Agent) GetStuck() bool {
 func (x *Agent) GetRank() uint32 {
 	if x != nil {
 		return x.Rank
+	}
+	return 0
+}
+
+func (x *Agent) GetResults() uint32 {
+	if x != nil {
+		return x.Results
 	}
 	return 0
 }
@@ -6704,7 +6715,7 @@ const file_agentsdeck_link_v1_link_proto_rawDesc = "" +
 	"\fAgentChanged\x12/\n" +
 	"\x05agent\x18\x01 \x01(\v2\x19.agentsdeck.link.v1.AgentR\x05agent\"\x1e\n" +
 	"\fAgentRemoved\x12\x0e\n" +
-	"\x02id\x18\x01 \x01(\tR\x02id\"\xa2\r\n" +
+	"\x02id\x18\x01 \x01(\tR\x02id\"\xbc\r\n" +
 	"\x05Agent\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x12\n" +
 	"\x04slot\x18\x02 \x01(\rR\x04slot\x12\x14\n" +
@@ -6762,7 +6773,8 @@ const file_agentsdeck_link_v1_link_proto_rawDesc = "" +
 	"machineTag\x12\x1c\n" +
 	"\treachable\x181 \x01(\bR\treachable\x12\x14\n" +
 	"\x05stuck\x185 \x01(\bR\x05stuck\x12\x12\n" +
-	"\x04rank\x186 \x01(\rR\x04rank\"6\n" +
+	"\x04rank\x186 \x01(\rR\x04rank\x12\x18\n" +
+	"\aresults\x187 \x01(\rR\aresults\"6\n" +
 	"\bActivity\x12\x12\n" +
 	"\x04tool\x18\x01 \x01(\tR\x04tool\x12\x16\n" +
 	"\x06detail\x18\x02 \x01(\tR\x06detail\"\xca\x01\n" +

@@ -83,6 +83,10 @@ Everything else
                                  list agents (ACTIVE: its latest message sent or received);
                                  --sort active: most recently active first; --on: one machine's
   agentctl rm <agent>            stop and forget an agent
+  agentctl result <agent> [--diff | --get <path> [-o <file>]]
+                                 what an agent left, on any machine: its branch, changed files,
+                                 last answer and links; --diff its changes; --get copies a file
+                                 from its folder here
   agentctl move <agent> <n>      put an agent at position n (1 = first tile; free spots ok)
   agentctl sessions [words] [-n N]
                                  look up Claude sessions (any, not just agentctl's) by id/title/folder/prompt
@@ -236,6 +240,8 @@ func main() {
 		err = list(args)
 	case "rm":
 		err = remove(args)
+	case "result", "results":
+		err = resultCmd(args)
 	case "move", "mv":
 		err = move(args)
 	case "resume", "continue":

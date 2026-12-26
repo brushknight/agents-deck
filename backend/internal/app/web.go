@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"crypto/tls"
+	"github.com/brushknight/agents-deck/backend/internal/infrastructure/resultsfs"
 	"log"
 	"net/http"
 
@@ -60,6 +61,9 @@ func NewWebModule(d WebDeps) *WebModule {
 func (a *App) wireWeb(session string) {
 	a.web = NewWebModule(WebDeps{Store: a.agents.Store, Deck: a.agents.Deck, Ctl: a.agents.Ctl, Session: session,
 		LocalAddr: a.cfg.LocalAddr, Hats: a.hats.Book, Pets: a.hats.Pets, EditConfig: a.cfg.EditConfig})
+	if !a.cfg.Demo {
+		a.web.Server.ResultsFolder = resultsfs.Reader{} // a demo deck's agents' folders aren't theirs
+	}
 }
 
 // ListenDeps is what the listeners need once every module is wired.

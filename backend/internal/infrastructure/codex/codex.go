@@ -26,6 +26,7 @@ import (
 	"github.com/brushknight/agents-deck/backend/internal/domain/agent"
 	"github.com/brushknight/agents-deck/backend/internal/domain/model"
 	"github.com/brushknight/agents-deck/backend/internal/domain/redact"
+	"github.com/brushknight/agents-deck/backend/internal/domain/results"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/paths"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/proc"
 )
@@ -377,7 +378,7 @@ func finishAnswer(e *sessions.Entry, last string, at time.Time) {
 	}
 	e.Answer = ""
 	if t := redact.Clip(model.AnswerPlain(text), model.LastAnswerMax); t != "" {
-		e.A.LastAnswer, e.A.LastAnswerAt = t, at
+		e.A.LastAnswer, e.A.LastAnswerAt, e.A.Results = t, at, results.Kept(text)
 	}
 }
 

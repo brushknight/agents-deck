@@ -15,8 +15,8 @@ In **Settings, Agents, MCP**, click **New token**, give it a name and pick what 
 
 | scope | in Settings | may |
 |---|---|---|
-| `view` | look only | `list_agents`, `get_agent`, `list_queue`, `list_projects`, `get_hierarchy` |
-| `act` | can answer (the default) | also `send_prompt` (every mode), `cancel_queued`, `answer`, `interrupt` |
+| `view` | look only | `list_agents`, `get_agent`, `list_queue`, `list_projects`, `get_hierarchy`, `get_result` (its summary) |
+| `act` | can answer (the default) | also `send_prompt` (every mode), `cancel_queued`, `answer`, `interrupt`, `get_result` with `diff` or `path` |
 | `admin` | can manage | also `start_agent`, `list_sessions`, `add_session`, `create_project`, `update_project`, `remove_project`, `restart_agent`, `restart_idle_agents`, `link_agents`, `unlink_agents`, `set_rank`, `set_project` |
 
 The token (`adk_` and 64 hex digits) is shown once, with the commands below filled in. The deck keeps
@@ -89,6 +89,7 @@ interrupt to stop it first".
 | `get_agent` | view | `agent_id` | one agent in full: the whole question, subagents, `queued`, model, branch, folder, tokens, cost, turns |
 | `send_prompt` | act | `agent_id`, `text`, `mode` (`queue`, `type`, `now` or `interrupt`; default `queue`), `queue_position` (`back` or `front`; default `back`), `interrupt` (the same as `mode: interrupt`, for older clients) | types the text into the agent's session and presses Enter (`POST /v1/agents/{id}/prompt`), now or once its turn ends: see [Queue a prompt](#queue-a-prompt-for-a-busy-agent). While the computer is busy and the CPU guard holds work that can wait, `mode: queue` queues it even for an idle agent, and the answer says so (`"held": "the CPU guard: …"`, with a note on how it is let go). Answers `sent: …`, or, when queued, `{"status": "queued", "queue_id", "position", …}` |
 | `list_queue` | view | `agent_id` | the prompts queued for the agent, next first: `queue_id`, `position`, `text`, `by` (who queued it), `queuedAt` |
+| `get_result` | view; act with `diff` or `path` | `agent_id`, `diff`, `path` | what the agent left, read on the machine it runs on: `branch`, `head`, `changed` files, `answer` and `links` (as `GET /v1/agents/{id}/result`); with `diff`, `{"diff", "cut"}`, its changes against the last commit, cut at 1 MB; with `path`, one file from its folder, at most 8 MB, as `text` or `base64`. Paths outside the folder and files that may hold secrets are refused: see [An agent's results](protocol.md#an-agents-results) |
 | `cancel_queued` | act | `agent_id`, `queue_id` | takes a queued prompt back before it is typed in |
 | `answer` | act | `agent_id`, `prompt_id`, `key` | picks an option of the question the agent waits on |
 | `interrupt` | act | `agent_id` | presses Esc: stops the current turn |

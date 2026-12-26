@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"io"
 	"os"
+	"slices"
 	"strings"
 	"time"
 
@@ -14,6 +15,7 @@ import (
 	"github.com/brushknight/agents-deck/backend/internal/domain/model"
 	"github.com/brushknight/agents-deck/backend/internal/domain/pricing"
 	"github.com/brushknight/agents-deck/backend/internal/domain/redact"
+	"github.com/brushknight/agents-deck/backend/internal/domain/results"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/paths"
 )
 
@@ -389,14 +391,15 @@ func followAnswer(t *sessions.TranscriptTail, l line, ends bool) (turnAnswer, bo
 // turnAnswer is the reply a finished turn left: redacted and cut, and when it
 // was written (zero: not known).
 type turnAnswer struct {
-	text string
-	at   time.Time
+	text  string
+	at    time.Time
+	links []string // the https links it gave (finish)
 }
 
 // takeAnswer ends the reply so far: the answer it leaves, as written
 // (finish makes it what the store keeps), when it has any text.
 func takeAnswer(t *sessions.TranscriptTail) (turnAnswer, bool) {
-	a := turnAnswer{t.Answer, t.AnswerAt}
+	a := turnAnswer{text: t.Answer, at: t.AnswerAt}
 	t.Answer, t.AnswerID = "", ""
 	return a, strings.TrimSpace(a.text) != ""
 }
@@ -409,6 +412,7 @@ func (a turnAnswer) finish() (turnAnswer, bool) {
 	if plain == "" {
 		return a, false
 	}
+	a.links = results.Kept(a.text)
 	a.text = redact.Clip(plain, model.LastAnswerMax) // redacted before the cut
 	return a, true
 }
@@ -416,10 +420,10 @@ func (a turnAnswer) finish() (turnAnswer, bool) {
 // put makes a (finished) the agent's LastAnswer. It reports whether that changed.
 func (a turnAnswer) put(e *sessions.Entry) bool {
 	// The store keeps the answer redacted, so compare it so.
-	if redact.String(a.text) == e.A.LastAnswer && a.at.Equal(e.A.LastAnswerAt) {
+	if redact.String(a.text) == e.A.LastAnswer && a.at.Equal(e.A.LastAnswerAt) && slices.Equal(a.links, e.A.Results) {
 		return false
 	}
-	e.A.LastAnswer, e.A.LastAnswerAt = a.text, a.at
+	e.A.LastAnswer, e.A.LastAnswerAt, e.A.Results = a.text, a.at, a.links
 	if e.A.LastAnswerAt.IsZero() {
 		e.A.LastAnswerAt = Now()
 	}

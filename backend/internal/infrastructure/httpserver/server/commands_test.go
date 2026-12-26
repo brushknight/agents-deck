@@ -60,6 +60,9 @@ var commandBodies = map[string]struct {
 	"POST /v1/agents/{id}/handoff":            {`{"account": "work"}`, 501},
 	"POST /v1/agents/{id}/prompt":             {`{"text": "fix the failing test"}`, 501},
 	"GET /v1/agents/{id}/queue":               {"", 200},
+	"GET /v1/agents/{id}/result":              {"", 501}, // the test server reads no folders
+	"GET /v1/agents/{id}/result/diff":         {"", 501},
+	"GET /v1/agents/{id}/result/file":         {"", 400}, // no path
 	"GET /v1/state":                           {"", 200},
 	"POST /v1/agents/{id}/queue/{qid}/cancel": {"", 404},
 	"GET /v1/links":                           {"", 200},
@@ -106,6 +109,9 @@ var toolCommands = map[string]struct {
 var routeNeeds = map[string]access.Scope{
 	"DELETE /v1/links/{a}/{b}":                access.Admin,
 	"GET /v1/agents/{id}/queue":               access.View,
+	"GET /v1/agents/{id}/result":              access.View,
+	"GET /v1/agents/{id}/result/diff":         access.Act,
+	"GET /v1/agents/{id}/result/file":         access.Act,
 	"GET /v1/hats":                            access.View,
 	"GET /v1/links":                           access.View,
 	"GET /v1/live":                            access.Admin,

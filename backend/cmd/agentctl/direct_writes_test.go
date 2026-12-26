@@ -58,6 +58,7 @@ var directWrites = map[string]string{
 	// Files the person names on the command line.
 	"main.go pair os.WriteFile":            "agentctl pair --bundle <file>: the device's bundle",
 	"update.go releaseKeyCmd os.WriteFile": "agentctl release-key sign: the .sig beside the file signed",
+	"result.go resultCmd os.OpenFile":      "agentctl result --get: the file copied from an agent's folder, never over one that is there",
 
 	// The service log: a line saying what the CLI is about to do to the
 	// service, and serve --log, which is the service writing its own log.

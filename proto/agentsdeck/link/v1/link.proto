@@ -267,6 +267,10 @@ message Agent {
   // Rank: 0 to 100, 50 until it is set (State.agents[].rank; tile). The
   // hierarchy and who may edit (the agent map's lines follow positions).
   uint32 rank = 54;
+  // Results: how many links the agent's last answer gave
+  // (State.agents[].results, a list of https links; tile). A board can't
+  // open a link: it shows that there are some, and the web shows them.
+  uint32 results = 55;
 }
 
 message Activity {
