@@ -49,6 +49,35 @@ func TestAnsweredAt(t *testing.T) {
 	}
 }
 
+// The host name given when joining stays Address when the machine answers
+// at an IP address: the IP goes beside it, and however many times DHCP
+// moves the machine, the name is never pushed out of Known.
+func TestAnsweredAtKeepsTheHostName(t *testing.T) {
+	x := Machine{Address: "attic.lan:7341", Known: []string{"attic.lan:7341"}}
+	y := answeredAt(x, "192.0.2.128:7341")
+	if y.Address != "attic.lan:7341" || !slices.Equal(y.Known, []string{"192.0.2.128:7341", "attic.lan:7341"}) {
+		t.Fatalf("answered at an IP: %+v", y)
+	}
+	for i := range 6 {
+		y = answeredAt(y, fmt.Sprintf("192.0.2.%d:7341", 10+i))
+	}
+	if y.Address != "attic.lan:7341" || len(y.Known) != keepKnown || y.Known[0] != "192.0.2.15:7341" || y.Known[1] != "attic.lan:7341" {
+		t.Fatalf("after six moves: %+v", y)
+	}
+	if d := y.dialable(); d[0] != "attic.lan:7341" {
+		t.Fatalf("the name isn't dialled first: %v", d)
+	}
+	// Answering at its name again: the name first everywhere.
+	z := answeredAt(y, "attic.lan:7341")
+	if z.Address != "attic.lan:7341" || z.Known[0] != "attic.lan:7341" || len(z.Known) != keepKnown {
+		t.Fatalf("at its name: %+v", z)
+	}
+	// A machine given by IP has no name: Address follows the answers.
+	if w := answeredAt(Machine{Address: "192.0.2.1:7341", Known: []string{"192.0.2.1:7341"}}, "192.0.2.2:7341"); w.Address != "192.0.2.2:7341" {
+		t.Fatalf("given by IP: %+v", w)
+	}
+}
+
 func TestCleanAddresses(t *testing.T) {
 	in := []string{
 		"192.0.2.5:7341", "attic.local:7341", "[2001:db8::5]:7341",

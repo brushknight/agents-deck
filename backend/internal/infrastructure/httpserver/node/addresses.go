@@ -6,9 +6,15 @@ package node
 // office and a VPN, and DHCP hands out new addresses. So this machine keeps,
 // for each other machine (machines.json):
 //
-//   - Address: where it answered last. Every call goes there first.
+//   - Address: its host name, when it has one (the address you gave when
+//     joining, such as attic.lan:7341, or a name it answered at); else
+//     where it answered last. Every call goes there first. A name stays
+//     Address when the machine answers at an IP address: the IP is kept
+//     beside it in Known, never in its place, since DHCP may hand that IP
+//     to another computer while the name follows the machine (and a deck
+//     from before reads Address only).
 //   - Known: where it answered before, the latest first, Address among them
-//     (at most keepKnown).
+//     (at most keepKnown; the name is never pushed out).
 //   - Announced: where it says it listens, from its last hello (at most
 //     maxAnnounced). Each machine puts its own listener's addresses in its
 //     hello: the addresses it listens on, or its LAN addresses and .local
@@ -20,8 +26,8 @@ package node
 //     on the connection kept open. When it isn't, or that heartbeat fails,
 //     every address is dialled at once (dialAll): Address, then Known, then
 //     Announced, each with the same timeout. The first hello that answers
-//     wins, the others are cancelled, and the winner becomes Address (and
-//     the first of Known). So a machine that moved is found in one round,
+//     wins, the others are cancelled, and the winner becomes the first of
+//     Known (and Address, unless the machine has a name). So a machine that moved is found in one round,
 //     not one timeout per old address.
 //   - Every dial is pinned to the machine's CA, as before (Pinned): a host
 //     that isn't that machine fails the TLS handshake, whatever address led
@@ -72,18 +78,43 @@ func (x Machine) dialable() []string {
 	return out
 }
 
-// answeredAt is x after it answered at addr: Address is addr, and addr goes
-// first in Known.
+// answeredAt is x after it answered at addr: addr goes first in Known. It
+// becomes Address unless x has a host name (hostName): the name stays
+// Address, and second in Known when addr isn't it.
 func answeredAt(x Machine, addr string) Machine {
-	x.Address = addr
+	name := ""
+	if hostName(addr) {
+		name = addr
+	} else {
+		for _, a := range slices.Concat([]string{x.Address}, x.Known) {
+			if hostName(a) {
+				name = a
+				break
+			}
+		}
+	}
 	known := []string{addr}
+	x.Address = addr
+	if name != "" {
+		x.Address = name
+		if name != addr {
+			known = append(known, name)
+		}
+	}
 	for _, a := range x.Known {
-		if a != addr && len(known) < keepKnown {
+		if !slices.Contains(known, a) && len(known) < keepKnown {
 			known = append(known, a)
 		}
 	}
 	x.Known = known
 	return x
+}
+
+// hostName: addr is "host:port" with a name for host (attic.lan,
+// studio.local), not an IP address.
+func hostName(addr string) bool {
+	h, _, err := net.SplitHostPort(addr)
+	return err == nil && h != "" && net.ParseIP(h) == nil
 }
 
 // migrated is x as this version keeps it: an entry from before has only
