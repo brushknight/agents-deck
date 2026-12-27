@@ -179,6 +179,9 @@ func (m *Manager) saveIntros() error {
 		}
 	}
 	f.Pending = keepP
+	if m.Path == "" {
+		return errNoDir
+	}
 	if err := os.MkdirAll(m.stateDir(), 0o700); err != nil {
 		return err
 	}

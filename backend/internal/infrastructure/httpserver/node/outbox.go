@@ -90,6 +90,9 @@ func (m *Manager) enqueue(machine string, c machines.Call) (machines.Call, error
 	if _, ok := m.Get(machine); !ok {
 		return machines.Call{}, fmt.Errorf("no machine called %q", machine)
 	}
+	if m.Dir == "" {
+		return machines.Call{}, errNoDir
+	}
 	m.omu.Lock()
 	dir := m.outboxDir(machine)
 	if err := os.MkdirAll(dir, 0o700); err != nil {
@@ -557,6 +560,9 @@ func (m *Manager) saveSeen(from string, seen map[string]machines.Answer) error {
 		for _, k := range keys[:len(keys)-SeenMax] {
 			delete(seen, k)
 		}
+	}
+	if m.Dir == "" {
+		return errNoDir
 	}
 	_ = os.MkdirAll(filepath.Dir(m.seenPath(from)), 0o700)
 	write := m.writeSeen

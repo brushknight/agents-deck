@@ -17,8 +17,8 @@ import (
 
 func runNode(t *testing.T, d *deck) {
 	ctx, cancel := context.WithCancel(context.Background())
-	t.Cleanup(cancel)
-	d.s.RunNode(ctx)
+	done := d.s.RunNode(ctx)
+	t.Cleanup(func() { cancel(); <-done }) // its loops write no more once the test is over
 }
 
 // remote is deck d's view of another machine's agent with local id id.
@@ -89,8 +89,7 @@ func TestIndexForgedRecordIgnored(t *testing.T) {
 	_, b, _, _, _ := pair(t)
 	b.s.Store.Add(&sessions.Entry{A: model.Agent{ID: "mine01", Title: "attic's own", Tool: "claude"}})
 	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
-	b.s.RunNode(ctx)
+	defer func(done <-chan struct{}) { cancel(); <-done }(b.s.RunNode(ctx))
 	studio, _ := b.s.Devices.Get("studio")
 	forged, _ := json.Marshal(model.Agent{ID: "mine01", Title: "taken over"})
 	body, _ := json.Marshal(map[string]any{"epoch": "e1", "seq": 1, "full": true, "agents": []json.RawMessage{forged}})
@@ -111,8 +110,7 @@ func TestIndexSingleMachineUnchanged(t *testing.T) {
 	d := newDeck(t, "studio")
 	d.s.Store.Add(&sessions.Entry{A: model.Agent{ID: "k3f9a2", Title: "x", Tool: "claude"}})
 	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
-	d.s.RunNode(ctx)
+	defer func(done <-chan struct{}) { cancel(); <-done }(d.s.RunNode(ctx))
 	for _, a := range d.s.DeckModel().Snapshot().Agents {
 		if a.Machine != "" || a.MachineTag != "" || !a.Reachable {
 			t.Fatalf("%+v", a)
