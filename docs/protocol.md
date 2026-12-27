@@ -1058,7 +1058,8 @@ hat, order and tags, the ids projects became, the links) are sealed as they are,
 and marked adopted, apart from what it made: any member could have written them in its own name
 anyway. Every other key, a new one included until it is put on that list or the other, may depend on
 who wrote it (a machine's folders, its map tiles, the shared map view, workspace settings such as the
-rules for where agents start) and is never sealed so. Instead, at every start while there are any, the
+rules for where agents start) and is never sealed so. A write of a key on neither list is said once in
+the service log (and fails the records' tests). Instead, at every start while there are any, the
 machine writes again, fresh and sealed, the folders and tiles it can tell are its own: a project
 folder that is a folder on this computer, under its home folder (not the home folder itself) or in its
 own `projects.json` from before the shared feed, and never `/`; a map tile that its own

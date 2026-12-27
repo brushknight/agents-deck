@@ -27,6 +27,7 @@ import (
 	"fmt"
 	"log"
 	"slices"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -769,6 +770,9 @@ func (s *Service) write(build func() ([]replica.Entry, error)) error {
 			if err = replica.Check(es[i]); err != nil {
 				break
 			}
+			if err = checkClassified(es[i]); err != nil {
+				break
+			}
 		}
 	}
 	n := 0
@@ -781,6 +785,32 @@ func (s *Service) write(build func() ([]replica.Entry, error)) error {
 		tell(fns, es)
 	}
 	return err
+}
+
+// StrictKeys makes a write of a key on neither of replica's lists of who
+// may write what (replica.Classified) fail, instead of being logged once.
+// The records' tests set it, so a new key that isn't classified fails
+// them wherever it is written from.
+var StrictKeys atomic.Bool
+
+var unclassified sync.Map // collection and first key part → logged
+
+// checkClassified: a key written here must be on one of replica's lists
+// (replica.AnyWriter); one that isn't counts as writer-matters, and is
+// said once in the log for each collection and first part of its key.
+func checkClassified(e replica.Entry) error {
+	if replica.Classified(e.Collection, e.Key) {
+		return nil
+	}
+	err := fmt.Errorf("the shared feed: %s %q is on neither of replica's lists of who may write what (AnyWriter, writerMatters)", e.Collection, e.Key)
+	if StrictKeys.Load() {
+		return err
+	}
+	part, _, _ := strings.Cut(e.Key, "/")
+	if _, seen := unclassified.LoadOrStore(e.Collection+"\x00"+part, true); !seen {
+		log.Printf("%v: it counts as writer-matters", err)
+	}
+	return nil
 }
 
 func collections(es []replica.Entry) []string {
