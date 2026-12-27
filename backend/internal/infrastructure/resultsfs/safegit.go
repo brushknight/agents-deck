@@ -459,8 +459,11 @@ func (r Reader) safe(ctx context.Context, root string) (g *safeGit, ok bool, err
 			continue
 		}
 		_, name, ok := strings.Cut(e, "\t")
-		if !ok || !safePath(name) {
+		if !ok {
 			return g, true, port.ErrUnsafeRepo
+		}
+		if !safePath(name) {
+			return g, true, port.ErrPathOutside
 		}
 	}
 	return g, true, nil
