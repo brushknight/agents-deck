@@ -100,3 +100,52 @@ func TestUsableIPs(t *testing.T) {
 		t.Errorf("got %v", got)
 	}
 }
+
+// A disputed name shows both CAs it was offered with, the one held here and
+// the one refused (once, however many sent it), and how to tell the real one.
+func TestPrintDisputeShowsBothCAs(t *testing.T) {
+	at := time.Now().Add(-time.Hour)
+	note := node.MemberNote{Disputed: &at, Conflicts: []node.Conflict{
+		{By: "attic", CAFingerprint: "sha256:BB:02", At: at},
+		{By: "loft", CAFingerprint: "sha256:BB:02", At: at},
+	}}
+	var b bytes.Buffer
+	printNote(&b, "renderer", "sha256:AA:01", note)
+	out := b.String()
+	for _, want := range []string{
+		"renderer was offered with two CAs",
+		"CA sha256:AA:01  in the record held here",
+		"CA sha256:BB:02  sent by attic",
+		"run agentctl machines on renderer: its first line shows its CA",
+		"agentctl machines resolve renderer --ca <that fingerprint>",
+	} {
+		if !strings.Contains(out, want) {
+			t.Errorf("missing %q in:\n%s", want, out)
+		}
+	}
+	if strings.Count(out, "  CA sha256:BB:02") != 1 {
+		t.Errorf("the refused CA shown more than once:\n%s", out)
+	}
+}
+
+// leave and remove take --yes anywhere among their words; without it and
+// without a terminal to ask on, they stop and say how to go on.
+func TestLeaveAndRemoveAskFirst(t *testing.T) {
+	rest, yes := withYes([]string{"--yes", "renderer"})
+	if !yes || len(rest) != 1 || rest[0] != "renderer" {
+		t.Fatalf("withYes = %q, %v", rest, yes)
+	}
+	if _, yes := withYes([]string{"renderer"}); yes {
+		t.Fatal("yes without --yes")
+	}
+	if err := askFirst(true, "?", "not left"); err != nil {
+		t.Fatalf("--yes still asked: %v", err)
+	}
+	if stdinIsTerminal() {
+		t.Skip("stdin is a terminal")
+	}
+	err := askFirst(false, "?", "not left")
+	if err == nil || !strings.Contains(err.Error(), "--yes") {
+		t.Fatalf("no terminal, no --yes: %v", err)
+	}
+}

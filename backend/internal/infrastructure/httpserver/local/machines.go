@@ -34,6 +34,9 @@ type MemberRow struct {
 	State   string `json:"state"`
 	By      string `json:"by,omitempty"`      // who introduced it ("joining", "expected")
 	AddedBy string `json:"addedBy,omitempty"` // whose record this machine holds
+	// CAFingerprint: the CA in the record this machine holds for it, so a
+	// dispute can show both CAs beside the one in Conflicts.
+	CAFingerprint string `json:"caFingerprint,omitempty"`
 	// Returned: each time it came back with another CA after it was
 	// removed, on its introducer's word; Conflicts: records refused for
 	// naming another CA for it; the newest five of each (node.MemberNote).
@@ -238,7 +241,9 @@ func memberRows(n *node.Manager) []MemberRow {
 		linked[x.Name] = true
 	}
 	rows := map[string]MemberRow{}
+	held := map[string]string{}
 	for _, r := range n.Members() {
+		held[r.Name] = r.CAFingerprint
 		if !linked[r.Name] {
 			rows[r.Name] = MemberRow{Name: r.Name, State: "member", AddedBy: r.AddedBy}
 		}
@@ -262,6 +267,7 @@ func memberRows(n *node.Manager) []MemberRow {
 	out := make([]MemberRow, 0, len(rows))
 	for _, r := range rows {
 		r.MemberNote = notes[r.Name]
+		r.CAFingerprint = held[r.Name]
 		out = append(out, r)
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].Name < out[j].Name })
