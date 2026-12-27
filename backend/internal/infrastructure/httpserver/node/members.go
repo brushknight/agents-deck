@@ -92,6 +92,10 @@ type membersSent struct {
 
 func (m *Manager) stateDir() string { return filepath.Dir(m.Path) }
 
+// errNoDir: the manager has no data folder (Dir, or Path for the member
+// files), so nothing is written: never into the working folder.
+var errNoDir = errors.New("no data folder for the machines' files")
+
 // loadMembers reads members.json once. A file that doesn't parse is set
 // aside and the list starts empty (the other machines send theirs again).
 // wmu held.
@@ -125,6 +129,9 @@ func (m *Manager) saveMembers() error {
 		if _, ok := m.members[name]; !ok || n.empty() {
 			delete(m.notes, name)
 		}
+	}
+	if m.Path == "" {
+		return errNoDir
 	}
 	b, err := json.MarshalIndent(map[string]any{"members": m.members, "notes": m.notes}, "", "  ")
 	if err != nil {
