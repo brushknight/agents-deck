@@ -568,7 +568,8 @@ The round boards and the 1.47" board don't show machines yet.
 with their version, agents, accounts and how fast they answer. **Invite a machine** makes a one-time code (a new one cancels the one before it)
 and the line to run on the new machine. **Join a workspace** checks the other machine as you type its
 address and code: Join turns on only once its fingerprint matches the code, so no one in the middle can
-pose as it.
+pose as it. This machine's row offers Join a workspace while the machine is on its own; once it is in a
+workspace the row offers **Leave** instead (press it twice): the other machines are told and forget it.
 
 ## Settings
 
