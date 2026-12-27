@@ -28,6 +28,7 @@ import (
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/controller"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/boardlink"
 	"github.com/brushknight/agents-deck/backend/internal/application/store"
+	rule "github.com/brushknight/agents-deck/backend/internal/domain/attach"
 	"github.com/brushknight/agents-deck/backend/internal/domain/hats"
 	"github.com/brushknight/agents-deck/backend/internal/domain/model"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/configfile"
@@ -77,8 +78,10 @@ Everything else
   agentctl live                  Claude sessions started by hand in other terminals
   agentctl add <session>         put one of them on the deck (watched)
   agentctl reopen                iTerm tabs for every agent no terminal shows (after a crash)
-  agentctl attach <agent>        show an agent in this terminal (detach: ctrl-q); one that isn't
-                                 running is brought back first (it asks)
+  agentctl attach [--view] <agent>
+                                 show an agent in this terminal (detach: ctrl-q); one that isn't
+                                 running is brought back first (it asks). One on another machine
+                                 comes over the node link; --view: watch only, nothing typed reaches it
   agentctl ls [--sort active] [--on <machine>]
                                  list agents (ACTIVE: its latest message sent or received);
                                  --sort active: most recently active first; --on: one machine's
@@ -482,7 +485,7 @@ func startVia(dir, proj, on, title, tool, account string, detached bool) error {
 	if res.Machine != "" {
 		fmt.Printf("started %s on %s in %s\n", res.ID, res.Machine, res.Folder)
 		if !detached {
-			fmt.Printf("it runs on %s: open it there with agentctl attach, or follow it here with agentctl ls\n", res.Machine)
+			fmt.Printf("it runs on %s: show it here with agentctl attach %s\n", res.Machine, res.ID)
 		}
 		return nil
 	}
@@ -511,10 +514,20 @@ func reorder(args []string, takesValue map[string]bool) []string {
 }
 
 func attach(args []string) error {
-	if len(args) != 1 {
-		return errors.New("usage: agentctl attach <agent>   (an id, or its name or part of it)")
+	view := false
+	var refs []string
+	for _, a := range args {
+		switch a {
+		case "--view", "-r":
+			view = true
+		default:
+			refs = append(refs, a)
+		}
 	}
-	a, err := resolve(args[0], "attach")
+	if len(refs) != 1 {
+		return errors.New("usage: agentctl attach [--view] <agent>   (an id, or its name or part of it; --view: watch, nothing typed reaches it)")
+	}
+	a, err := resolve(refs[0], "attach")
 	if err != nil {
 		return err
 	}
@@ -529,14 +542,17 @@ func attach(args []string) error {
 		}
 		return bringBackTargets([]target{t}, bringOpts{})
 	}
+	if a.Machine != "" && strings.Contains(a.ID, "@") {
+		return attachRemote(a, view) // over the node link
+	}
+	if view {
+		return errors.New("--view is for an agent of another machine: here, agentctl attach shows it as it is")
+	}
 	return attachTmux(a)
 }
 
 // attachTmux shows a running agent in this terminal.
 func attachTmux(a model.Agent) error {
-	if a.Machine != "" && strings.Contains(a.ID, "@") {
-		return fmt.Errorf("%s runs on %s: open it there with agentctl attach (this terminal can't show another machine's agents yet)", listName(a.Title), a.Machine)
-	}
 	if a.External {
 		app := a.App
 		if app == "" {
@@ -950,7 +966,8 @@ func ago(t time.Time) string {
 // listName is a title for one table cell: the name as it was set (with
 // /rename it can hold any punctuation, quotes too), only kept on one line.
 func listName(s string) string {
-	s = oneLine(s)
+	s = rule.Clean(oneLine(s), 0) // a title can come from another machine: no escape sequences
+
 	if s == "" {
 		return "-"
 	}
