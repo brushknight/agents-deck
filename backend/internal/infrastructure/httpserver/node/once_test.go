@@ -281,7 +281,7 @@ func TestRemoveWhileMachinesFileCantBeRead(t *testing.T) {
 	}
 	dir := t.TempDir()
 	reg := &devices.Registry{Path: filepath.Join(dir, "devices.json"), Files: filestore.JSON{}}
-	if err := reg.AddNode("studio", access.Admin, "aa01", "fp"); err != nil {
+	if err := reg.AddNode("studio", access.Admin, "aa01", "fp", ""); err != nil {
 		t.Fatal(err)
 	}
 	m := &Manager{Name: "attic", Path: filepath.Join(dir, "machines.json"), Devices: reg,

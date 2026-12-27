@@ -51,6 +51,7 @@ func machinesCmd(args []string) error {
 			return err
 		}
 		fmt.Printf("joined %s at %s: each machine may %s on the other\n", r.Name, r.Address, scopeWords(r.Scope))
+		fmt.Println("the other members are told about this machine and link with it as they can be reached: agentctl machines shows them")
 		return nil
 	case "remove", "rm":
 		if len(args) != 2 {
@@ -119,11 +120,12 @@ func machinesList() error {
 	var r struct {
 		Name     string
 		Machines []local.MachineRow
+		Members  []local.MemberRow
 	}
 	if err := call("GET", "/local/machines", nil, &r); err != nil {
 		return err
 	}
-	if len(r.Machines) == 0 {
+	if len(r.Machines) == 0 && len(r.Members) == 0 {
 		fmt.Printf("%s is on its own: agentctl machines invite makes a code for another machine\n", r.Name)
 		return nil
 	}
@@ -137,7 +139,22 @@ func machinesList() error {
 		}
 		fmt.Fprintf(tw, "%s\t%s\t\t%s\t%s\n", m.Name, machineStatus(m.State, time.Now()), waiting, m.Address)
 	}
+	for _, m := range r.Members {
+		fmt.Fprintf(tw, "%s\t%s\t\t\t\n", m.Name, memberStatus(m))
+	}
 	return tw.Flush()
+}
+
+// memberStatus is the STATUS column for a member this machine isn't linked
+// with yet.
+func memberStatus(m local.MemberRow) string {
+	switch m.State {
+	case "joining":
+		return "joining (introduced by " + m.By + ")"
+	case "expected":
+		return "introduced by " + m.By + ", joins when it can reach this machine"
+	}
+	return "member, not linked here yet"
 }
 
 // machineStatus is the STATUS column: "online · 38 ms", or the away word

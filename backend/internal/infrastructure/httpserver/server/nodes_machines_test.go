@@ -263,9 +263,14 @@ func TestMachinesLocalRoutes(t *testing.T) {
 		!strings.Contains(w.Body.String(), `"scope":"`+string(devices.NodeJoinScope)+`"`) {
 		t.Fatalf("join: %d %s", w.Code, w.Body)
 	}
-	// The same code again: refused, with the reason the CLI shows.
-	if w := post(t, hb, "/local/machines/join", string(body)); w.Code != http.StatusBadGateway || !strings.Contains(w.Body.String(), "expired, was used") {
+	// Attic again: it is in a workspace now, so it is refused before the
+	// code goes anywhere. The same code from another machine: used.
+	if w := post(t, hb, "/local/machines/join", string(body)); w.Code != http.StatusBadGateway || !strings.Contains(w.Body.String(), "in a workspace already") {
 		t.Fatalf("join again: %d %s", w.Code, w.Body)
+	}
+	hc := newDeck(t, "garage").s.UnixHandler(nil)
+	if w := post(t, hc, "/local/machines/join", string(body)); w.Code != http.StatusBadGateway || !strings.Contains(w.Body.String(), "expired, was used") {
+		t.Fatalf("the used code: %d %s", w.Code, w.Body)
 	}
 	if w := post(t, ha, "/local/machines/remove", `{"name":"garage"}`); w.Code != http.StatusNotFound {
 		t.Fatalf("remove an unknown machine: %d %s", w.Code, w.Body)

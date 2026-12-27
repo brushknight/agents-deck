@@ -9,7 +9,10 @@
 // a device of kind node in the other's devices.json, with the scope of
 // devices.NodeJoinScope. Afterwards each machine keeps, in machines.json,
 // how to reach the other (address, CA, the client certificate it holds
-// there); the link that uses it comes later (PR 3).
+// there), and the link keeps them connected (link.go). The machine joined
+// then introduces the new one to every other member, which it joins with a
+// one-time token (introduce.go); every machine keeps the signed member list
+// (members.go).
 package node
 
 import (
@@ -52,6 +55,10 @@ type Machine struct {
 	// latest first, and where it says it listens.
 	Known     []string `json:"known,omitempty"`
 	Announced []string `json:"announced,omitempty"`
+	// IntroducedBy is the member that introduced it, when it was linked
+	// with an introduction token (introduce.go): that member's records
+	// about it are taken (members.go).
+	IntroducedBy string `json:"introducedBy,omitempty"`
 }
 
 // Manager is this machine's side of the workspace.
@@ -67,9 +74,10 @@ type Manager struct {
 	// hello (addresses.go); nil: nowhere but the address they have.
 	Announce func() []string
 
-	linkState  // link.go
-	outboxes   // outbox.go
-	indexState // index.go
+	linkState      // link.go
+	outboxes       // outbox.go
+	indexState     // index.go
+	workspaceState // members.go, introduce.go
 
 	mu      sync.Mutex
 	codes   map[string]time.Time  // join code secret → expiry
@@ -84,6 +92,7 @@ type Manager struct {
 type pendingKey struct {
 	keyPEM  []byte
 	expires time.Time
+	by      string // the join used an introduction token from this machine ("": a code)
 }
 
 // SetClock makes the manager see another time (tests: an expired code);

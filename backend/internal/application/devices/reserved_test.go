@@ -30,7 +30,7 @@ func TestReservedNames(t *testing.T) {
 	if err := r.AddNetwork("web", access.Act, "01", "ab"); !errors.Is(err, ErrReservedName) {
 		t.Errorf("AddNetwork(web): %v", err)
 	}
-	if err := r.AddNode("telegram", access.Admin, "02", "cd"); !errors.Is(err, ErrReservedName) {
+	if err := r.AddNode("telegram", access.Admin, "02", "cd", ""); !errors.Is(err, ErrReservedName) {
 		t.Errorf("AddNode(telegram): %v", err)
 	}
 	if err := r.NewPairingCode("local", access.View, "c0de"); !errors.Is(err, ErrReservedName) {
@@ -62,7 +62,7 @@ func TestReservedNameAlreadySaved(t *testing.T) {
 		t.Fatalf("the machine named web: %+v %v", d, ok)
 	}
 	// Joining again keeps it refused: it is told to take another name.
-	if err := r.AddNode("web", access.Admin, "0e3f", "dd"); !errors.Is(err, ErrReservedName) {
+	if err := r.AddNode("web", access.Admin, "0e3f", "dd", ""); !errors.Is(err, ErrReservedName) {
 		t.Errorf("AddNode(web) again: %v", err)
 	}
 	out := logs.String()
@@ -97,5 +97,29 @@ func TestBoardCantTakeReservedName(t *testing.T) {
 	}
 	if d, _ := r.Board("aa:bb:cc:3f:a9:c1", "round", "1.0.0"); d.Name != "round-3fa9c1" {
 		t.Errorf("an ordinary board: %q", d.Name)
+	}
+}
+
+// A node keeps its place: a machine of the same name with another CA can't
+// replace it; the same machine joining again can, and keeps its scope.
+func TestAddNodeKeepsALinkedMachine(t *testing.T) {
+	r := &Registry{Path: filepath.Join(t.TempDir(), "devices.json"), Files: filestore.JSON{}}
+	if err := r.AddNode("garage", access.Admin, "01", "aa", "ca-one"); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.SetScope("garage", access.Act); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.AddNode("garage", access.Admin, "02", "bb", "ca-two"); !errors.Is(err, ErrOtherNode) {
+		t.Fatalf("another CA under the same name: %v", err)
+	}
+	if d, _ := r.Get("garage"); d.CertSerial != "01" {
+		t.Fatalf("replaced: %+v", d)
+	}
+	if err := r.AddNode("garage", access.Admin, "03", "cc", "ca-one"); err != nil {
+		t.Fatalf("the same machine again: %v", err)
+	}
+	if d, _ := r.Get("garage"); d.CertSerial != "03" || d.Scope != access.Act {
+		t.Fatalf("after joining again: %+v", d)
 	}
 }

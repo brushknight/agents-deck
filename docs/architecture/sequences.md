@@ -330,8 +330,37 @@ sequenceDiagram
   A->>A: ServeJoinFinish: check and keep A's certificate
   loop Manager.Run: one dial per machine
     A->>B: GET /node/v1/hello (pinned TLS, client certificate)
-    A->>B: POST /node/v1/outbox, POST /node/v1/index
+    A->>B: POST /node/v1/outbox, POST /node/v1/index, POST /node/v1/members
   end
+```
+
+Joining any member joins every member. The member that took the new machine in introduces it to each
+machine it is linked with, through its outbox, so a member out of reach gets the introduction when it
+is back (`introduceAll`, `serveIntroduce`, `serveIntroduced`, `introLoop` in
+`infrastructure/httpserver/node/introduce.go`; the member list in `members.go`):
+
+```mermaid
+sequenceDiagram
+  autonumber
+  participant N as Machine N (joined B)
+  participant B as Machine B (took N in)
+  participant A as Machine A (member)
+
+  B->>B: ServeJoinFinish: N's record, signed by B's CA
+  B->>B: outbox/A: POST /node/v1/introduce {member}
+  Note over B,A: waits while A is out of reach
+  B->>A: POST /node/v1/outbox (the introduction)
+  A->>A: B has admin here, the record is B's,<br/>N's name is free: keep the record
+  A-->>B: a one-time token for N's name and CA (7 days)
+  B->>B: outbox/N: POST /node/v1/introduced {A's CA, addresses, token}
+  B->>N: POST /node/v1/outbox (the token)
+  N->>N: introductions.json: the token, a new key and CSR
+  N->>A: GET /node/v1/ca, pinned to A's CA (server certificate)
+  N->>A: POST /node/v1/join {token, proof: N's CA signs token, name, CSR, CA}
+  A->>A: ServeJoin: redeemToken, then sign N's CSR as with a code
+  A-->>N: N's certificate, and A's own CSR
+  N->>A: POST /node/v1/join/finish
+  A->>A: the token is spent; A introduces N to its<br/>other machines (not B)
 ```
 
 A call for another machine's agent (`<id>@<tag>`) runs there **at most once** and holds the

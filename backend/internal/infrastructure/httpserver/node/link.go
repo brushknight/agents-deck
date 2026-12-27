@@ -163,6 +163,9 @@ func (m *Manager) Run(ctx context.Context) {
 	tm := m.tm
 	m.lmu.Unlock()
 	m.migrateFile() // addresses.go
+	intros := make(chan struct{})
+	go func() { m.introLoop(ctx, tm); close(intros) }() // introduce.go
+	defer func() { <-intros }()
 	running := map[string]context.CancelFunc{}
 	t := time.NewTicker(tm.watch)
 	defer t.Stop()
@@ -215,6 +218,7 @@ func (m *Manager) dial(ctx context.Context, name string) {
 			if _, err := m.pushIndex(ctx, name); err != nil {
 				wait = min(wait, tm.backoffMin) // try again soon; the next beat decides reachability
 			}
+			m.pushMembers(ctx, name) // members.go
 		}
 		m.lmu.Lock()
 		wake := m.peer(name).wake
@@ -283,6 +287,11 @@ func (m *Manager) linkClient(name string) (*http.Client, Machine, error) {
 	x, ok := m.Get(name)
 	if !ok {
 		return nil, Machine{}, errorf("no machine %q", name)
+	}
+	if x.Cert == "" {
+		// Its join hasn't finished: no certificate to show yet. Kept
+		// without one, the client would be refused for good.
+		return nil, x, errorf("joining %q hasn't finished", name)
 	}
 	m.lmu.Lock()
 	defer m.lmu.Unlock()

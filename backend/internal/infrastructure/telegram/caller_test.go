@@ -33,7 +33,7 @@ func TestNoDeviceIsTheTelegramCaller(t *testing.T) {
 	if err := r.AddNetwork(chatrule.CallerName, access.Act, "01", "ab"); !errors.Is(err, devices.ErrReservedName) {
 		t.Errorf("network device: %v", err)
 	}
-	if err := r.AddNode(chatrule.CallerName, access.Admin, "02", "cd"); !errors.Is(err, devices.ErrReservedName) {
+	if err := r.AddNode(chatrule.CallerName, access.Admin, "02", "cd", ""); !errors.Is(err, devices.ErrReservedName) {
 		t.Errorf("machine: %v", err)
 	}
 
