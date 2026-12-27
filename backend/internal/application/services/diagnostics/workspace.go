@@ -64,7 +64,25 @@ func WorkspaceProblemsOf(f deckfacts.WorkspaceFacts) []WorkspaceProblem {
 				"keep automatic date and time on, on each machine; readings ahead catch up by themselves")
 		}
 	}
+	// The wait for a member starts at the latest of its record, when this
+	// machine first saw it unlinked, and when this machine joined the
+	// workspace (its first link): a record older than the join says nothing.
+	var joined time.Time
+	for _, p := range f.Peers {
+		if !p.Joined.IsZero() && (joined.IsZero() || p.Joined.Before(joined)) {
+			joined = p.Joined
+		}
+	}
+	port := f.Port
+	if port == "" {
+		port = "7341"
+	}
 	for _, m := range f.Members {
+		for _, t := range []time.Time{m.Seen, joined} {
+			if t.After(m.Since) {
+				m.Since = t
+			}
+		}
 		stuck := m.LastError != "" || (!m.Since.IsZero() && now.Sub(m.Since) >= MemberLinkWait)
 		if !stuck {
 			continue
@@ -82,7 +100,7 @@ func WorkspaceProblemsOf(f deckfacts.WorkspaceFacts) []WorkspaceProblem {
 		if m.LastError != "" {
 			detail += "; the last try to join it said: " + m.LastError
 		}
-		add(detail, "is "+m.Machine+" on, with agents deck running and port 7341 open? It links by itself once the two can reach each other")
+		add(detail, "is "+m.Machine+" on, with agents deck running and port "+port+" open? It links by itself once the two can reach each other")
 	}
 	for _, name := range f.Disputed {
 		add(name+" was offered with two CAs: the shared feed leaves out what is written in its name until an admin here keeps one",

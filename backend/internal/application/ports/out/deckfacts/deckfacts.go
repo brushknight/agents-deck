@@ -141,6 +141,7 @@ type StatusBoard struct {
 type WorkspaceFacts struct {
 	Now     time.Time // when these were read, on this machine's clock
 	Version string    // this machine's version
+	Port    string    // the port machines reach each other on (deviceAddr's)
 	// NoFeedKey: this machine is in a workspace but has no feed key, so
 	// nothing it writes to the shared feed is taken in by the others.
 	NoFeedKey bool
@@ -169,7 +170,8 @@ type PeerWorkspace struct {
 	// clock readings (zero: it doesn't).
 	FeedPaused time.Time
 	// HalfJoined: its join didn't finish (this machine holds no
-	// certificate there), since Joined.
+	// certificate there). Joined: when it was linked here, or its join
+	// started.
 	HalfJoined bool
 	Joined     time.Time
 }
@@ -184,6 +186,7 @@ type PendingMember struct {
 	State string
 	By    string    // who introduced it, or whose record names it
 	Since time.Time // when that record was written, on the writer's clock (zero: not known)
+	Seen  time.Time // when this machine first saw it unlinked, since the service started
 	// LastError: why the last try to join it failed, at LastErrorAt ("":
 	// none failed here).
 	LastError   string

@@ -126,6 +126,9 @@ type linkState struct {
 	// joinErrs: the last time joining a member introduced here failed,
 	// and why, by its name (introLoop; WorkspaceFacts). Cleared once linked.
 	joinErrs map[string]joinErr
+	// seenUnlinked: when WorkspaceFacts first saw each member not linked
+	// here (lmu): a member's record can be older than this machine's join.
+	seenUnlinked map[string]time.Time
 }
 
 // joinErr is the last failed try to join a member this machine was

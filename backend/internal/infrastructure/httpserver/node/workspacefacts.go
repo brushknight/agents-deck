@@ -29,7 +29,10 @@ func (m *Manager) noteJoinErr(name string, err error) {
 // join didn't finish, members never linked here, names in dispute, no feed
 // key, a leave that didn't finish. diagnostics words them.
 func (m *Manager) WorkspaceFacts() deckfacts.WorkspaceFacts {
-	f := deckfacts.WorkspaceFacts{Now: m.clock(), Version: m.Version}
+	f := deckfacts.WorkspaceFacts{Now: m.clock(), Version: m.Version, Port: m.DevicePort}
+	if f.Port == "" {
+		f.Port = DefaultPort
+	}
 	list := m.List()
 	linked := map[string]bool{m.Name: true}
 	for _, x := range list {
@@ -76,13 +79,25 @@ func (m *Manager) WorkspaceFacts() deckfacts.WorkspaceFacts {
 	for _, x := range list {
 		p := m.peer(x.Name)
 		pw := deckfacts.PeerWorkspace{Machine: x.Name, Version: p.version, FeedRefused: p.feedRefusedAt,
-			FeedNone: !p.feedRefusedAt.IsZero() && p.feedRefusedCode == http.StatusNotFound, FeedRefusedWhy: p.feedRefusedWhy, FeedPaused: p.feedPausedAt}
+			FeedNone: !p.feedRefusedAt.IsZero() && p.feedRefusedCode == http.StatusNotFound, FeedRefusedWhy: p.feedRefusedWhy, FeedPaused: p.feedPausedAt, Joined: x.Joined}
 		if x.Cert == "" {
-			pw.HalfJoined, pw.Joined = true, x.Joined
+			pw.HalfJoined = true
 		}
 		f.Peers = append(f.Peers, pw)
 	}
+	if m.seenUnlinked == nil {
+		m.seenUnlinked = map[string]time.Time{}
+	}
+	for name := range m.seenUnlinked {
+		if _, ok := members[name]; !ok {
+			delete(m.seenUnlinked, name) // linked or gone: a new wait starts afresh
+		}
+	}
 	for name, pm := range members {
+		if _, ok := m.seenUnlinked[name]; !ok {
+			m.seenUnlinked[name] = f.Now
+		}
+		pm.Seen = m.seenUnlinked[name]
 		if e, ok := m.joinErrs[name]; ok {
 			pm.LastError, pm.LastErrorAt = e.why, e.at
 		}
