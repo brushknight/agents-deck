@@ -167,3 +167,49 @@ func TestFeedBadBindingsRemembered(t *testing.T) {
 		t.Errorf("%d bad bindings remembered, more than %d", len(v.failed), maxFailedBindings)
 	}
 }
+
+// A seal made on an earlier start is current on the next one: the CA signs
+// the binding afresh at every start, so the bindings differ, but they bind
+// the same key to the same name under the same CA. Under another CA it
+// isn't.
+func TestFeedSealCurrentAcrossStarts(t *testing.T) {
+	first, ca, ks := sealerFor(t, "studio")
+	e := replica.Entry{Kind: replica.SetAdd, Collection: "project", Key: "k", Elem: "x",
+		Stamp: clock.Timestamp{Wall: 1, Node: "studio"}, Deleted: true, Removed: clock.Timestamp{Wall: 2, Node: "studio"}}
+	first.Seal(&e)
+	second, err := LoadFeedSealer(ks, ca, "studio")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(second.bind) == string(first.bind) {
+		t.Log("the two bindings came out the same; the check below proves less")
+	}
+	if !second.Current(e.Seal) || !second.Current(e.RmSeal) {
+		t.Error("a seal from the first start isn't current on the second")
+	}
+	if !second.Current(e.Seal) {
+		t.Error("not current the second time asked (cached)")
+	}
+
+	other, _, _ := newCA(t)
+	moved, err := LoadFeedSealer(ks, other, "studio")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if moved.Current(e.Seal) || moved.Current(e.RmSeal) {
+		t.Error("a seal bound by the old CA is current after the CA changed")
+	}
+	renamed, err := LoadFeedSealer(ks, ca, "attic")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if renamed.Current(e.Seal) {
+		t.Error("a seal bound to another name is current")
+	}
+	forged := *e.Seal
+	forged.Bind = append([]byte(nil), forged.Bind...)
+	forged.Bind[len(forged.Bind)-1] ^= 1
+	if second.Current(&forged) {
+		t.Error("a binding that doesn't check is current")
+	}
+}
