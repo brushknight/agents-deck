@@ -42,18 +42,33 @@ package node
 // and collected meanwhile, and carry one workspace's state into another.
 // Joining keeps the feed and merges it into the workspace (any machine may
 // be the one that joins).
+//
+// Seals (domain/replica, pki/feedseal.go): this machine seals what it
+// writes with its feed key (FeedSealer), and checks every entry it takes
+// in against the CA it trusts for the machine the entry's stamp names:
+// its own, or the one pinned in machines.json. An entry whose seal doesn't
+// hold is left out and audited, at most once per DropAuditEvery for each
+// machine and reason: a forged stamp (bad seal), an entry from an older
+// version (no seal), or one from a machine this one doesn't know (not
+// joined here yet, or removed). Learning a machine (put) has every machine
+// send everything again (Feed.Refetch), so what was left out for not
+// knowing its writer comes in now.
 
 import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"log"
 	"net/http"
+	"sync"
 	"time"
 
 	"github.com/brushknight/agents-deck/backend/internal/application/devices"
 	"github.com/brushknight/agents-deck/backend/internal/application/services/feed"
+	"github.com/brushknight/agents-deck/backend/internal/domain/replica"
+	"github.com/brushknight/agents-deck/backend/internal/infrastructure/pki"
 )
 
 // CollectEvery is how often the feed's tombstones are looked at for
@@ -67,8 +82,25 @@ const maxFeedBody = 16 << 20
 type feedState struct {
 	// Feed is this machine's copy of the shared feed; nil: none (a demo
 	// deck, a test without one).
-	Feed        *feed.Service
+	Feed *feed.Service
+	// FeedSealer seals this machine's writes to the feed (nil: they go
+	// unsealed, and the other machines leave them out).
+	FeedSealer  feed.Sealer
 	lastCollect time.Time // lmu
+
+	dropMu    sync.Mutex
+	dropNotes map[string]*dropNote // machine and reason → the last audit
+}
+
+// DropAuditEvery is the least time between two audit lines for entries a
+// machine sent that were left out for the same reason. Tunable.
+var DropAuditEvery = 10 * time.Minute
+
+// dropNote: when entries from one machine, for one reason, were last
+// audited, and how many were left out since.
+type dropNote struct {
+	at time.Time
+	n  int
 }
 
 // feedAnswer is the answer to POST /node/v1/feed.
@@ -304,6 +336,14 @@ func (m *Manager) WireFeed() {
 	if m.Feed == nil {
 		return
 	}
+	verifier := &pki.FeedVerifier{CAs: m.feedCAs}
+	if err := m.Feed.UseSeals(m.FeedSealer, verifier); err != nil {
+		log.Printf("node: this machine's earlier shared feed entries were not sealed: %v", err)
+	}
+	if m.FeedSealer == nil {
+		log.Printf("node: this machine has no feed key: what it writes to the shared feed is not taken in by the other machines")
+	}
+	m.Feed.OnDropped(m.feedDropped)
 	m.Feed.OnChange(func([]string) { m.wakeAll() })
 	// A machine with a new copy (it lost its file, or reset): push to it
 	// now, everything, without waiting for a change here.
@@ -313,6 +353,65 @@ func (m *Manager) WireFeed() {
 		m.lmu.Unlock()
 		m.Wake(name)
 	})
+}
+
+// feedCAs is the CA this machine trusts for each machine, by name: its
+// own, and the one pinned for each machine in machines.json.
+func (m *Manager) feedCAs() map[string]string {
+	out := map[string]string{}
+	for _, x := range m.List() {
+		out[x.Name] = x.CA
+	}
+	if m.CA != nil {
+		out[m.Name] = string(m.CA.PEM)
+	}
+	return out
+}
+
+// feedDropped audits an entry the feed left out (Feed.OnDropped), at most
+// once per DropAuditEvery for each machine and reason, with how many were
+// left out since the last line.
+func (m *Manager) feedDropped(peer string, why error, e replica.Entry) {
+	var reason, detail string
+	switch {
+	case errors.Is(why, replica.ErrBadSeal):
+		reason, detail = "forged", "a shared feed entry stamped by "+e.Stamp.Node+" whose seal isn't from "+e.Stamp.Node+" was left out"
+	case errors.Is(why, replica.ErrUnsealed):
+		reason, detail = "unsealed", "a shared feed entry without its writer's seal (an older version wrote or passed it on) was left out"
+	case errors.Is(why, replica.ErrUnknownWriter):
+		reason, detail = "unknown", "a shared feed entry from a machine this one doesn't know was left out ("+why.Error()+")"
+	default:
+		reason, detail = "other", "a shared feed entry was left out: "+why.Error()
+	}
+	now := m.clock()
+	m.dropMu.Lock()
+	if m.dropNotes == nil {
+		m.dropNotes = map[string]*dropNote{}
+	}
+	k := peer + "\x00" + reason
+	d := m.dropNotes[k]
+	if d == nil {
+		d = &dropNote{}
+		m.dropNotes[k] = d
+	}
+	d.n++
+	due := d.at.IsZero() || now.Sub(d.at) >= DropAuditEvery
+	n := d.n
+	if due {
+		d.at, d.n = now, 0
+	}
+	m.dropMu.Unlock()
+	if !due {
+		return
+	}
+	detail += " (" + e.Collection + "/" + e.Key + ")"
+	if n > 1 {
+		detail += fmt.Sprintf("; %d left out for this since the last line", n)
+	}
+	if m.Audit != nil {
+		m.audit(peer, "feed-drop", http.StatusForbidden, "from "+peer+": "+detail)
+	}
+	log.Printf("node: from %s: %s", peer, detail)
 }
 
 func statusOf(resp *http.Response) int {

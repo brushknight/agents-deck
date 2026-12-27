@@ -73,6 +73,12 @@ type Entry struct {
 	// latest when several removes saw it). Zero for registers: their Stamp
 	// is the removal.
 	Removed clock.Timestamp `json:"removed,omitzero"`
+	// Seal proves Stamp.Node wrote it; RmSeal, for a removed add, that
+	// Removed.Node removed it (seal.go). None on an entry written by a
+	// machine with no seal of its own yet (not in a workspace), or kept
+	// from before entries were sealed.
+	Seal   *Seal `json:"seal,omitempty"`
+	RmSeal *Seal `json:"rmSeal,omitempty"`
 }
 
 // ID names an entry: two entries with the same ID are versions of one
@@ -138,6 +144,10 @@ func Check(e Entry) error {
 		return bad(fmt.Sprintf("a value over %d bytes", MaxValue))
 	case len(e.Value) > 0 && !json.Valid(e.Value):
 		return bad("a value that isn't JSON")
+	case !checkSeal(e.Seal) || !checkSeal(e.RmSeal):
+		return bad("a seal of the wrong size")
+	case e.RmSeal != nil && (e.Kind != SetAdd || !e.Deleted):
+		return bad("a removal seal on an entry that isn't a removed add")
 	}
 	switch e.Kind {
 	case Register:
@@ -190,11 +200,13 @@ func ValueSize(v []byte) int {
 }
 
 // Rules numbers how entries merge, raised with each change to it: 1, the
-// later stamp wins; 2, map tiles rank first (RankBy). Copies merged under
+// later stamp wins; 2, map tiles rank first (RankBy); 3, entries carry
+// their writer's seal, and a sealed copy of a write replaces an unsealed
+// one. Copies merged under
 // older rules may each hold another winner and never send it again: a
 // feed kept under older rules is sent to every machine again, and takes
 // every machine's in again, once (feed.New).
-const Rules = 2
+const Rules = 3
 
 // Ranker ranks the writes of a collection's registers: the higher rank
 // wins before the stamps are compared (RankBy).
@@ -225,7 +237,10 @@ func rank(e Entry) int {
 // then the later stamp (ties can't happen between different writes: the
 // stamp names the machine, and one machine never makes the same stamp
 // twice). Adds: deleted once either side saw a remove, with the later
-// removal time.
+// removal time and its seal.
+//
+// The same write sealed, against one kept without a seal (from before
+// entries were sealed), takes the seal: copies end up sealed.
 func Merge(have *Entry, in Entry) (out Entry, changed bool) {
 	if have == nil {
 		return in, true
@@ -233,13 +248,20 @@ func Merge(have *Entry, in Entry) (out Entry, changed bool) {
 	switch in.Kind {
 	case SetAdd:
 		out = *have
+		if out.Seal == nil && in.Seal != nil {
+			out.Seal = in.Seal
+		}
 		if in.Deleted {
 			out.Deleted = true
-			if out.Removed.Before(in.Removed) {
-				out.Removed = in.Removed
+			switch {
+			case out.Removed.Before(in.Removed):
+				out.Removed, out.RmSeal = in.Removed, in.RmSeal
+			case out.Removed == in.Removed && out.RmSeal == nil:
+				out.RmSeal = in.RmSeal
 			}
 		}
-		return out, out.Deleted != have.Deleted || out.Removed != have.Removed
+		return out, out.Deleted != have.Deleted || out.Removed != have.Removed ||
+			(out.Seal != nil) != (have.Seal != nil) || (out.RmSeal != nil) != (have.RmSeal != nil)
 	default:
 		if rh, ri := rank(*have), rank(in); rh != ri {
 			if ri > rh {
@@ -248,6 +270,9 @@ func Merge(have *Entry, in Entry) (out Entry, changed bool) {
 			return *have, false
 		}
 		if have.Stamp.Before(in.Stamp) {
+			return in, true
+		}
+		if have.Stamp == in.Stamp && have.Seal == nil && in.Seal != nil {
 			return in, true
 		}
 		return *have, false

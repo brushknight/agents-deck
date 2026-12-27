@@ -17,6 +17,7 @@ import (
 	"github.com/brushknight/agents-deck/backend/internal/domain/replica"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/feeddb"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/httpserver/node"
+	"github.com/brushknight/agents-deck/backend/internal/infrastructure/pki"
 )
 
 // withFeed gives deck d a shared feed in its folder, as serve does.
@@ -32,6 +33,12 @@ func withFeed(t *testing.T, d *deck) *feed.Service {
 	}
 	t.Cleanup(func() { _ = f.Close() })
 	d.s.Node.Feed = f
+	// Its feed key in its own key folder, bound by its CA, as serve does.
+	sealer, err := pki.LoadFeedSealer(pki.FileKeystore{Dir: filepath.Join(d.dir, "keys")}, d.s.Node.CA, d.s.Node.Name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	d.s.Node.FeedSealer = sealer
 	d.s.Node.WireFeed()
 	return f
 }
@@ -116,9 +123,11 @@ func TestFeedRouteRefusesAndCorrects(t *testing.T) {
 		_ = json.NewDecoder(resp.Body).Decode(&out)
 		return resp.StatusCode, out
 	}
-	ahead := clock.Timestamp{Wall: time.Now().Add(10 * time.Minute).UnixMilli(), Node: "attic"}
-	code, _ := postFeed(feed.Batch{Epoch: fb.Epoch(), Upto: 1, Entries: []replica.Entry{
-		{Kind: replica.Register, Collection: "project", Key: "k", Stamp: ahead, Value: []byte(`1`)}}})
+	// Sealed by attic: only an entry taken in moves the clock.
+	ahead := replica.Entry{Kind: replica.Register, Collection: "project", Key: "k", Value: []byte(`1`),
+		Stamp: clock.Timestamp{Wall: time.Now().Add(10 * time.Minute).UnixMilli(), Node: "attic"}}
+	b.s.Node.FeedSealer.Seal(&ahead)
+	code, _ := postFeed(feed.Batch{Epoch: fb.Epoch(), Upto: 1, Entries: []replica.Entry{ahead}})
 	if code != http.StatusConflict {
 		t.Fatalf("a batch 10 minutes ahead: %d, want 409", code)
 	}

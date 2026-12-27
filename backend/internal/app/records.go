@@ -22,6 +22,7 @@ import (
 	"github.com/brushknight/agents-deck/backend/internal/domain/clock"
 	"github.com/brushknight/agents-deck/backend/internal/domain/links"
 	"github.com/brushknight/agents-deck/backend/internal/domain/project"
+	"github.com/brushknight/agents-deck/backend/internal/domain/replica"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/feeddb"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/filestore"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/httpserver/admin"
@@ -112,7 +113,29 @@ func NewRecordsModule(d RecordsDeps) *RecordsModule {
 		m.Projects.Home = home // folders written here are kept in full
 	}
 	m.Settings = records.NewSettings(f)
+	// The first time this machine seals its writes (a feed key and a
+	// workspace), what it can tell is its own of the records kept in its
+	// name from before is written again, sealed (records.RebuildOwn).
+	f.OnFirstSeal(func(legacy []replica.Entry) {
+		records.RebuildOwn(f, m.Name, isDir, localSpots())(legacy)
+	})
 	return m
+}
+
+// localSpots is this machine's own positions.json, by local agent id (nil:
+// none, or it can't be read).
+func localSpots() map[string]agentmap.Spot {
+	raw, err := os.ReadFile(paths.Positions())
+	if err != nil {
+		return nil
+	}
+	var d struct {
+		Agents map[string]agentmap.Spot `json:"agents"`
+	}
+	if json.Unmarshal(raw, &d) != nil {
+		return nil
+	}
+	return d.Agents
 }
 
 // isDir: path is a folder on this computer.

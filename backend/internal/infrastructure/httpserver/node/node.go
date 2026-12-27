@@ -25,6 +25,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"log"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -271,15 +272,26 @@ func (m *Manager) save(ms map[string]Machine) error {
 	return nil
 }
 
+// put keeps a machine in machines.json. A machine new here, or with
+// another CA, has the feed sent again from every machine (Feed.Refetch):
+// entries it wrote that were left out, its writer unknown, come in now.
 func (m *Manager) put(x Machine) error {
 	m.mu.Lock()
-	defer m.mu.Unlock()
 	ms, err := m.loadToSave()
 	if err != nil {
+		m.mu.Unlock()
 		return err
 	}
+	old, had := ms[x.Name]
 	ms[x.Name], _ = migrated(x)
-	return m.save(ms)
+	err = m.save(ms)
+	m.mu.Unlock()
+	if err == nil && (!had || old.CA != x.CA) && m.Feed != nil {
+		if rerr := m.Feed.Refetch(); rerr != nil {
+			log.Printf("node: the shared feed isn't asked for again after %s joined: %v", x.Name, rerr)
+		}
+	}
+	return err
 }
 
 func (m *Manager) drop(name string) error {
