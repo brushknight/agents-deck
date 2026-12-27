@@ -175,9 +175,19 @@ func TestLeaveQuestion(t *testing.T) {
 	if _, ok := leaveQuestion(machinesReply{}); ok {
 		t.Fatal("asked with nothing to leave")
 	}
-	q, ok := leaveQuestion(machinesReply{Members: []local.MemberRow{{Name: "loft", State: "joining"}, {Name: "garage", State: "member"}}})
-	if !ok || !strings.Contains(q, "cancels the introductions with loft") || strings.Contains(q, "garage") || !strings.Contains(q, "stay as they are") {
-		t.Fatalf("on its own: %q %v", q, ok)
+	q, ok := leaveQuestion(machinesReply{Members: []local.MemberRow{{Name: "loft", State: "joining"}}})
+	if !ok || !strings.Contains(q, "cancels the introductions with loft") || strings.Contains(q, "member list") || !strings.Contains(q, "stay as they are") {
+		t.Fatalf("introductions only: %q %v", q, ok)
+	}
+	// A member it never linked with (an introduction that ran out, its only
+	// link removed): leave still runs, and forgets the list.
+	q, ok = leaveQuestion(machinesReply{Members: []local.MemberRow{{Name: "garage", State: "member"}}})
+	if !ok || !strings.Contains(q, "forgets the member list (garage)") || strings.Contains(q, "introductions") || !strings.Contains(q, "stay as they are") {
+		t.Fatalf("a member only listed: %q %v", q, ok)
+	}
+	q, ok = leaveQuestion(machinesReply{Members: []local.MemberRow{{Name: "loft", State: "expected"}, {Name: "garage", State: "member"}}})
+	if !ok || !strings.Contains(q, "cancels the introductions with loft and forgets the member list (garage)") {
+		t.Fatalf("both: %q %v", q, ok)
 	}
 	q, ok = leaveQuestion(machinesReply{Machines: []local.MachineRow{{State: machines.State{Name: "attic"}}}})
 	if !ok || !strings.Contains(q, "start empty again") {
