@@ -36,7 +36,7 @@ import { ChoiceGroup } from '../molecules/ChoiceGroup.js';
 import { Terminal, prompt } from '../molecules/Terminal.js';
 import { plural } from '../rules/words.js';
 import { whenAt } from '../rules/time.js';
-import { machineList, awayWord, accountsOn, agentsOn, fpShort, inWorkspace } from '../rules/machines.js';
+import { machineList, awayWord, accountsOn, agentsOn, fpShort, inWorkspace, rttText, memberNotes } from '../rules/machines.js';
 import * as commands from '../data/commands.js';
 
 const btn = (text, onClick, cls = '', attrs = {}) => Button({ text, onClick, cls, attrs }).el;
@@ -61,6 +61,11 @@ export function MachinesPage({ el }) {
   let join = { address: '', code: '', check: null, error: '', joined: null };
   let checkTimer = 0;
   let checkRow = null, joinBtn = null; // this draw's, filled in place as the check answers
+  // Leave: one button for the page's life, so a redraw (every few seconds)
+  // keeps it waiting for its second press, and leaving (sent, no answer
+  // yet) keeps it off: Leave goes once.
+  let leaveBtn = null;
+  let leaving = false;
 
   const thisLabel = () => ((p.system?.platform || '').startsWith('darwin') ? 'this Mac' : 'this machine');
 
@@ -74,7 +79,7 @@ export function MachinesPage({ el }) {
     const bits = [m.self ? p.system?.version : m.version, plural(agentsOn(p.machines, p.agents, m.name), 'agent')];
     const accounts = accountsOn(p.machines, p.agents, m.name);
     if (accounts.length) bits.push(accounts.join(', '));
-    if (!m.self && m.reachable) bits.push(m.rttMs ? `${m.rttMs} ms` : 'under 1 ms');
+    if (!m.self && m.reachable) bits.push(rttText(m));
     let s = bits.filter(Boolean).join(' · ');
     if (!m.self && !m.reachable && m.oneWay) s += ' · it reaches this machine, but this one can\'t reach it (its port 7341 may be closed)';
     if (!m.self && m.waiting) s += ` · ${plural(m.waiting, 'call')} waiting for it`;
@@ -85,13 +90,20 @@ export function MachinesPage({ el }) {
   // own, and Leave once it knows another machine (joining another workspace
 // means leaving first).
   function selfAction() {
-    if (!inWorkspace(p.machines)) return link('Join a workspace', '#machines/join', '', { 'data-k': 'mn-join-link' });
-    const b = TwoStepButton({ label: 'Leave', confirm: 'Again: leave the workspace', run: doLeave }).el;
-    b.setAttribute('data-k', 'mn-leave');
-    return b;
+    if (!inWorkspace(p.machines) && !leaving) return link('Join a workspace', '#machines/join', '', { 'data-k': 'mn-join-link' });
+    if (!leaveBtn) {
+      leaveBtn = TwoStepButton({ label: 'Leave', confirm: 'Again: leave the workspace', run: doLeave });
+      leaveBtn.el.setAttribute('data-k', 'mn-leave');
+    }
+    leaveBtn.update({ label: leaving ? 'Leaving…' : 'Leave', confirm: 'Again: leave the workspace', run: doLeave });
+    leaveBtn.el.disabled = leaving;
+    return leaveBtn.el;
   }
 
   async function doLeave() {
+    if (leaving) return;
+    leaving = true;
+    p.redraw(true);
     try {
       await commands.machinesLeave();
       p.toast('Left the workspace');
@@ -99,7 +111,18 @@ export function MachinesPage({ el }) {
     } catch (e) {
       if (e.status !== 401) p.toast(`Not left: ${e.message}`, true);
     }
+    leaving = false;
+    leaveBtn = null; // a fresh one next time
     p.redraw(true);
+  }
+
+  // notes: what this machine saw about a machine's CA, each with the
+  // command that settles it.
+  function notes(m) {
+    const ns = memberNotes(m, whenAt);
+    if (!ns.length) return null;
+    return ns.map((n) => h('span', { class: 'mnnote', 'data-k': `mn-note-${m.name}` },
+      h('span', { class: 'txt' }, n.text), n.cmd ? h('span', { class: 'term inl mono' }, n.cmd) : null));
   }
 
   function rows(compact) {
@@ -107,7 +130,8 @@ export function MachinesPage({ el }) {
       h('span', {}, m.name, m.self ? [' ', Chip({ text: thisLabel() }).el] : null),
       metaOf(m),
       [status(m), m.self && !compact ? selfAction() : null],
-      { pic: h('span', { class: 'ico mnico' }, MachineLetter({ name: m.name, color: m.color, off: !m.reachable, size: 'lg' }).el), id: `mn-${m.name}` },
+      { pic: h('span', { class: 'ico mnico' }, MachineLetter({ name: m.name, color: m.color, off: !m.reachable, size: 'lg' }).el), id: `mn-${m.name}`,
+        below: compact || m.self ? null : notes(m) },
     )));
   }
 
@@ -120,7 +144,7 @@ export function MachinesPage({ el }) {
     if (members.length) {
       const says = (x) => (x.state === 'joining' ? `joining it${x.by ? `, introduced by ${x.by}` : ''}`
         : x.state === 'expected' ? `it joins this machine when it can${x.by ? `, introduced by ${x.by}` : ''}` : 'in the workspace, not linked with this machine yet');
-      out.push(sec('Joining', plural(members.length, 'machine'), null, blk(members.map((x) => row(x.name, says(x), null, { name: true })))));
+      out.push(sec('Joining', plural(members.length, 'machine'), null, blk(members.map((x) => row(x.name, says(x), null, { name: true, below: notes(x) })))));
     }
     const seen = p.machines?.seen || [];
     if (seen.length) {

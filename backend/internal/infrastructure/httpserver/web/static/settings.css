@@ -1501,6 +1501,9 @@ button.tgslot:hover { border-color: var(--edge); color: var(--ink); }
 .mnban .row { gap: 12px; }
 .mnban .grow { display: flex; flex-direction: column; gap: 2px; }
 .mnban b { font: 700 13px/18px var(--f-mono); color: var(--ink); }
+/* a note under a machine's row (its CA came back changed, two CAs offered, a refused record): the words, then the command that settles it */
+.mnnote { display: flex; flex-direction: column; gap: 6px; margin-top: 6px; padding-left: 10px; border-left: 3px solid var(--orange); }
+.mnnote .term.inl { white-space: normal; overflow-wrap: anywhere; }
 .mnban .mono.sub { font-size: 12px; line-height: 17px; color: var(--soft); }
 .mnico { background: var(--ground); }
 .mncode { display: block; font-size: 20px; line-height: 28px; letter-spacing: 0.08em; color: var(--ink); margin: 6px 0 2px; overflow-wrap: anywhere; }

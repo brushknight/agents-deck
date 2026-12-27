@@ -98,4 +98,55 @@ test('this machine\'s row: Join a workspace on its own, Leave once in a workspac
   await tick(20);
   assert.equal(leaves, 1);
 
+  // A redraw (every few seconds) keeps the press waiting, and a Leave on
+  // its way can't be sent again.
+  page.update({ ...props, machines: two, force: true });
+  const again = byKey('mn-leave');
+  await again.on.click();
+  page.update({ ...props, machines: two, force: true });
+  assert.equal(byKey('mn-leave'), again, 'a redraw made a fresh Leave, dropping the first press');
+  let answer;
+  globalThis.fetch = async (url, o) => {
+    if (String(url).includes('/machines/leave') && o?.method === 'POST') { leaves++; await new Promise((r) => { answer = r; }); }
+    return new Response('{}', { status: 200, headers: { 'Content-Type': 'application/json' } });
+  };
+  const sent = again.on.click();
+  await tick(10);
+  page.update({ ...props, machines: two, force: true });
+  const during = byKey('mn-leave');
+  assert.equal(during.disabled, true, 'Leave is pressable while one is on its way');
+  assert.match(during.textContent, /Leaving/);
+  await during.on.click();
+  await during.on.click();
+  assert.equal(leaves, 2, 'Leave went more than once');
+  answer();
+  await sent;
+});
+
+test('a machine introduced but not linked yet: Leave, not Join a workspace', () => {
+  const el = new El('div');
+  const page = MachinesPage({ el });
+  const machines = { enabled: true, name: 'studio', color: 1, machines: [], members: [{ name: 'loft', state: 'joining', by: 'attic' }], words: { away: 'out of reach' } };
+  const props = { arg: '', machines, settings: {}, system: {}, agents: [], busy: async (b, fn) => fn(), toast: () => {}, copy: () => {}, patch: () => {}, reload: async () => {}, go: () => {}, redraw: () => {} };
+  page.update({ ...props, force: true });
+  const byKey = (k) => find(el, (x) => x.attrs['data-k'] === k);
+  assert.ok(byKey('mn-leave'));
+  assert.equal(byKey('mn-join-link'), undefined);
+});
+
+test('the notes on a machine\'s CA show under its row, with the command', () => {
+  const el = new El('div');
+  const page = MachinesPage({ el });
+  const machines = { enabled: true, name: 'studio', color: 1, words: { away: 'out of reach' },
+    machines: [{ name: 'attic', color: 3, reachable: true, rttMs: 12, disputed: '2026-12-26T10:31:00Z' }],
+    members: [{ name: 'loft', state: 'member', returned: [{ by: 'attic', caFingerprint: 'sha256:aa', wasCA: 'sha256:bb', at: '2026-12-26T10:31:00Z' }] }] };
+  const props = { arg: '', machines, settings: {}, system: {}, agents: [], busy: async (b, fn) => fn(), toast: () => {}, copy: () => {}, patch: () => {}, reload: async () => {}, go: () => {}, redraw: () => {} };
+  page.update({ ...props, force: true });
+  const all = texts(el);
+  assert.match(all, /attic was offered with two CAs/);
+  assert.match(all, /agentctl machines resolve attic --ca <fingerprint>/);
+  assert.match(all, /loft came back with another CA, introduced by attic/);
+  assert.match(all, /agentctl machines remove loft/);
+  assert.match(all, /12 ms/);
+  assert.doesNotMatch(all, /under 1 ms/);
 });

@@ -15,9 +15,10 @@
 //   machine    in a workspace of more than one machine, the machine it runs
 //              on: { name, color }; its letter goes in the top left corner.
 //              Absent on a deck of one machine
-//   away       the word for a machine out of reach (the service's): while
+//   away       the word for a machine out of reach (the service's). While
 //              its machine is (agent.reachable false), the tile is grey and
-//              dashed and says so, keeping the rest of its last state
+//              dashed, keeping the rest of its last state, word or not; with
+//              the word it says so
 // Returns { el, update(props), spr, ch }: the critter's and the corner's
 // elements, which the map dims for an idle agent.
 
@@ -51,8 +52,10 @@ export function AgentTile(props) {
     const cls = tileClass(a);
     const ready = !!a.pet?.ready && cls !== 'wait' && cls !== 'err';
     const out = outUntil(a) && cls !== 'wait' ? outUntil(a) : '';
-    const gone = awayOf(a) && !!awayWord;
-    const meta = gone ? awayWord : ready ? 'ready to hatch' : out ? `out · ${whenText(out)}` : tileMeta(a, now());
+    // Grey from the agent alone (reachable false); the away word is only
+    // the text, so a failed read of the word still greys the tile.
+    const gone = awayOf(a);
+    const meta = gone && awayWord ? awayWord : ready ? 'ready to hatch' : out ? `out · ${whenText(out)}` : tileMeta(a, now());
     const mk = machine ? `${machine.name}|${machine.color}` : '';
     const pct = a.status === 'running' && !out ? ctxPct(a) : 0;
     const queued = a.queued || 0;
@@ -61,7 +64,7 @@ export function AgentTile(props) {
       sig = next;
       el.className = `tile ${cls}${ready ? ' hatchy' : ''}${out ? ' uout' : ''}${cur ? ' cur' : ''}${gone ? ' mngone' : ''}`;
       mn?.remove();
-      mn = machine ? MachineLetter({ name: machine.name, color: machine.color, off: gone, title: gone ? `on ${machine.name}, ${awayWord}` : `runs on ${machine.name}` }).el : null;
+      mn = machine ? MachineLetter({ name: machine.name, color: machine.color, off: gone, title: gone ? `on ${machine.name}${awayWord ? `, ${awayWord}` : ''}` : `runs on ${machine.name}` }).el : null;
       if (mn) el.prepend(mn);
       el.setAttribute('href', cur ? '#home' : `#home/${encodeURIComponent(a.id)}`);
       if (cur) el.setAttribute('aria-current', 'true'); else el.removeAttribute('aria-current');

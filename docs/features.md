@@ -570,6 +570,12 @@ and the line to run on the new machine. **Join a workspace** checks the other ma
 address and code: Join turns on only once its fingerprint matches the code, so no one in the middle can
 pose as it. This machine's row offers Join a workspace while the machine is on its own; once it is in a
 workspace the row offers **Leave** instead (press it twice): the other machines are told and forget it.
+A machine counts as in a workspace from the moment it is introduced to another, before the two are
+linked. Leave goes once: while it is on its way the button says "Leaving…" and can't be pressed. When
+the other machine can't be reached, the check says why from your side ("nothing answers at
+attic.lan:7341: is agents deck running there, and is port 7341 open?"). Under a machine's row the page
+shows what this machine saw about its CA: it came back with another CA, it was offered with two CAs, or
+a record naming another CA was refused, each with the command that settles it.
 
 ## Settings
 
