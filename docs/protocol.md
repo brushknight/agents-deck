@@ -1244,7 +1244,9 @@ Instead, at every start while there are any, the
 machine writes again, fresh and sealed, the folders and tiles it can tell are its own: a project
 folder that is a folder on this computer, under its home folder (not the home folder itself) or in its
 own `projects.json` from before the shared feed, and never `/`; a map tile that its own
-`positions.json` still has at the same place. The rest stays unsealed; the other machines keep the
+`positions.json` still has at the same place; and a map tile it deleted (a tombstone in its name) while
+`positions.json` has no spot for that agent and the feed, read again, has no tile there: it is deleted
+again, sealed. A folder that was removed is never added back. The rest stays unsealed; the other machines keep the
 copies they already have but count none of it as that machine's. What is left: a folder forged in
 this machine's name before the upgrade, naming a folder of its own that does exist on it, is written
 again as its own, and a forged project name, tag or link is sealed as this machine's.
