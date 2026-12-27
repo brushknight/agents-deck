@@ -207,7 +207,9 @@ never through the outbox: a machine out of reach answers `503`. That machine:
   repository's is there to run, even if the repository changes its `.git` during the read. git
   runs with no system or global config, an empty home, no lazy fetch and no protocol allowed, and
   takes no attributes from the folder (`--attr-source` with the empty tree). That needs git 2.44
-  or later; with an older git the summary and diff answer `409`. Submodules are left out and no
+  or later; with an older git the summary and diff answer `409`. A repository whose index or diff
+  names a path outside its folder (a `..`, `.` or `.git` part, an absolute path, a backslash) answers
+  `409` too. Submodules are left out and no
   lock is taken, so a read runs nothing of the repository's and changes nothing;
 - leaves files that may hold secrets out of the diff, and replaces any part of it that still
   names one with "not shown: may hold a secret";

@@ -132,6 +132,22 @@ func (r Reader) Summary(ctx context.Context, dir string) (results.Summary, error
 	if err != nil {
 		return s, err
 	}
+	// The index was checked already; the names status gives are, again.
+	parts := strings.Split(string(raw), "\x00")
+	for i := 0; i < len(parts); i++ {
+		e := parts[i]
+		if e == "" {
+			continue
+		}
+		if len(e) < 4 || !safePath(e[3:]) {
+			return s, port.ErrUnsafeRepo
+		}
+		if e[0] == 'R' || e[0] == 'C' {
+			if i++; i < len(parts) && !safePath(parts[i]) { // the old name
+				return s, port.ErrUnsafeRepo
+			}
+		}
+	}
 	s.Changed, s.More = changes(raw, g.prefix)
 	return s, nil
 }
@@ -208,7 +224,37 @@ func (r Reader) Diff(ctx context.Context, dir string) (results.Diff, error) {
 	if err != nil {
 		return results.Diff{}, err
 	}
+	if !safeHeaders(string(out)) {
+		return results.Diff{}, port.ErrUnsafeRepo
+	}
 	return results.Diff{Text: hideSecrets(string(out)), Cut: cut}, nil
+}
+
+// safeHeaders: no file header of the diff names a path with a "..", "."
+// or .git part (the index was checked already; a tree from HEAD wasn't).
+func safeHeaders(d string) bool {
+	for _, l := range strings.Split(d, "\n") {
+		var names string
+		switch {
+		case strings.HasPrefix(l, "diff --git "):
+			names = l[len("diff --git "):]
+		case strings.HasPrefix(l, "--- "), strings.HasPrefix(l, "+++ "):
+			names = l[4:]
+		case strings.HasPrefix(l, "rename from "), strings.HasPrefix(l, "rename to "), strings.HasPrefix(l, "copy from "), strings.HasPrefix(l, "copy to "):
+			_, names, _ = strings.Cut(l[2:], " ")
+			_, names, _ = strings.Cut(names, " ")
+		default:
+			continue
+		}
+		for _, w := range strings.Fields(strings.ReplaceAll(names, "\"", " ")) {
+			for _, part := range strings.Split(w, "/") {
+				if part == ".." || part == "." || dotGit(part) {
+					return false
+				}
+			}
+		}
+	}
+	return true
 }
 
 // hideSecrets replaces each section of a diff whose header names a file

@@ -448,7 +448,54 @@ func (r Reader) safe(ctx context.Context, root string) (g *safeGit, ok bool, err
 		return g, true, port.ErrUnsafeRepo
 	}
 	g.globals = []string{"--no-lazy-fetch", "--no-replace-objects", "-c", "protocol.allow=never", "--attr-source=" + g.empty}
+	// Every path in the index stays in the work tree: an entry such as
+	// web/../../outside.txt would have git read a file outside it.
+	staged, cut, err := g.run(ctx, maxIndex, "ls-files", "-z", "--stage")
+	if err != nil || cut {
+		return g, true, port.ErrUnsafeRepo
+	}
+	for _, e := range strings.Split(string(staged), "\x00") {
+		if e == "" {
+			continue
+		}
+		_, name, ok := strings.Cut(e, "\t")
+		if !ok || !safePath(name) {
+			return g, true, port.ErrUnsafeRepo
+		}
+	}
 	return g, true, nil
+}
+
+// safePath: a path git may read in the work tree, as git's own
+// verify_path has it: relative, no empty, "." or ".." part, no .git part
+// (in any case, nor its NTFS short name or HFS lookalikes), no backslash.
+func safePath(p string) bool {
+	if p == "" || strings.HasPrefix(p, "/") || strings.ContainsAny(p, "\\\x00") || len(p) > 1 && p[1] == ':' {
+		return false
+	}
+	for _, part := range strings.Split(p, "/") {
+		if part == "" || part == "." || part == ".." || dotGit(part) {
+			return false
+		}
+	}
+	return true
+}
+
+// dotGit: part names the .git folder on some file system: ".git" in any
+// case, with trailing dots or spaces (NTFS), its short name "git~1", or
+// with characters HFS+ ignores (zero-width ones) in it.
+func dotGit(part string) bool {
+	var b strings.Builder
+	for _, r := range part {
+		switch r {
+		case '\u200c', '\u200d', '\u200e', '\u200f', '\u202a', '\u202b', '\u202c', '\u202d', '\u202e',
+			'\u206a', '\u206b', '\u206c', '\u206d', '\u206e', '\u206f', '\ufeff':
+			continue // HFS+ ignores these
+		}
+		b.WriteRune(r)
+	}
+	n := strings.ToLower(strings.TrimRight(b.String(), ". "))
+	return n == ".git" || n == "git~1"
 }
 
 // bareEnv: no system or global config, an empty HOME, no prompts, no lazy
