@@ -17,15 +17,18 @@ import (
 
 // sealedManager is studio with a CA, a feed key, an audit log and a feed,
 // wired as serve does.
-func sealedManager(t *testing.T) *Manager {
+func sealedManager(t *testing.T) *Manager { return sealedNamed(t, "studio") }
+
+// sealedNamed is sealedManager for a machine of that name.
+func sealedNamed(t *testing.T, name string) *Manager {
 	t.Helper()
 	dir := t.TempDir()
 	ks := pki.FileKeystore{Dir: filepath.Join(dir, "keys")}
-	ca, err := pki.LoadOrCreateCA(filepath.Join(dir, "ca.pem"), ks, "studio")
+	ca, err := pki.LoadOrCreateCA(filepath.Join(dir, "ca.pem"), ks, name)
 	if err != nil {
 		t.Fatal(err)
 	}
-	m := &Manager{Name: "studio", CA: ca, Path: filepath.Join(dir, "machines.json"),
+	m := &Manager{Name: name, CA: ca, Path: filepath.Join(dir, "machines.json"),
 		Audit: &devices.Audit{Path: filepath.Join(dir, "audit.log")}}
 	m.Dir = dir
 	db, err := feeddb.Open(filepath.Join(dir, feeddb.File))
@@ -38,7 +41,7 @@ func sealedManager(t *testing.T) *Manager {
 	}
 	t.Cleanup(func() { _ = f.Close() })
 	m.Feed = f
-	if m.FeedSealer, err = pki.LoadFeedSealer(ks, ca, "studio"); err != nil {
+	if m.FeedSealer, err = pki.LoadFeedSealer(ks, ca, name); err != nil {
 		t.Fatal(err)
 	}
 	m.WireFeed()
@@ -114,5 +117,88 @@ func TestFeedAskedAgainWhenAMachineJoins(t *testing.T) {
 	}
 	if have, _ := m.Feed.Apply("attic", feed.Batch{Epoch: "e1", From: 6, Upto: 7}); have != 7 {
 		t.Errorf("a new address asked for the feed again: %d", have)
+	}
+}
+
+// Three machines: studio and garage are linked, garage and attic are
+// linked, studio and attic aren't. Studio's entries, relayed by garage,
+// are left out on attic until attic knows studio's CA, and taken in once
+// garage's record of studio comes (the feed is asked for again then).
+func TestFeedRelayedFromAMemberKnownThroughItsRecord(t *testing.T) {
+	studio, garage, attic := sealedNamed(t, "studio"), sealedNamed(t, "garage"), sealedNamed(t, "attic")
+	link := func(m, x *Manager) {
+		t.Helper()
+		if err := m.put(Machine{Name: x.Name, CA: string(x.CA.PEM), CAFingerprint: x.CA.Fingerprint()}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	link(studio, garage)
+	link(garage, studio)
+	link(garage, attic)
+	link(attic, garage)
+
+	e := replica.Entry{Kind: replica.Register, Collection: "project", Key: "p1/name", Value: []byte(`"web"`),
+		Stamp: clock.Timestamp{Wall: time.Now().UnixMilli(), Node: "studio"}}
+	studio.FeedSealer.Seal(&e)
+	relay := func(from, upto int64) int64 { // garage passes studio's entry on to attic
+		t.Helper()
+		have, err := attic.Feed.Apply("garage", feed.Batch{Epoch: "e1", From: from, Upto: upto, Entries: []replica.Entry{e}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return have
+	}
+	relay(0, 1)
+	if l, _ := attic.Feed.List("project"); len(l) != 0 {
+		t.Fatalf("taken in from a writer attic doesn't know: %v", l)
+	}
+
+	// Garage introduced studio: its record of studio reaches attic.
+	r, err := garage.record("studio", string(studio.CA.PEM), nil, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ok, err := attic.takeMember(r); !ok || err != nil {
+		t.Fatalf("garage's record of studio: %v, %v", ok, err)
+	}
+	if have := relay(1, 2); have != 0 {
+		t.Fatalf("after studio's record, garage's next batch: have %d, want 0 (send everything again)", have)
+	}
+	relay(0, 1)
+	if l, _ := attic.Feed.List("project"); len(l) != 1 {
+		t.Fatalf("studio's entry relayed by garage, studio known through its record: %v", l)
+	}
+
+	// A record that changes nothing doesn't ask for the feed again.
+	if ok, _ := attic.takeMember(r); ok {
+		t.Fatal("the same record taken twice")
+	}
+	if have := relay(1, 2); have != 2 {
+		t.Errorf("the same record asked for the feed again: have %d", have)
+	}
+}
+
+// A linked machine's pinned CA wins over the one in its member record.
+func TestFeedCAsPinnedWinsOverRecord(t *testing.T) {
+	garage, attic, studio := sealedNamed(t, "garage"), sealedNamed(t, "attic"), sealedNamed(t, "studio")
+	other := sealedNamed(t, "studio") // another CA in studio's name
+	if err := attic.put(Machine{Name: "garage", CA: string(garage.CA.PEM), CAFingerprint: garage.CA.Fingerprint()}); err != nil {
+		t.Fatal(err)
+	}
+	r, err := garage.record("studio", string(studio.CA.PEM), nil, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := attic.takeMember(r); err != nil {
+		t.Fatal(err)
+	}
+	if got := attic.feedCAs()["studio"]; got != string(studio.CA.PEM) {
+		t.Fatalf("studio's CA from its record: %q", got)
+	}
+	if err := attic.put(Machine{Name: "studio", CA: string(other.CA.PEM), CAFingerprint: other.CA.Fingerprint()}); err != nil {
+		t.Fatal(err)
+	}
+	if got := attic.feedCAs()["studio"]; got != string(other.CA.PEM) {
+		t.Errorf("studio linked with another CA: the record's still wins")
 	}
 }

@@ -238,25 +238,44 @@ func (m *Manager) take(r workspace.Member, unlessRemoved bool) (bool, error) {
 	for _, x := range m.List() {
 		linked[x.Name] = true
 	}
+	changed, newCA, err := m.merge(r, pinned, linked, unlessRemoved)
+	if newCA && m.Feed != nil {
+		// A member this machine isn't linked with, new here or with another
+		// CA: its shared feed entries, relayed by the others, are checked
+		// against that CA now (feedCAs), so the feed is sent again from
+		// every machine, as when a machine joins (put). After wmu: the feed
+		// reads the members under its own lock.
+		if rerr := m.Feed.Refetch(); rerr != nil {
+			log.Printf("node: the shared feed isn't asked for again after %s's record came in: %v", r.Name, rerr)
+		}
+	}
+	return changed, err
+}
+
+// merge is take's write, under wmu. newCA: the record gives a machine that
+// isn't linked here a CA the list didn't have for it.
+func (m *Manager) merge(r workspace.Member, pinned string, linked map[string]bool, unlessRemoved bool) (changed, newCA bool, err error) {
 	m.wmu.Lock()
 	defer m.wmu.Unlock()
 	list := m.loadMembers()
-	if have, ok := list[r.Name]; unlessRemoved && ok && have.Removed {
-		return false, errRemovedHere
+	have, had := list[r.Name]
+	if unlessRemoved && had && have.Removed {
+		return false, false, errRemovedHere
 	}
-	changed, err := workspace.Merge(list, r, pinned)
+	changed, err = workspace.Merge(list, r, pinned)
 	if errors.Is(err, workspace.ErrFull) && workspace.Evict(list, func(n string) bool { return linked[n] }) {
 		// A full list never refuses a record: a member that isn't linked
 		// here goes (it comes back with its introduction or its own record).
 		changed, err = workspace.Merge(list, r, pinned)
 	}
 	if err != nil || !changed {
-		return false, err
+		return false, false, err
 	}
 	if err := m.saveMembers(); err != nil {
 		log.Printf("node: %s not saved: %v", membersFile, briefErr(err))
 	}
-	return true, nil
+	newCA = !linked[r.Name] && (!had || have.Removed || have.CA != list[r.Name].CA)
+	return true, newCA, nil
 }
 
 // takeRemoval merges a removal whose signature was checked.
