@@ -88,6 +88,19 @@ func TestCheck(t *testing.T) {
 			},
 		},
 		{
+			name: "a test helper in code that isn't a test",
+			pkgs: []pkg{
+				{path: "internal/infrastructure/mdns", imports: []string{"internal/infrastructure/testkit"}},
+				{path: "internal/infrastructure/testkit"},
+				{path: "internal/infrastructure/tmux", imports: []string{"internal/infrastructure/tmuxtest"}},
+				{path: "internal/infrastructure/tmuxtest"},
+			},
+			want: []string{
+				"internal/infrastructure/mdns -> internal/infrastructure/testkit: only tests import internal/infrastructure/testkit",
+				"internal/infrastructure/tmux -> internal/infrastructure/tmuxtest: only tests import internal/infrastructure/tmuxtest",
+			},
+		},
+		{
 			name: "linkpb outside the Deck Link adapter",
 			pkgs: []pkg{
 				{path: "internal/infrastructure/decklink", imports: []string{"internal/infrastructure/decklink/linkpb"}},

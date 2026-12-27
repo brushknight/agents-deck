@@ -65,8 +65,14 @@ func (c *Clock) Set(t time.Time) {
 // time, until the test ends (then it is put back as it was). The func it
 // returns is what was logged so far. Writes are locked, so code under test
 // may log from its own goroutines.
+//
+// Not for parallel tests: the standard logger is one for the whole binary,
+// so two tests capturing it at once would take each other's lines. It
+// calls t.Setenv, which makes such a test fail (panic) at once, on either
+// side of t.Parallel.
 func CaptureLog(t testing.TB) func() string {
 	t.Helper()
+	t.Setenv("AGENTSDECK_TESTKIT_LOG", "captured") // refuses a parallel test
 	b := &lockedBuffer{}
 	out, flags := log.Writer(), log.Flags()
 	log.SetOutput(b)

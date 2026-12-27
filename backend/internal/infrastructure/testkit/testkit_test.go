@@ -52,3 +52,23 @@ func TestCaptureLog(t *testing.T) {
 		t.Fatalf("logged %q", got)
 	}
 }
+
+// CaptureLog in a parallel test fails at once instead of mixing two tests'
+// lines and putting back a dead buffer.
+func TestCaptureLogRefusesAParallelTest(t *testing.T) {
+	orig := log.Writer()
+	t.Run("group", func(t *testing.T) {
+		t.Run("parallel", func(t *testing.T) {
+			t.Parallel()
+			defer func() {
+				if recover() == nil {
+					t.Error("CaptureLog took the log in a parallel test")
+				}
+			}()
+			CaptureLog(t)
+		})
+	})
+	if log.Writer() != orig {
+		t.Error("the standard logger was not put back")
+	}
+}

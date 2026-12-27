@@ -64,7 +64,8 @@ Dependencies point inward: infrastructure imports application, application impor
    never through each other.
 4. Only **app** and `cmd/agentctl` import infrastructure from outside it: only `cmd/agentctl` imports
    app, and only app and `cmd/agentctl` import a transport.
-5. Only the Deck Link adapter imports `linkpb`, the generated protobuf code.
+5. Only the Deck Link adapter imports `linkpb`, the generated protobuf code. Only tests import the test
+   helpers `infrastructure/testkit` and `infrastructure/tmuxtest`.
 6. **domain** and `application/services` don't read the clock (`time.Now`, `time.Since`, `time.Until`, or
    a dot import of `time`). They take a clock, `now func() time.Time`, so tests can step it.
 7. A state file is replaced only through `infrastructure/filestore`: `filestore.Write` puts the bytes in a

@@ -51,6 +51,9 @@ var transports = []string{
 var linkpb = []string{"internal/infrastructure/decklink/linkpb"}
 var linkpbUsers = []string{"internal/infrastructure/decklink"}
 
+// testOnly are helpers for tests: no non-test file imports them.
+var testOnly = []string{"internal/infrastructure/testkit", "internal/infrastructure/tmuxtest"}
+
 // banned are standard library packages that domain and application never import.
 var banned = []string{"net/http", "os/exec", "database/sql"}
 
