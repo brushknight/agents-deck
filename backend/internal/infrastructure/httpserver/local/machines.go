@@ -21,6 +21,9 @@ type MachineRow struct {
 	Joined   time.Time `json:"joined"`
 	LastSeen time.Time `json:"lastSeen,omitzero"` // its last request here
 	Scope    string    `json:"scope"`             // what it may do here
+	// CAFingerprint: the CA this machine is linked with it under, so a
+	// dispute (a code join is allowed while one lasts) shows both CAs.
+	CAFingerprint string `json:"caFingerprint,omitempty"`
 	node.MemberNote
 }
 
@@ -86,7 +89,7 @@ func MachinesRoutes(mux *http.ServeMux, deps func() Deps, prefix string) {
 		notes := shownNotes(d.Node)
 		for _, x := range d.Node.List() {
 			row := MachineRow{State: states[x.Name], Address: x.Address, Joined: x.Joined, LastSeen: d.Node.LastSeen(x.Name), MemberNote: notes[x.Name]}
-			row.Name = x.Name
+			row.Name, row.CAFingerprint = x.Name, x.CAFingerprint
 			if dev, ok := d.Devices.Get(x.Name); ok {
 				row.Scope = string(dev.Scope)
 			}

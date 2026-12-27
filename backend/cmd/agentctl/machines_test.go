@@ -149,3 +149,22 @@ func TestLeaveAndRemoveAskFirst(t *testing.T) {
 		t.Fatalf("no terminal, no --yes: %v", err)
 	}
 }
+
+// A name disputed and then joined by code is a machine row that is still
+// disputed: it shows the CA it is linked with and the other one.
+func TestPrintLinkedDisputeShowsBothCAs(t *testing.T) {
+	at := time.Now().Add(-time.Hour)
+	r := machinesReply{Name: "studio", Version: "0.8.0", Fingerprint: "ab12cd",
+		Machines: []local.MachineRow{{State: machines.State{Name: "renderer", Reachable: true}, CAFingerprint: "sha256:AA:01",
+			MemberNote: node.MemberNote{Disputed: &at, Conflicts: []node.Conflict{{By: "loft", CAFingerprint: "sha256:BB:02", At: at}}}}}}
+	var b bytes.Buffer
+	if err := printMachines(&b, r, nil, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	out := b.String()
+	for _, want := range []string{"CA sha256:AA:01  in the record held here", "CA sha256:BB:02  sent by loft"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("missing %q in:\n%s", want, out)
+		}
+	}
+}

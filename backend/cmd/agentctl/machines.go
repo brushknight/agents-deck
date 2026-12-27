@@ -281,7 +281,7 @@ func printMachines(w io.Writer, r machinesReply, agents map[string]int, now time
 		fmt.Fprintln(w, "* not this machine's version: machines on different versions may not take each other's shared changes; agentctl doctor says when they don't")
 	}
 	for _, m := range r.Machines {
-		printNote(w, m.Name, "", m.MemberNote) // a name linked here is never disputed
+		printNote(w, m.Name, m.CAFingerprint, m.MemberNote) // linked, and still disputed after a code join
 	}
 	for _, m := range r.Members {
 		printNote(w, m.Name, m.CAFingerprint, m.MemberNote)
