@@ -1512,3 +1512,6 @@ button.tgslot:hover { border-color: var(--edge); color: var(--ink); }
 .mnacts { padding: 4px 16px 16px; }
 .pjel { display: flex; flex-direction: column; gap: 2px; margin-top: 4px; }
 .pjelm { display: inline-flex; align-items: center; gap: 2px; }
+/* on this machine's row once another machine removed it: who and when, in red */
+.mnnote.gone { border-left-color: var(--bad); }
+.mnnote .mngone { color: var(--bad); font-weight: 600; }

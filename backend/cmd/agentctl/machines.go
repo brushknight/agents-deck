@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/machines"
+	diagsvc "github.com/brushknight/agents-deck/backend/internal/application/services/diagnostics"
 	"github.com/brushknight/agents-deck/backend/internal/domain/model"
 
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/httpserver/local"
@@ -206,6 +207,7 @@ type machinesReply struct {
 	Machines    []local.MachineRow
 	Members     []local.MemberRow
 	Seen        []node.SeenDeck
+	Removed     *local.Removed // who removed this machine, and when
 }
 
 // leaveQuestion is what leave asks, from agentctl machines as it is now; ok
@@ -292,6 +294,9 @@ func agentsPerMachine(agents []model.Agent, self string) map[string]int {
 func printMachines(w io.Writer, r machinesReply, agents map[string]int, now time.Time) error {
 	if r.Fingerprint != "" {
 		fmt.Fprintf(w, "%s · %s · CA %s\n", r.Name, r.Version, r.Fingerprint)
+	}
+	if r.Removed != nil && len(r.Machines) == 0 {
+		fmt.Fprintf(w, "%s; to join again, get a new join code from a machine in the workspace (agentctl machines invite there)\n", diagsvc.RemovedLine(r.Removed.By, r.Removed.At, now))
 	}
 	if len(r.Machines) == 0 && len(r.Members) == 0 {
 		fmt.Fprintf(w, "%s is on its own: agentctl machines invite makes a code for another machine\n", r.Name)

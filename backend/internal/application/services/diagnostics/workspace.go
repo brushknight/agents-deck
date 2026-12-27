@@ -36,6 +36,9 @@ func WorkspaceProblemsOf(f deckfacts.WorkspaceFacts) []WorkspaceProblem {
 		add("this machine left its workspace, but the leave didn't finish: "+strings.Join(names, ", ")+" still listed here",
 			"run agentctl machines leave again: it tells them this machine left and empties its shared projects, links and map")
 	}
+	if f.RemovedBy != "" {
+		add(RemovedLine(f.RemovedBy, f.RemovedAt, now), "to join again, get a new join code from a machine in the workspace (agentctl machines invite there), then run agentctl machines join here")
+	}
 	if f.NoFeedKey {
 		add("this machine has no feed key, so the other machines leave out everything it shares (projects, links, map tiles)",
 			"restart agentctl; if it stays, the service log says why under \"no feed key\" (the key store can't be read)")
@@ -107,6 +110,15 @@ func WorkspaceProblemsOf(f deckfacts.WorkspaceFacts) []WorkspaceProblem {
 			"run agentctl machines on "+name+" (its first line shows its CA), then here: agentctl machines resolve "+name+" --ca <that fingerprint>")
 	}
 	return out
+}
+
+// RemovedLine says who removed this machine from its workspace, and when
+// (agentctl doctor, agentctl machines).
+func RemovedLine(by string, at, now time.Time) string {
+	if at.IsZero() {
+		return by + " removed this machine from the workspace"
+	}
+	return by + " removed this machine from the workspace at " + when(at, now)
 }
 
 // versions says which version each machine runs, as far as it is known.

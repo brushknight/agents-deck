@@ -50,6 +50,18 @@ export const leftToast = (res) => {
   return 'This machine isn\'t in a workspace';
 };
 
+// removedNote: on this machine's row, who removed it from its workspace and
+// when ({ title, text }), from the removal record it took (GET
+// /admin/v1/machines "removed"); null when it wasn't removed, or is in a
+// workspace again.
+export function removedNote(ms, when = (iso) => iso) {
+  const r = ms?.removed;
+  if (!r?.by || (ms?.machines || []).length) return null;
+  const at = r.at ? ` at ${when(r.at)}` : '';
+  return { title: 'Removed from the workspace',
+    text: `${r.by} removed this machine${at}. Its agents here keep running. To come back, ask a machine in the workspace for a new join code.` };
+}
+
 // rttText: a machine's round trip as the list says it ("38 ms"), or ""
 // when the service sent no rttMs: it sends none before a heartbeat
 // measured it, nor for 0 ms, so the list claims no time it doesn't know.

@@ -41,6 +41,7 @@ func TestWorkspaceProblemsOf(t *testing.T) {
 		{"wedged leave", deckfacts.WorkspaceFacts{Leaving: true, Peers: []deckfacts.PeerWorkspace{{Machine: "attic"}}},
 			"the leave didn't finish: attic still listed here", "agentctl machines leave again"},
 		{"dispute", deckfacts.WorkspaceFacts{Disputed: []string{"loft"}}, "loft was offered with two CAs", "agentctl machines resolve loft --ca"},
+		{"removed", deckfacts.WorkspaceFacts{RemovedBy: "attic", RemovedAt: since}, "attic removed this machine from the workspace at " + when(since, now), "get a new join code"},
 	}
 	for _, c := range cases {
 		c.f.Now = now

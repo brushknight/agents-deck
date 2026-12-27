@@ -36,7 +36,7 @@ import { ChoiceGroup } from '../molecules/ChoiceGroup.js';
 import { Terminal, prompt } from '../molecules/Terminal.js';
 import { plural } from '../rules/words.js';
 import { whenAt } from '../rules/time.js';
-import { machineList, awayWord, accountsOn, agentsOn, fpShort, inWorkspace, linkedNone, leftToast, rttText, memberNotes } from '../rules/machines.js';
+import { machineList, awayWord, accountsOn, agentsOn, fpShort, inWorkspace, linkedNone, leftToast, removedNote, rttText, memberNotes } from '../rules/machines.js';
 import * as commands from '../data/commands.js';
 
 const btn = (text, onClick, cls = '', attrs = {}) => Button({ text, onClick, cls, attrs }).el;
@@ -128,13 +128,21 @@ export function MachinesPage({ el }) {
       h('span', { class: 'txt' }, n.text), n.cmd ? h('span', { class: 'term inl mono' }, n.cmd) : null));
   }
 
+  // removed: on this machine's row, who removed it and when.
+  function removed() {
+    const n = removedNote(p.machines, whenAt);
+    if (!n) return null;
+    return h('span', { class: 'mnnote gone', 'data-k': 'mn-removed' },
+      h('span', { class: 'mngone' }, n.title), h('span', { class: 'txt' }, n.text));
+  }
+
   function rows(compact) {
     return blk(machineList(p.machines).map((m) => row(
       h('span', {}, m.name, m.self ? [' ', Chip({ text: thisLabel() }).el] : null),
       metaOf(m),
       [status(m), m.self && !compact ? selfAction() : null],
       { pic: h('span', { class: 'ico mnico' }, MachineLetter({ name: m.name, color: m.color, off: !m.reachable, size: 'lg' }).el), id: `mn-${m.name}`,
-        below: compact || m.self ? null : notes(m) },
+        below: compact ? null : m.self ? removed() : notes(m) },
     )));
   }
 
