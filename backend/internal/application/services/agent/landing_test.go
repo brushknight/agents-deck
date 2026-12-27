@@ -3,6 +3,7 @@ package agent
 import (
 	"context"
 	"errors"
+	"strings"
 	"testing"
 	"time"
 
@@ -76,5 +77,28 @@ func TestAutoRestoreRetriesAfterALanding(t *testing.T) {
 	l.autoRestore(ctx)
 	if e, _ := l.Store.Get("she11a"); e.A.Lost || !srv.Has("a-she11a") {
 		t.Errorf("not restored after the landing: lost %v", e.A.Lost)
+	}
+}
+
+// An account handoff doesn't stop, copy or start anything while a
+// handover lands in the agent's repository.
+func TestHandoffWaitsForALanding(t *testing.T) {
+	l, srv, acc := newLifecycle(t)
+	dir := t.TempDir()
+	l.Landing = &Landing{}
+	release, _ := l.Landing.Hold(dir)
+	tr := "/made-up/work/projects/-made-up/" + sessA + ".jsonl"
+	l.Store.Add(&sessions.Entry{Session: sessions.Tmux("pane-of-h4nd09"), SessionID: sessA, Account: "work", Transcript: tr,
+		A: model.Agent{ID: "h4nd09", Tool: "claude", Status: model.Idle, Cwd: dir}})
+	srv.Start("pane-of-h4nd09", dir, nil, nil)
+	if _, err := l.Handoff("h4nd09", "home"); !errors.Is(err, ErrLanding) {
+		t.Errorf("handoff while landing: %v", err)
+	}
+	if log := strings.Join(srv.log(), ", "); log != "start pane-of-h4nd09" || len(acc.copied) != 0 {
+		t.Errorf("tmux %s, copied %v", log, acc.copied)
+	}
+	release()
+	if _, err := l.Handoff("h4nd09", "home"); err != nil {
+		t.Errorf("handoff after: %v", err)
 	}
 }

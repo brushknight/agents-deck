@@ -44,6 +44,9 @@ func (d *Lifecycle) Handoff(id, name string) (string, error) {
 	if _, err := os.Stat(e.A.Cwd); err != nil {
 		return "", errors.New("folder no longer exists: " + e.A.Cwd)
 	}
+	if err := d.landing(e.A.Cwd); err != nil { // before anything stops or is copied
+		return "", err
+	}
 	if e.External {
 		path, err := d.Accounts.CopySession(e.Transcript, from, to)
 		if err != nil {
