@@ -56,6 +56,7 @@ func newDeck(t *testing.T, name string) *deck {
 	_, port, _ := net.SplitHostPort(ts.Listener.Addr().String())
 	s.Node = &node.Manager{Name: name, Version: "0.6.0", CA: ca, Devices: s.Devices, Audit: s.Audit,
 		Path: filepath.Join(dir, "machines.json"), DevicePort: port}
+	s.Node.Dir = dir // never the working folder
 	return &deck{s: s, ts: ts, addr: ts.Listener.Addr().String(), dir: dir}
 }
 
