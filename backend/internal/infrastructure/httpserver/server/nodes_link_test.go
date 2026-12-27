@@ -364,7 +364,7 @@ func TestMachineAsk(t *testing.T) {
 		told, stop := notifier.Subscribe(a.s.Notifier(), notifier.Machines) // what /v1/events hears
 		run(t, a)
 		toldAsks := 0
-		deadline := time.After(node.AskAfter + node.AwayAfter+awaySlack)
+		deadline := time.After(node.AskAfter + node.AwayAfter + time.Second) // a window: asks told in it are counted
 	loop:
 		for {
 			select {
