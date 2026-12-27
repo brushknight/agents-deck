@@ -75,7 +75,7 @@ func scenarioRemove(t *testing.T) {
 	a.Start()
 	b.Start()
 	Join(t, a, b)
-	out := a.MustCLI("machines", "remove", "basement")
+	out := a.MustCLI("machines", "remove", "--yes", "basement")
 	if !strings.Contains(out, "removed basement") {
 		t.Fatalf("remove: %s", out)
 	}
@@ -95,7 +95,7 @@ func scenarioLeave(t *testing.T) {
 	a.Start()
 	b.Start()
 	Join(t, a, b)
-	out := b.MustCLI("machines", "leave")
+	out := b.MustCLI("machines", "leave", "--yes")
 	if !strings.Contains(out, "left the workspace") || !strings.Contains(out, "attic") {
 		t.Fatalf("leave: %s", out)
 	}

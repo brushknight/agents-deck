@@ -21,6 +21,9 @@ type MachineRow struct {
 	Joined   time.Time `json:"joined"`
 	LastSeen time.Time `json:"lastSeen,omitzero"` // its last request here
 	Scope    string    `json:"scope"`             // what it may do here
+	// CAFingerprint: the CA this machine is linked with it under, so a
+	// dispute (a code join is allowed while one lasts) shows both CAs.
+	CAFingerprint string `json:"caFingerprint,omitempty"`
 	node.MemberNote
 }
 
@@ -34,6 +37,9 @@ type MemberRow struct {
 	State   string `json:"state"`
 	By      string `json:"by,omitempty"`      // who introduced it ("joining", "expected")
 	AddedBy string `json:"addedBy,omitempty"` // whose record this machine holds
+	// CAFingerprint: the CA in the record this machine holds for it, so a
+	// dispute can show both CAs beside the one in Conflicts.
+	CAFingerprint string `json:"caFingerprint,omitempty"`
 	// Returned: each time it came back with another CA after it was
 	// removed, on its introducer's word; Conflicts: records refused for
 	// naming another CA for it; the newest five of each (node.MemberNote).
@@ -83,7 +89,7 @@ func MachinesRoutes(mux *http.ServeMux, deps func() Deps, prefix string) {
 		notes := shownNotes(d.Node)
 		for _, x := range d.Node.List() {
 			row := MachineRow{State: states[x.Name], Address: x.Address, Joined: x.Joined, LastSeen: d.Node.LastSeen(x.Name), MemberNote: notes[x.Name]}
-			row.Name = x.Name
+			row.Name, row.CAFingerprint = x.Name, x.CAFingerprint
 			if dev, ok := d.Devices.Get(x.Name); ok {
 				row.Scope = string(dev.Scope)
 			}
@@ -238,7 +244,9 @@ func memberRows(n *node.Manager) []MemberRow {
 		linked[x.Name] = true
 	}
 	rows := map[string]MemberRow{}
+	held := map[string]string{}
 	for _, r := range n.Members() {
+		held[r.Name] = r.CAFingerprint
 		if !linked[r.Name] {
 			rows[r.Name] = MemberRow{Name: r.Name, State: "member", AddedBy: r.AddedBy}
 		}
@@ -262,6 +270,7 @@ func memberRows(n *node.Manager) []MemberRow {
 	out := make([]MemberRow, 0, len(rows))
 	for _, r := range rows {
 		r.MemberNote = notes[r.Name]
+		r.CAFingerprint = held[r.Name]
 		out = append(out, r)
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].Name < out[j].Name })
