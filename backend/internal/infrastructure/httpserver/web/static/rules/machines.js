@@ -37,9 +37,9 @@ export const awayWord = (ms) => ms?.words?.away || '';
 export const inWorkspace = (ms) => (ms?.machines || []).length > 0
   || (ms?.members || []).some((x) => x.state === 'joining' || x.state === 'expected');
 
-// rttText: a machine's round trip as the list says it: "38 ms", "under
-// 1 ms" only once a heartbeat measured it ("" before; the service sends
-// no rttMs for 0 ms or not measured, so neither is claimed).
+// rttText: a machine's round trip as the list says it ("38 ms"), or ""
+// when the service sent no rttMs: it sends none before a heartbeat
+// measured it, nor for 0 ms, so the list claims no time it doesn't know.
 export const rttText = (m) => (m?.rttMs > 0 ? `${m.rttMs} ms` : '');
 
 // memberNotes: what this machine saw about a machine's CA, newest last,

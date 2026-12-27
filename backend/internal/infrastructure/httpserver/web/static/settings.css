@@ -583,7 +583,7 @@ button.chip.fchip:hover:not(.fill) { border-color: var(--edge); color: var(--ink
 .opt.p { background: var(--orange); border-color: var(--term); color: var(--term); font-weight: 700; box-shadow: 4px 4px 0 var(--term); }
 .opt.p .k { border-color: var(--term); }
 .opt.p .h2 { color: var(--term); }
-.btn.armed { background: var(--bad); border-color: var(--bad); color: var(--term); }
+.btn.armed, .btn.armed:hover:not(:disabled) { background: var(--bad); border-color: var(--bad); color: var(--term); }
 .hatpick { margin-top: 12px; }
 .hatrow { display: flex; flex-wrap: wrap; gap: 6px; }
 .hatsw { width: 44px; height: 44px; flex: none; background: var(--panel); border: 1px solid var(--rule); display: flex; align-items: center; justify-content: center; padding: 0; cursor: pointer; border-radius: 0; --body: var(--orange); --cut: var(--panel); }
