@@ -51,35 +51,54 @@ type clockSaved struct {
 }
 
 // HLC is this machine's hybrid logical clock, reading the manager's wall
-// clock (SetClock steps it in tests). Made on first use; with a data folder
-// (Dir), it starts from the ceiling the last run saved and keeps saving
-// it, so its readings never go back across a restart either.
+// clock (SetClock steps it in tests). Made on first use, unless SetHLC
+// gave one (OpenHLC); with a data folder (Dir), it starts from the ceiling
+// the last run saved and keeps saving it, so its readings never go back
+// across a restart either.
 func (m *Manager) HLC() *clock.HLC {
 	m.lmu.Lock()
 	defer m.lmu.Unlock()
 	if m.hlc == nil {
-		m.hlc = clock.New(m.Name, m.clock)
-		if m.Dir != "" {
-			path := filepath.Join(m.Dir, clockFile)
-			var saved clockSaved
-			if err := filestore.ReadJSONKeep(path, &saved); err != nil && !errors.Is(err, fs.ErrNotExist) {
-				// Set aside or unreadable: start from the wall clock, and say so.
-				log.Printf("node: %s: %v; the clock starts from the wall clock", clockFile, briefErr(err))
-			}
-			m.hlc.Persist(saved.Ceiling, func(ceiling int64) error {
-				b, _ := json.Marshal(clockSaved{Ceiling: ceiling})
-				if err := os.MkdirAll(m.Dir, 0o700); err != nil {
-					return err
-				}
-				if err := filestore.Write(path, b); err != nil {
-					log.Printf("node: %s not saved: %v", clockFile, briefErr(err))
-					return err
-				}
-				return nil
-			})
-		}
+		m.hlc = OpenHLC(m.Name, m.Dir, m.clock)
 	}
 	return m.hlc
+}
+
+// SetHLC has the manager use h as this machine's clock (one OpenHLC made
+// before the manager, for the shared feed). Call it before the manager
+// runs.
+func (m *Manager) SetHLC(h *clock.HLC) {
+	m.lmu.Lock()
+	m.hlc = h
+	m.lmu.Unlock()
+}
+
+// OpenHLC is the hybrid logical clock of the machine called name, reading
+// the wall clock now. With a data folder dir, it starts from the ceiling
+// the last run saved in clock.json there and keeps saving it.
+func OpenHLC(name, dir string, now func() time.Time) *clock.HLC {
+	h := clock.New(name, now)
+	if dir == "" {
+		return h
+	}
+	path := filepath.Join(dir, clockFile)
+	var saved clockSaved
+	if err := filestore.ReadJSONKeep(path, &saved); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		// Set aside or unreadable: start from the wall clock, and say so.
+		log.Printf("node: %s: %v; the clock starts from the wall clock", clockFile, briefErr(err))
+	}
+	h.Persist(saved.Ceiling, func(ceiling int64) error {
+		b, _ := json.Marshal(clockSaved{Ceiling: ceiling})
+		if err := os.MkdirAll(dir, 0o700); err != nil {
+			return err
+		}
+		if err := filestore.Write(path, b); err != nil {
+			log.Printf("node: %s not saved: %v", clockFile, briefErr(err))
+			return err
+		}
+		return nil
+	})
+	return h
 }
 
 // hello is what this machine says in GET /node/v1/hello: its name, version,

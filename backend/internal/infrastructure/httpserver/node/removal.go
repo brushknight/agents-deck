@@ -42,8 +42,9 @@ package node
 //   - Removals are kept for RemovedTTL (and at most workspace.MaxRemoved):
 //     a member away longer than that misses it, and is told when it tries
 //     to reach the removed machine only while that one still answers.
-//   - Leaving or being removed runs onLeft (the shared feed starts over
-//     there, once that code is on this line).
+//   - Leaving or being removed runs onLeft: the shared feed starts over
+//     (ResetFeed, once per leaving: POST /node/v1/leave doesn't reset it
+//     again, since the removal record that comes first already did).
 
 import (
 	"context"
@@ -61,6 +62,7 @@ import (
 	"time"
 
 	"github.com/brushknight/agents-deck/backend/internal/application/devices"
+	"github.com/brushknight/agents-deck/backend/internal/application/services/feed"
 	"github.com/brushknight/agents-deck/backend/internal/domain/clock"
 	"github.com/brushknight/agents-deck/backend/internal/domain/workspace"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/filestore"
@@ -83,11 +85,11 @@ var (
 
 const removedPath = "/node/v1/removed"
 
-// onLeft runs when this machine leaves the workspace or is removed from it.
-//
-// Call point for the shared feed (mm-p5-feed): once both lines meet, this
-// calls m.ResetFeed(why) here.
-func (m *Manager) onLeft(why string) {
+// onLeft runs when this machine leaves the workspace (feed.ResetLeft) or
+// is removed from it (feed.ResetRemoved): its shared feed starts over, and
+// the records carry this machine's own part into the new copy.
+func (m *Manager) onLeft(reason feed.ResetReason, why string) {
+	_ = m.ResetFeed(reason, why)
 	if m.OnLeft != nil {
 		m.OnLeft(why)
 	}
@@ -179,7 +181,7 @@ func (m *Manager) Leave(ctx context.Context) (names []string, err error) {
 	}
 	m.clearMembers()
 	m.clearIntros()
-	m.onLeft("left the workspace")
+	m.onLeft(feed.ResetLeft, "left the workspace")
 	return names, nil
 }
 
@@ -276,7 +278,11 @@ func (m *Manager) removedHere(ctx context.Context, r workspace.Member) {
 	m.clearIntros()
 	m.audit(r.AddedBy, "removed", http.StatusOK, "this machine was "+why)
 	log.Printf("node: this machine was %s; it left", why)
-	m.onLeft(why)
+	reason := feed.ResetRemoved
+	if r.AddedBy == m.Name {
+		reason = feed.ResetLeft // its own removal: it left, on another run
+	}
+	m.onLeft(reason, why)
 }
 
 // dropNode drops a node device of that name, linked or not (a join that
@@ -285,13 +291,6 @@ func (m *Manager) removedHere(ctx context.Context, r workspace.Member) {
 func (m *Manager) dropNode(name string) {
 	if d, ok := m.Devices.Get(name); ok && d.Kind == devices.Node {
 		_ = m.Devices.Remove(name)
-	}
-}
-
-// wakeAll makes every machine's loop go now (the list changed).
-func (m *Manager) wakeAll() {
-	for _, x := range m.List() {
-		m.Wake(x.Name)
 	}
 }
 

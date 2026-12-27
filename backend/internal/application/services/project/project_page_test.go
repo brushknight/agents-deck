@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"reflect"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -332,5 +333,26 @@ func TestPageStart(t *testing.T) {
 	defer st.mu.Unlock()
 	if len(st.created) != 3 || !bytes.Equal([]byte(st.created[1].Dir), []byte(web)) {
 		t.Errorf("created: %+v", st.created)
+	}
+}
+
+// Tags: an update with tags sets them, tidied; one from a page that
+// doesn't send tags keeps them.
+func TestPageTags(t *testing.T) {
+	book, _, _ := newTestBook()
+	b := newPageBus(book)
+	if _, err := pageCreate(b, `{"name":"harbor","folder":"`+app+`","tags":["iOS"," web "]}`); err != nil {
+		t.Fatal(err)
+	}
+	u, err := pageUpdate(b, "harbor", `{"name":"harbor","folder":"`+app+`"}`)
+	if err != nil || !slices.Equal(u.Tags, []string{"ios", "web"}) {
+		t.Fatalf("update without tags: %+v %v", u.Tags, err)
+	}
+	u, err = pageUpdate(b, "harbor", `{"name":"harbor","folder":"`+app+`","tags":[]}`)
+	if err != nil || len(u.Tags) != 0 {
+		t.Fatalf("update with no tags: %+v %v", u.Tags, err)
+	}
+	if _, err := pageUpdate(b, "harbor", `{"name":"harbor","folder":"`+app+`","tags":["a b"]}`); err == nil {
+		t.Fatal("a bad tag passed")
 	}
 }

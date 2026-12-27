@@ -89,7 +89,8 @@ Dependencies point inward: infrastructure imports application, application impor
    Copies of an entry (`store.Copy`: `Get`, `Entries`, the snapshot) own their question, options,
    activity, error, subagents and question form, and have no usage map.
 
-Modules other than the standard library (only `google.golang.org/protobuf`) are for infrastructure.
+Modules other than the standard library (only `google.golang.org/protobuf` and `modernc.org/sqlite`) are for
+infrastructure: SQLite is reached through `database/sql`, which domain and application never import.
 
 ### How the test enforces it
 

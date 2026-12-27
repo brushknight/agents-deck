@@ -79,6 +79,9 @@ type Status struct {
 	// ConfigProblem: config.json was broken when the service started ("":
 	// it wasn't).
 	ConfigProblem string
+	// FeedProblem: the shared feed can't be opened after this machine's
+	// records went onto it ("": it opened, or never held them).
+	FeedProblem string
 
 	Boards []StatusBoard // every device in the registry
 	Ports  []string      // each serial port's state
