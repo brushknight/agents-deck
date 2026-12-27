@@ -97,6 +97,9 @@ type Status struct {
 	TmuxQuiet time.Duration
 	// Clocks: this machine's clock against the other machines' (multi-node).
 	Clocks ClockFacts
+	// Workspace: what can keep the machines from seeing the same state
+	// (multi-node).
+	Workspace WorkspaceFacts
 }
 
 // ClockFacts is this machine's clock against the other machines', for the
@@ -130,4 +133,59 @@ type StatusBoard struct {
 	// firmware status ("update", "local", ...; "" when unknown).
 	Offered  bool
 	Firmware string
+}
+
+// WorkspaceFacts is what can keep the machines of a workspace from seeing
+// the same state, for the status line's workspaceProblems and agentctl
+// doctor. Empty when this machine is in no workspace.
+type WorkspaceFacts struct {
+	Now     time.Time // when these were read, on this machine's clock
+	Version string    // this machine's version
+	// NoFeedKey: this machine is in a workspace but has no feed key, so
+	// nothing it writes to the shared feed is taken in by the others.
+	NoFeedKey bool
+	// Leaving: this machine left its workspace (or was removed), but
+	// machines are still listed here: the leave didn't finish.
+	Leaving bool
+	Peers   []PeerWorkspace // every machine linked here, by name
+	// Members: members of the workspace this machine isn't linked with.
+	Members []PendingMember
+	// Disputed: names offered with two CAs, whose records the shared feed
+	// leaves out until an admin here keeps one.
+	Disputed []string
+}
+
+// PeerWorkspace is one machine linked here, as far as the workspace goes.
+type PeerWorkspace struct {
+	Machine string
+	Version string // its version from its last hello ("": not known yet)
+	// FeedRefused: since when it refuses this machine's shared feed (zero:
+	// it takes it), with its last answer's words; FeedNone when that answer
+	// was that it keeps no shared feed at all (an older version).
+	FeedRefused    time.Time
+	FeedNone       bool
+	FeedRefusedWhy string
+	// FeedPaused: since when it refuses this machine's batches for its
+	// clock readings (zero: it doesn't).
+	FeedPaused time.Time
+	// HalfJoined: its join didn't finish (this machine holds no
+	// certificate there), since Joined.
+	HalfJoined bool
+	Joined     time.Time
+}
+
+// PendingMember is a member of the workspace this machine isn't linked
+// with.
+type PendingMember struct {
+	Machine string
+	// State: "joining" (this machine was introduced to it and joins it
+	// when it can), "expected" (it was introduced here) or "member"
+	// (another member's list has it).
+	State string
+	By    string    // who introduced it, or whose record names it
+	Since time.Time // when that record was written, on the writer's clock (zero: not known)
+	// LastError: why the last try to join it failed, at LastErrorAt ("":
+	// none failed here).
+	LastError   string
+	LastErrorAt time.Time
 }

@@ -1,0 +1,112 @@
+package diagnostics
+
+import (
+	"fmt"
+	"strings"
+	"time"
+
+	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/deckfacts"
+)
+
+// WorkspaceProblem is one way the machines of a workspace can be stuck,
+// from your side, and what to do about it (GET /admin/v1/system
+// "workspaceProblems", one agentctl doctor line each).
+type WorkspaceProblem struct {
+	Detail string `json:"detail"`
+	Fix    string `json:"fix"`
+}
+
+// MemberLinkWait is how long a member may stay unlinked here before the
+// doctor says so: introductions and joins take a few heartbeats, more while
+// a machine is asleep.
+const MemberLinkWait = time.Hour
+
+// WorkspaceProblemsOf words what can keep the machines of this workspace
+// from seeing the same state, at f.Now; nil when nothing does.
+func WorkspaceProblemsOf(f deckfacts.WorkspaceFacts) []WorkspaceProblem {
+	now := f.Now
+	var out []WorkspaceProblem
+	add := func(detail, fix string) { out = append(out, WorkspaceProblem{Detail: detail, Fix: fix}) }
+
+	if f.Leaving {
+		var names []string
+		for _, p := range f.Peers {
+			names = append(names, p.Machine)
+		}
+		add("this machine left its workspace, but the leave didn't finish: "+strings.Join(names, ", ")+" still listed here",
+			"run agentctl machines leave again: it tells them this machine left and empties its shared projects, links and map")
+	}
+	if f.NoFeedKey {
+		add("this machine has no feed key, so the other machines leave out everything it shares (projects, links, map tiles)",
+			"restart agentctl; if it stays, the service log says why under \"no feed key\" (the key store can't be read)")
+	}
+	for _, p := range f.Peers {
+		them := p.Machine
+		switch {
+		case p.HalfJoined:
+			add(them+"'s join didn't finish (started "+when(p.Joined, now)+"): the two machines can't reach each other",
+				"take it out here (agentctl machines remove "+them+"), then join again: agentctl machines invite here, and agentctl machines join on "+them)
+		case !p.FeedRefused.IsZero() && p.FeedNone:
+			add(them+" keeps no shared feed (since "+when(p.FeedRefused, now)+"; "+versions(them, p.Version, f.Version)+"), so it doesn't see this machine's projects, links and map",
+				"update "+them+" to this machine's version")
+		case !p.FeedRefused.IsZero():
+			detail := them + " doesn't take this machine's shared changes since " + when(p.FeedRefused, now) + " (" + versions(them, p.Version, f.Version) + ")"
+			fix := "update " + them + " and this machine to the same version"
+			if p.Version != "" && p.Version == f.Version {
+				if p.FeedRefusedWhy != "" {
+					detail += ": " + p.FeedRefusedWhy
+				}
+				fix = "look at the service log on " + them + " for why it refuses; agentctl doctor there says more"
+			}
+			add(detail, fix)
+		case !p.FeedPaused.IsZero():
+			add(them+" doesn't take this machine's shared changes since "+when(p.FeedPaused, now)+": this machine's clock readings are ahead",
+				"keep automatic date and time on, on each machine; readings ahead catch up by themselves")
+		}
+	}
+	for _, m := range f.Members {
+		stuck := m.LastError != "" || (!m.Since.IsZero() && now.Sub(m.Since) >= MemberLinkWait)
+		if !stuck {
+			continue
+		}
+		detail := m.Machine + " is in the workspace but not linked with this machine"
+		switch {
+		case m.State == "joining" && m.By != "":
+			detail += " (introduced by " + m.By + ")"
+		case m.By != "":
+			detail += " (on " + m.By + "'s list)"
+		}
+		if !m.Since.IsZero() {
+			detail += ", since " + when(m.Since, now)
+		}
+		if m.LastError != "" {
+			detail += "; the last try to join it said: " + m.LastError
+		}
+		add(detail, "is "+m.Machine+" on, with agents deck running and port 7341 open? It links by itself once the two can reach each other")
+	}
+	for _, name := range f.Disputed {
+		add(name+" was offered with two CAs: the shared feed leaves out what is written in its name until an admin here keeps one",
+			"run agentctl machines on "+name+" (its first line shows its CA), then here: agentctl machines resolve "+name+" --ca <that fingerprint>")
+	}
+	return out
+}
+
+// versions says which version each machine runs, as far as it is known.
+func versions(them, theirs, ours string) string {
+	switch {
+	case theirs == "":
+		return "its version isn't known yet, this machine runs " + ours
+	case theirs == ours:
+		return "both run " + ours
+	}
+	return fmt.Sprintf("%s runs %s, this machine %s", them, theirs, ours)
+}
+
+// when is a time, local, with the day when it isn't today.
+func when(t, now time.Time) string {
+	t, now = t.Local(), now.Local()
+	if t.Format("2006-01-02") != now.Format("2006-01-02") {
+		return t.Format("Jan 2 15:04")
+	}
+	return t.Format("15:04")
+}

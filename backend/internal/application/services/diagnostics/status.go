@@ -52,6 +52,9 @@ type System struct {
 	// (not a full path, or no folder on this computer), so agents there
 	// are in no project; it names each project ("": all can).
 	FolderProblem string `json:"folderProblem,omitempty"`
+	// WorkspaceProblems: each way the machines of this workspace can be
+	// stuck (WorkspaceProblemsOf; absent: none, or no workspace).
+	WorkspaceProblems []WorkspaceProblem `json:"workspaceProblems,omitempty"`
 }
 
 // ClockProblemOf words what is wrong with the clocks between machines,
@@ -149,5 +152,6 @@ func StatusOf(st deckfacts.Status) System {
 	s.CPU = st.CPU
 	s.TmuxProblem = TmuxProblemOf(st.TmuxQuiet)
 	s.ClockProblem = ClockProblemOf(st.Clocks)
+	s.WorkspaceProblems = WorkspaceProblemsOf(st.Workspace)
 	return s
 }

@@ -175,6 +175,13 @@ func (d *Doctor) Checks(_ context.Context, _ doctorcheck.DoctorCheckQuery) ([]Ch
 		}
 	}
 
+	// Multi-node: each way the workspace can be stuck, with its fix.
+	if up && e.WorkspaceProblems != nil {
+		for _, p := range e.WorkspaceProblems() {
+			add(Check{Name: "workspace", Level: Warn, Detail: p.Detail, Fix: p.Fix})
+		}
+	}
+
 	// Project folders the list leaves out: agents there are in no project.
 	if up && e.FolderProblem != nil {
 		if p := e.FolderProblem(); p != "" {

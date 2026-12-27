@@ -529,6 +529,7 @@ func (m *Manager) introLoop(ctx context.Context, tm timings) {
 			if finishRefused(err, fails[p.Token]) {
 				err = &refusedError{err.Error() + " (" + strconv.Itoa(fails[p.Token]) + " times in a row)"}
 			}
+			m.noteJoinErr(p.Name, err)
 			switch {
 			case err == nil:
 				m.dropPending(p.Token)

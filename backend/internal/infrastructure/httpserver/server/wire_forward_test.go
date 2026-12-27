@@ -57,12 +57,15 @@ var (
 
 // fwdScrub takes out what changes from run to run: outbox keys, queue ids,
 // times (and the away words' clock time), round trips.
+var fwdPrint = regexp.MustCompile(`"fingerprint":"sha256:[0-9A-Fa-f:]+"`)
+
 func fwdScrub(s string) string {
 	s = fwdKey.ReplaceAllString(s, "${1}<key>")
 	s = fwdQueueID.ReplaceAllString(s, "<queued>")
 	s = fwdRTT.ReplaceAllString(s, `"rttMs":<n>`)
 	s = fwdPort.ReplaceAllString(s, "127.0.0.1:<port>")
 	s = fwdSince.ReplaceAllString(s, "since <hh:mm>")
+	s = fwdPrint.ReplaceAllString(s, `"fingerprint":"<print>"`) // each deck's CA is new
 	return fwdTime.ReplaceAllString(s, "<now>")
 }
 

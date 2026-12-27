@@ -129,6 +129,10 @@ type Admin struct {
 	// manager's ClockSkews), for clockProblem in GET /admin/v1/system.
 	// nil: no workspace (a demo).
 	Clocks func() deckfacts.ClockFacts
+	// WorkspaceFacts: what can keep the machines of this workspace stuck (the
+	// node manager's WorkspaceFacts), for workspaceProblems in GET
+	// /admin/v1/system. nil: no workspace (a demo).
+	WorkspaceFacts func() deckfacts.WorkspaceFacts
 	// Open shows a folder in the file manager (proc.Open).
 	Open func(path string) error
 	// Restarter restarts agents on their own conversation (restart.go); nil:

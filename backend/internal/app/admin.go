@@ -68,6 +68,12 @@ func NewAdminModule(d AdminDeps) *AdminModule {
 			}
 			return srv.Node.ClockFacts()
 		}
+		adm.WorkspaceFacts = func() deckfacts.WorkspaceFacts {
+			if srv.Node == nil {
+				return deckfacts.WorkspaceFacts{}
+			}
+			return srv.Node.WorkspaceFacts()
+		}
 		adm.Machines = func() []string { // a placement rule names one of them
 			if srv.Node == nil {
 				return nil

@@ -1,0 +1,74 @@
+package diagnostics
+
+import (
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/deckfacts"
+	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/hostcheck"
+)
+
+func TestWorkspaceProblemsOf(t *testing.T) {
+	now := time.Now()
+	since := now.Add(-2 * time.Hour)
+	cases := []struct {
+		name   string
+		f      deckfacts.WorkspaceFacts
+		detail string // a part of the one problem's detail ("": none)
+		fix    string // a part of its fix
+	}{
+		{"nothing", deckfacts.WorkspaceFacts{Version: "0.8.0", Peers: []deckfacts.PeerWorkspace{{Machine: "attic", Version: "0.8.0"}}}, "", ""},
+		{"no feed", deckfacts.WorkspaceFacts{Version: "0.8.0", Peers: []deckfacts.PeerWorkspace{{Machine: "attic", Version: "0.7.0", FeedRefused: since, FeedNone: true}}},
+			"attic keeps no shared feed", "update attic to this machine's version"},
+		{"refused, versions differ", deckfacts.WorkspaceFacts{Version: "0.8.0", Peers: []deckfacts.PeerWorkspace{{Machine: "attic", Version: "0.8.1", FeedRefused: since}}},
+			"attic doesn't take this machine's shared changes since", "update attic and this machine to the same version"},
+		{"refused, same version", deckfacts.WorkspaceFacts{Version: "0.8.0", Peers: []deckfacts.PeerWorkspace{{Machine: "attic", Version: "0.8.0", FeedRefused: since, FeedRefusedWhy: "made-up reason"}}},
+			"both run 0.8.0): made-up reason", "service log on attic"},
+		{"paused", deckfacts.WorkspaceFacts{Peers: []deckfacts.PeerWorkspace{{Machine: "attic", FeedPaused: since}}},
+			"clock readings are ahead", "automatic date and time"},
+		{"no feed key", deckfacts.WorkspaceFacts{NoFeedKey: true}, "no feed key", "restart agentctl"},
+		{"half joined", deckfacts.WorkspaceFacts{Peers: []deckfacts.PeerWorkspace{{Machine: "loft", HalfJoined: true, Joined: since}}},
+			"loft's join didn't finish", "agentctl machines remove loft"},
+		{"member never links", deckfacts.WorkspaceFacts{Members: []deckfacts.PendingMember{{Machine: "loft", State: "member", By: "attic", Since: since}}},
+			"loft is in the workspace but not linked with this machine (on attic's list)", "port 7341 open"},
+		{"member, failed join", deckfacts.WorkspaceFacts{Members: []deckfacts.PendingMember{{Machine: "loft", State: "joining", By: "attic", LastError: "nothing answers at 192.0.2.9:7341"}}},
+			"(introduced by attic); the last try to join it said: nothing answers at 192.0.2.9:7341", "port 7341 open"},
+		{"member, just added", deckfacts.WorkspaceFacts{Members: []deckfacts.PendingMember{{Machine: "loft", State: "member", Since: now.Add(-time.Minute)}}}, "", ""},
+		{"wedged leave", deckfacts.WorkspaceFacts{Leaving: true, Peers: []deckfacts.PeerWorkspace{{Machine: "attic"}}},
+			"the leave didn't finish: attic still listed here", "agentctl machines leave again"},
+		{"dispute", deckfacts.WorkspaceFacts{Disputed: []string{"loft"}}, "loft was offered with two CAs", "agentctl machines resolve loft --ca"},
+	}
+	for _, c := range cases {
+		c.f.Now = now
+		got := WorkspaceProblemsOf(c.f)
+		if c.detail == "" {
+			if len(got) != 0 {
+				t.Errorf("%s: want none, got %+v", c.name, got)
+			}
+			continue
+		}
+		if len(got) != 1 || !strings.Contains(got[0].Detail, c.detail) || !strings.Contains(got[0].Fix, c.fix) {
+			t.Errorf("%s: got %+v\nwant detail ~%q fix ~%q", c.name, got, c.detail, c.fix)
+		}
+	}
+}
+
+// Each workspace problem is one doctor line with its fix, only while the
+// service runs.
+func TestDoctorWorkspaceProblems(t *testing.T) {
+	h := host()
+	h.WorkspaceProblems = func() []hostcheck.Problem {
+		return []hostcheck.Problem{{Detail: "attic keeps no shared feed", Fix: "update attic"}, {Detail: "no feed key", Fix: "restart agentctl"}}
+	}
+	got := check(t, h)
+	for _, want := range []string{"1 workspace: attic keeps no shared feed / fix: update attic\n", "1 workspace: no feed key / fix: restart agentctl\n"} {
+		if !strings.Contains(got, want) {
+			t.Errorf("got:\n%s\nwant a line:\n%s", got, want)
+		}
+	}
+	h.Running = func() (string, bool) { return "", false }
+	if got := check(t, h); strings.Contains(got, " workspace: ") {
+		t.Errorf("the service isn't running, yet:\n%s", got)
+	}
+}
