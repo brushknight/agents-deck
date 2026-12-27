@@ -33,7 +33,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"io/fs"
 	"log"
 	"net/http"
 	"os"
@@ -116,16 +115,14 @@ func (m *Manager) loadMembers() map[string]workspace.Member {
 		Members map[string]workspace.Member `json:"members"`
 		Notes   map[string]MemberNote       `json:"notes"`
 	}
-	err := filestore.ReadJSONKeep(filepath.Join(m.stateDir(), membersFile), &f)
-	var bad *filestore.BadError
-	if err != nil && !errors.Is(err, fs.ErrNotExist) && !errors.As(err, &bad) {
+	switch o, err := filestore.Load(filepath.Join(m.stateDir(), membersFile), &f); o {
+	case filestore.NotNow:
 		log.Printf("node: %s can't be read now, so it is left as it is: %v", membersFile, briefErr(err))
 		if m.notes == nil {
 			m.notes = map[string]MemberNote{}
 		}
 		return map[string]workspace.Member{}
-	}
-	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+	case filestore.SetAsideNow:
 		log.Printf("node: %s: %v", membersFile, briefErr(err))
 	}
 	if f.Members == nil {
