@@ -80,7 +80,7 @@ func MachinesRoutes(mux *http.ServeMux, deps func() Deps, prefix string) {
 		for _, st := range d.Node.States() {
 			states[st.Name] = st
 		}
-		notes := d.Node.Notes()
+		notes := shownNotes(d.Node)
 		for _, x := range d.Node.List() {
 			row := MachineRow{State: states[x.Name], Address: x.Address, Joined: x.Joined, LastSeen: d.Node.LastSeen(x.Name), MemberNote: notes[x.Name]}
 			row.Name = x.Name
@@ -164,6 +164,22 @@ func MachinesRoutes(mux *http.ServeMux, deps func() Deps, prefix string) {
 		}
 		httpapi.WriteJSON(w, http.StatusOK, map[string]any{"name": b.Name, "told": told})
 	})
+	mux.HandleFunc("POST "+prefix+"/machines/resolve", func(w http.ResponseWriter, r *http.Request) {
+		d, ok := need(w)
+		if !ok {
+			return
+		}
+		var b struct{ Name, CA string }
+		if err := json.NewDecoder(io.LimitReader(r.Body, 4096)).Decode(&b); err != nil || b.Name == "" || b.CA == "" {
+			httpapi.WriteError(w, http.StatusBadRequest, `body must be {"name": "…", "ca": "<CA fingerprint>"}`)
+			return
+		}
+		if err := d.Node.Resolve(b.Name, b.CA); err != nil {
+			httpapi.WriteError(w, http.StatusConflict, err.Error())
+			return
+		}
+		httpapi.WriteJSON(w, http.StatusOK, map[string]any{"name": b.Name, "ca": b.CA})
+	})
 	mux.HandleFunc("GET "+prefix+"/outbox", func(w http.ResponseWriter, r *http.Request) {
 		d, ok := need(w)
 		if !ok {
@@ -235,7 +251,7 @@ func memberRows(n *node.Manager) []MemberRow {
 			rows[j.Name] = row
 		}
 	}
-	notes := n.Notes()
+	notes := shownNotes(n)
 	out := make([]MemberRow, 0, len(rows))
 	for _, r := range rows {
 		r.MemberNote = notes[r.Name]
@@ -243,4 +259,17 @@ func memberRows(n *node.Manager) []MemberRow {
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].Name < out[j].Name })
 	return out
+}
+
+// shownNotes is the notes on the members as GET /local/machines shows
+// them: without the refused records kept for agentctl machines resolve.
+func shownNotes(n *node.Manager) map[string]node.MemberNote {
+	notes := n.Notes()
+	for k, v := range notes {
+		for i := range v.Conflicts {
+			v.Conflicts[i].Record = nil
+		}
+		notes[k] = v
+	}
+	return notes
 }

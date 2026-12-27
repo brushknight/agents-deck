@@ -11,8 +11,9 @@
 //
 // Tables:
 //
-//	meta(k, v)       epoch, seq (the last change's number), schema
-//	entries(...)     one row per entry (replica.Entry), seq indexed
+//	meta(k, v)       epoch, seq (the last change's number), schema, sealed
+//	entries(...)     one row per entry (replica.Entry) with its seals (JSON),
+//	                 seq indexed
 //	peers(name, ...) per other machine: what it confirmed (acked), and what
 //	                 this machine has of its copy (recv_epoch, recv_seq)
 //	retired(epoch)   copies of machines that were forgotten: never taken in again
@@ -28,6 +29,7 @@ import (
 	"crypto/rand"
 	"database/sql"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/url"
@@ -79,6 +81,11 @@ CREATE TABLE IF NOT EXISTS entries (
 	rm_logical  INTEGER NOT NULL DEFAULT 0,
 	rm_node     TEXT    NOT NULL DEFAULT '',
 	seq         INTEGER NOT NULL,
+	seal        TEXT,
+	rm_seal     TEXT,
+	local       INTEGER NOT NULL DEFAULT 0, -- the write was made here (Merge without a source)
+	rm_local    INTEGER NOT NULL DEFAULT 0, -- the removal of an add was made here
+	adopted     INTEGER NOT NULL DEFAULT 0, -- kept from before origins, sealed here as anyone's to write (Adopt)
 	PRIMARY KEY (kind, coll, key, elem, tag_wall, tag_logical, tag_node)
 );
 CREATE INDEX IF NOT EXISTS entries_seq ON entries (seq);
@@ -156,7 +163,73 @@ func (d *DB) init() error {
 		}
 	}
 	d.epoch = epoch
+	if err := sealColumns(tx); err != nil {
+		return err
+	}
 	return tx.Commit()
+}
+
+// sealColumns adds the seal and origin columns to a file made before
+// entries were sealed, and drops the seals an older build may have left
+// stale.
+//
+// local and rm_local say a row's write (or an add's removal) was made on
+// this machine: only those are ever sealed with this machine's key
+// (feed.UseSeals). Rows from before the columns have neither, whatever
+// machine their stamp names: an entry another machine forged in this
+// machine's name before the upgrade stays unsealed.
+//
+// An older build reads and writes this file as it is (the layout version
+// stays 1): it doesn't know the seal columns, so an entry it changes keeps
+// the seal of the version it replaced, which no longer fits. Every change
+// gets the next seq, and this build keeps in meta "sealed" the last seq it
+// wrote: a row past it was changed by an older build since, and its seals
+// go. The machine that wrote it seals it again (feed.UseSeals), and the
+// others send their sealed copies again (Resend).
+func sealColumns(tx *sql.Tx) error {
+	for _, c := range []struct{ name, def string }{
+		{"seal", "TEXT"}, {"rm_seal", "TEXT"},
+		{"local", "INTEGER NOT NULL DEFAULT 0"}, {"rm_local", "INTEGER NOT NULL DEFAULT 0"},
+		{"adopted", "INTEGER NOT NULL DEFAULT 0"},
+	} {
+		var n int
+		if err := tx.QueryRow(`SELECT count(*) FROM pragma_table_info('entries') WHERE name = ?`, c.name).Scan(&n); err != nil {
+			return err
+		}
+		if n == 0 {
+			if _, err := tx.Exec(`ALTER TABLE entries ADD COLUMN ` + c.name + ` ` + c.def); err != nil {
+				return err
+			}
+		}
+	}
+	seq, err := seqOf(tx)
+	if err != nil {
+		return err
+	}
+	sealed, ok, err := getMeta(tx, "sealed")
+	if err != nil {
+		return err
+	}
+	if ok {
+		upto, _ := strconv.ParseInt(sealed, 10, 64)
+		if seq > upto {
+			// An older build doesn't keep the origin either: a row it
+			// changed may hold another machine's write.
+			if _, err := tx.Exec(`UPDATE entries SET local = 0, rm_local = 0, adopted = 0 WHERE seq > ?`, upto); err != nil {
+				return err
+			}
+			r, err := tx.Exec(`UPDATE entries SET seal = NULL, rm_seal = NULL WHERE seq > ? AND (seal IS NOT NULL OR rm_seal IS NOT NULL)`, upto)
+			if err != nil {
+				return err
+			}
+			if n, _ := r.RowsAffected(); n > 0 {
+				if _, err := tx.Exec(`UPDATE peers SET acked = 0, recv_seq = 0`); err != nil {
+					return err
+				}
+			}
+		}
+	}
+	return setMeta(tx, "sealed", strconv.FormatInt(seq, 10))
 }
 
 type querier interface {
@@ -260,20 +333,53 @@ func (d *DB) Latest() (clock.Timestamp, error) {
 	return best, nil
 }
 
-const columns = `kind, coll, key, elem, wall, logical, node, value, deleted, rm_wall, rm_logical, rm_node, seq`
+const columns = `kind, coll, key, elem, wall, logical, node, value, deleted, rm_wall, rm_logical, rm_node, seq, seal, rm_seal, local, rm_local, adopted`
+
+// origin is where a row's write and removal were made (local, rm_local),
+// and whether this machine adopted a write kept from before origins
+// (adopted: not made here for sure, so never counted as its own).
+type origin struct{ wrote, removed, adopted bool }
 
 type scanner interface{ Scan(dest ...any) error }
 
 func scan(r scanner) (replica.Entry, int64, error) {
+	e, seq, _, err := scanOrigin(r)
+	return e, seq, err
+}
+
+func scanOrigin(r scanner) (replica.Entry, int64, origin, error) {
 	var e replica.Entry
-	var value sql.NullString
+	var value, seal, rmSeal sql.NullString
 	var seq int64
+	var o origin
 	err := r.Scan(&e.Kind, &e.Collection, &e.Key, &e.Elem, &e.Stamp.Wall, &e.Stamp.Logical, &e.Stamp.Node,
-		&value, &e.Deleted, &e.Removed.Wall, &e.Removed.Logical, &e.Removed.Node, &seq)
+		&value, &e.Deleted, &e.Removed.Wall, &e.Removed.Logical, &e.Removed.Node, &seq, &seal, &rmSeal, &o.wrote, &o.removed, &o.adopted)
 	if value.Valid {
 		e.Value = []byte(value.String)
 	}
-	return e, seq, err
+	e.Seal, e.RmSeal = unsealCol(seal), unsealCol(rmSeal)
+	return e, seq, o, err
+}
+
+// sealCol is a seal as kept in its column (JSON; NULL: none).
+func sealCol(s *replica.Seal) any {
+	if s == nil {
+		return nil
+	}
+	b, _ := json.Marshal(s)
+	return string(b)
+}
+
+// unsealCol reads a seal column back; one that doesn't parse is none.
+func unsealCol(v sql.NullString) *replica.Seal {
+	if !v.Valid {
+		return nil
+	}
+	var s replica.Seal
+	if json.Unmarshal([]byte(v.String), &s) != nil {
+		return nil
+	}
+	return &s
 }
 
 func (d *DB) list(query string, args ...any) ([]replica.Entry, error) {
@@ -328,7 +434,7 @@ func (d *DB) Merge(entries []replica.Entry, from *repository.FeedSource) (int, e
 	for _, in := range entries {
 		id := in.ID()
 		t := id.Tag
-		have, _, err := scan(tx.QueryRow(`SELECT `+columns+` FROM entries WHERE kind = ? AND coll = ? AND key = ? AND elem = ? AND tag_wall = ? AND tag_logical = ? AND tag_node = ?`,
+		have, _, was, err := scanOrigin(tx.QueryRow(`SELECT `+columns+` FROM entries WHERE kind = ? AND coll = ? AND key = ? AND elem = ? AND tag_wall = ? AND tag_logical = ? AND tag_node = ?`,
 			id.Kind, id.Collection, id.Key, id.Elem, t.Wall, t.Logical, t.Node))
 		var prev *replica.Entry
 		switch {
@@ -355,26 +461,30 @@ func (d *DB) Merge(entries []replica.Entry, from *repository.FeedSource) (int, e
 		}
 		seq++
 		changed++
+		o := originOf(prev, was, out, from == nil)
 		var value any
 		if len(out.Value) > 0 {
 			value = string(out.Value)
 		}
-		_, err = tx.Exec(`INSERT INTO entries (kind, coll, key, elem, tag_wall, tag_logical, tag_node, wall, logical, node, value, deleted, rm_wall, rm_logical, rm_node, seq)
-			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+		_, err = tx.Exec(`INSERT INTO entries (kind, coll, key, elem, tag_wall, tag_logical, tag_node, wall, logical, node, value, deleted, rm_wall, rm_logical, rm_node, seq, seal, rm_seal, local, rm_local, adopted)
+			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 			ON CONFLICT (kind, coll, key, elem, tag_wall, tag_logical, tag_node) DO UPDATE SET
 				wall = excluded.wall, logical = excluded.logical, node = excluded.node, value = excluded.value,
 				deleted = excluded.deleted, rm_wall = excluded.rm_wall, rm_logical = excluded.rm_logical,
-				rm_node = excluded.rm_node, seq = excluded.seq`,
+				rm_node = excluded.rm_node, seq = excluded.seq, seal = excluded.seal, rm_seal = excluded.rm_seal,
+				local = excluded.local, rm_local = excluded.rm_local, adopted = excluded.adopted`,
 			id.Kind, id.Collection, id.Key, id.Elem, t.Wall, t.Logical, t.Node,
 			out.Stamp.Wall, out.Stamp.Logical, out.Stamp.Node, value, out.Deleted,
-			out.Removed.Wall, out.Removed.Logical, out.Removed.Node, seq)
+			out.Removed.Wall, out.Removed.Logical, out.Removed.Node, seq, sealCol(out.Seal), sealCol(out.RmSeal), o.wrote, o.removed, o.adopted)
 		if err != nil {
 			return 0, err
 		}
 	}
 	if changed > 0 {
-		if err := setMeta(tx, "seq", strconv.FormatInt(seq, 10)); err != nil {
-			return 0, err
+		for _, k := range []string{"seq", "sealed"} { // sealed: sealColumns
+			if err := setMeta(tx, k, strconv.FormatInt(seq, 10)); err != nil {
+				return 0, err
+			}
 		}
 	}
 	if from != nil {
@@ -388,9 +498,112 @@ func (d *DB) Merge(entries []replica.Entry, from *repository.FeedSource) (int, e
 	return changed, tx.Commit()
 }
 
-// sameRegister: two writes of one register are the same write.
+// originOf is where the row's write and removal were made once out is
+// kept: a write (or a removal) that changed with this merge was made here
+// when here is true (no source), elsewhere otherwise; one that didn't
+// change keeps its origin.
+func originOf(prev *replica.Entry, was origin, out replica.Entry, here bool) origin {
+	if prev == nil {
+		return origin{wrote: here, removed: here && out.Deleted && out.Kind == replica.SetAdd}
+	}
+	o := was
+	if out.Stamp != prev.Stamp {
+		o.wrote, o.adopted = here, false
+	}
+	if out.Removed != prev.Removed {
+		o.removed = here
+	}
+	return o
+}
+
+// sameRegister: two writes of one register are the same write, both
+// sealed or both not (a copy without the seal gets the sealed one again).
 func sameRegister(a, b replica.Entry) bool {
-	return a.Stamp == b.Stamp && a.Deleted == b.Deleted && string(a.Value) == string(b.Value)
+	return a.Stamp == b.Stamp && a.Deleted == b.Deleted && string(a.Value) == string(b.Value) &&
+		(a.Seal != nil) == (b.Seal != nil)
+}
+
+// Own is the rows whose write, or removal, was made here in node's name,
+// and those adopted in its name (Adopt).
+func (d *DB) Own(node string) ([]repository.OwnEntry, error) {
+	rows, err := d.db.Query(`SELECT `+columns+` FROM entries WHERE ((local = 1 OR adopted = 1) AND node = ?) OR (rm_local = 1 AND rm_node = ?) ORDER BY seq`, node, node)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []repository.OwnEntry
+	for rows.Next() {
+		e, _, o, err := scanOrigin(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, repository.OwnEntry{Entry: e, Wrote: o.wrote && e.Stamp.Node == node,
+			Adopted: o.adopted && !o.wrote && e.Stamp.Node == node, Removed: o.removed && e.Removed.Node == node})
+	}
+	return out, rows.Err()
+}
+
+// Legacy is the live rows that name node and were kept before rows had
+// an origin (neither made here nor known to come from elsewhere), unsealed.
+// An add whose element node has added again since, sealed, is left out:
+// it was written again already.
+func (d *DB) Legacy(node string) ([]replica.Entry, error) {
+	return d.list(`WHERE node = ? AND local = 0 AND adopted = 0 AND seal IS NULL AND deleted = 0
+		AND NOT (kind = 'add' AND EXISTS (SELECT 1 FROM entries o WHERE o.kind = 'add' AND o.coll = entries.coll
+			AND o.key = entries.key AND o.elem = entries.elem AND o.node = entries.node AND o.seal IS NOT NULL AND o.deleted = 0))
+		ORDER BY seq`, node)
+}
+
+// Reseal keeps new seals on rows, each the next seq: the row with the
+// entry's identity, stamp and removal gets its Seal and RmSeal.
+func (d *DB) Reseal(es []replica.Entry) (int, error) { return d.reseal(es, false) }
+
+// Adopt is Reseal for rows kept with no origin, marked adopted (not
+// local: this machine didn't make them for sure). They are sealed again
+// after a CA change, like those made here.
+func (d *DB) Adopt(es []replica.Entry) (int, error) { return d.reseal(es, true) }
+
+func (d *DB) reseal(es []replica.Entry, adopt bool) (int, error) {
+	tx, err := d.db.Begin()
+	if err != nil {
+		return 0, err
+	}
+	defer tx.Rollback()
+	seq, err := seqOf(tx)
+	if err != nil {
+		return 0, err
+	}
+	n := 0
+	for _, e := range es {
+		id, t := e.ID(), e.ID().Tag
+		seq++
+		r, err := tx.Exec(`UPDATE entries SET seal = ?, rm_seal = ?, seq = ?, adopted = (adopted OR ?) WHERE kind = ? AND coll = ? AND key = ? AND elem = ? AND tag_wall = ? AND tag_logical = ? AND tag_node = ?
+			AND wall = ? AND logical = ? AND node = ? AND rm_wall = ? AND rm_logical = ? AND rm_node = ?`,
+			sealCol(e.Seal), sealCol(e.RmSeal), seq, adopt, id.Kind, id.Collection, id.Key, id.Elem, t.Wall, t.Logical, t.Node,
+			e.Stamp.Wall, e.Stamp.Logical, e.Stamp.Node, e.Removed.Wall, e.Removed.Logical, e.Removed.Node)
+		if err != nil {
+			return 0, err
+		}
+		if k, _ := r.RowsAffected(); k == 0 {
+			seq--
+			continue
+		}
+		n++
+	}
+	if n > 0 {
+		for _, k := range []string{"seq", "sealed"} {
+			if err := setMeta(tx, k, strconv.FormatInt(seq, 10)); err != nil {
+				return 0, err
+			}
+		}
+	}
+	return n, tx.Commit()
+}
+
+// Refetch: every other machine sends everything again.
+func (d *DB) Refetch() error {
+	_, err := d.db.Exec(`UPDATE peers SET recv_seq = 0`)
+	return err
 }
 
 // Rules is the merge rules this file was last opened with (0: none kept).
@@ -505,10 +718,11 @@ func (d *DB) Collect(seen int64, drop func(e replica.Entry) bool) (int, error) {
 	for rows.Next() {
 		var rowid int64
 		var e replica.Entry
-		var value sql.NullString
+		var value, seal, rmSeal sql.NullString
 		var seq int64
+		var o origin
 		if err := rows.Scan(&rowid, &e.Kind, &e.Collection, &e.Key, &e.Elem, &e.Stamp.Wall, &e.Stamp.Logical, &e.Stamp.Node,
-			&value, &e.Deleted, &e.Removed.Wall, &e.Removed.Logical, &e.Removed.Node, &seq); err != nil {
+			&value, &e.Deleted, &e.Removed.Wall, &e.Removed.Logical, &e.Removed.Node, &seq, &seal, &rmSeal, &o.wrote, &o.removed, &o.adopted); err != nil {
 			rows.Close()
 			return 0, err
 		}

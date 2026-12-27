@@ -30,7 +30,8 @@ const (
 //     agent went, or the machine was renamed: save and Tidy up never
 //     remove another machine's agent's tile);
 //   - 1: a tile the map placed by itself, written by the machine whose
-//     agent it is;
+//     agent it is, as its seal proves (a write without one, from before
+//     entries were sealed, may name any machine: it ranks 0);
 //   - 0: a tile the map placed by itself on another machine, or one an
 //     earlier build brought in from another machine's positions.json.
 //
@@ -51,7 +52,7 @@ func spotRank(e replica.Entry) int {
 	if json.Unmarshal(e.Value, &s) == nil && (s.Hand || s.Laid) {
 		return 2
 	}
-	if _, owner, ok := strings.Cut(g, "@"); ok && owner == e.Stamp.Node {
+	if _, owner, ok := strings.Cut(g, "@"); ok && owner == e.Stamp.Node && e.Seal != nil {
 		return 1
 	}
 	return 0
@@ -317,7 +318,7 @@ func (p *Positions) RestoreHand(raw []byte, since time.Time) (int, error) {
 		after := r.Stamp.Wall >= since.UnixMilli()
 		atStart := after && r.Stamp.Wall < since.Add(StartWindow).UnixMilli()
 		movedHere := atStart || (after && now.Project == "" && s.Project != "")
-		if !movedHere && r.Stamp.Node == owner {
+		if !movedHere && r.Stamp.Node == owner && r.Proven {
 			continue
 		}
 		ops = append(ops, feed.PutOp(CollMap, spotPrefix+g, s))

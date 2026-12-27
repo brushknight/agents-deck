@@ -100,6 +100,11 @@ func (m *Manager) ServeJoin(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	by := ""
+	if req.hasToken() && m.isDisputed(req.Name) {
+		m.audit(req.Name, "join", http.StatusConflict, "refused: "+errDisputed.Error())
+		writeErr(w, http.StatusConflict, errDisputed.Error())
+		return
+	}
 	if req.hasToken() {
 		var err error
 		if by, err = m.redeemToken(req); err != nil {

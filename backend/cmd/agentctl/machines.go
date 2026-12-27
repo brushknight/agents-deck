@@ -23,6 +23,7 @@ const machinesUsage = `usage: agentctl machines                      the machine
        agentctl machines invite               a one-time code for a new machine (5 minutes)
        agentctl machines join <address> <code>  join the workspace of the machine at address
        agentctl machines remove <name>        take a machine out of the workspace, on every member
+       agentctl machines resolve <name> --ca <fingerprint>  keep that CA for a name offered with two, drop the other
        agentctl machines leave                take this machine out of the workspace (every member is told)
        agentctl machines waiting              calls waiting for a machine out of reach, and recent answers
        agentctl machines cancel <key>         take a waiting call back before it goes
@@ -64,6 +65,15 @@ func machinesCmd(args []string) error {
 		}
 		fmt.Printf("joined %s at %s: each machine may %s on the other\n", r.Name, r.Address, scopeWords(r.Scope))
 		fmt.Println("the other members are told about this machine and link with it as they can be reached: agentctl machines shows them")
+		return nil
+	case "resolve":
+		if len(args) != 4 || args[2] != "--ca" {
+			return errors.New(machinesUsage)
+		}
+		if err := call("POST", "/local/machines/resolve", map[string]string{"name": args[1], "ca": args[3]}, nil); err != nil {
+			return err
+		}
+		fmt.Printf("%s keeps CA %s here; records with the other CA are dropped\n", args[1], args[3])
 		return nil
 	case "remove", "rm":
 		if len(args) != 2 {
@@ -179,8 +189,11 @@ func printNote(name string, n node.MemberNote) {
 	for _, r := range n.Returned {
 		fmt.Printf("%s came back with another CA, introduced by %s (%s)\n", name, r.By, noteWhen(r.At))
 	}
+	if n.Disputed != nil {
+		fmt.Printf("%s was offered with two CAs (%s): the shared feed leaves out what is written in its name until an admin here keeps one (agentctl machines resolve %s --ca <fingerprint>)\n", name, noteWhen(*n.Disputed), name)
+	}
 	for _, c := range n.Conflicts {
-		fmt.Printf("%s: %s sent a record with another CA for it, refused (%s)\n", name, c.By, noteWhen(c.At))
+		fmt.Printf("%s: %s sent a record with another CA for it (%s), refused (%s)\n", name, c.By, c.CAFingerprint, noteWhen(c.At))
 	}
 }
 

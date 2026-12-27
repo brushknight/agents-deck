@@ -142,6 +142,7 @@ func (m *Manager) Remove(ctx context.Context, name string) (told bool, err error
 		return false, err
 	}
 	m.audit(name, "remove", http.StatusOK, "removed from the workspace here; every member is told")
+	m.undispute(name) // an admin here removed it: that settles a dispute too
 	if linked {
 		told = m.tell(ctx, x, []workspace.Member{r}, leaveRemoved)
 		if err := m.forget(name, "removed here"); err != nil {

@@ -914,8 +914,9 @@ reach this machine` while one holds a token for it, and `member, not linked here
 (`GET /local/machines` `"members"`). Under the list it says what this machine saw about a member's CA:
 `studio came back with another CA, introduced by evil (10:31)`, and `studio: evil sent a record with
 another CA for it, refused (10:31)`; the rows have them as `"returned": [{"by", "caFingerprint",
-"wasCA", "at"}]` and `"conflicts": [{"by", "caFingerprint", "at"}]`, the newest five of each, kept in
-`members.json` with the list. A removal of the name doesn't erase them.
+"wasCA", "at"}]` and `"conflicts": [{"by", "caFingerprint", "at"}]`, the newest five of each, and
+`"disputed"` (since when a name offered with two CAs gets no CA for the shared feed, see "Seals on the
+shared feed"), kept in `members.json` with the list. A removal of the name doesn't erase them.
 
 **Removal and leaving.** Removing a machine X on member W writes a removal into W's member list: a
 record `{"name", "caFingerprint", "removed": true, "addedBy", "added", "sig"}` naming X and the CA it
@@ -983,7 +984,7 @@ kind.
 | POST | `/node/v1/removed` | anyone, with its CA's signature | `{"name", "ca", "at", "proof"}`: a machine this one no longer lets in asks whether it was removed; answers `{"removal"}` or `404`, `401` for a proof that doesn't check (see "Removal and leaving") |
 | POST | `/node/v1/members` | nodes | `{"members": [{"name", "caFingerprint", "ca", "addresses", "removed", "fresh", "addedBy", "added", "sig"}], "digest"}`: the sender's member list; every record this machine can check is merged; answers `{"digest"}`, this machine's after the merge (see "Members and introductions") |
 | POST | `/node/v1/index` | nodes | `{"epoch", "from", "seq", "full", "agents", "removed"}`: the sender's agents (see "Every agent, every machine"); answers `{"epoch", "seq"}`, the seq this machine has |
-| POST | `/node/v1/feed` | nodes | `{"epoch", "from", "seq", "haveEpoch", "have", "entries": [{"kind", "coll", "key", "elem", "ts", "value", "deleted", "removed"}]}`: a batch of the sender's shared feed, at most 200 entries and about 8 MiB, sent without HTML escapes (see "The shared feed"); a value's 64 KiB counts `\u003c` and the like as the one character they stand for; `haveEpoch` and `have` say what the sender has of this machine's feed. Answers `{"epoch", "seq"}`, the seq of the sender's copy this machine has everything up to. `409` while the sender's clock readings are more than 5 minutes ahead of this machine's clock; `410` for a copy from before the sender left this workspace (the sender then starts its feed empty); `400` for a batch this version can't read; nothing is kept on any of them. `404` from a machine that keeps no feed |
+| POST | `/node/v1/feed` | nodes | `{"epoch", "from", "seq", "haveEpoch", "have", "entries": [{"kind", "coll", "key", "elem", "ts", "value", "deleted", "removed", "seal", "rmSeal"}]}`: a batch of the sender's shared feed, at most 200 entries and about 8 MiB, sent without HTML escapes (see "The shared feed"); a value's 64 KiB counts `\u003c` and the like as the one character they stand for; `haveEpoch` and `have` say what the sender has of this machine's feed. Answers `{"epoch", "seq"}`, the seq of the sender's copy this machine has everything up to. `409` while the sender's clock readings are more than 5 minutes ahead of this machine's clock; `410` for a copy from before the sender left this workspace (the sender then starts its feed empty); `400` for a batch this version can't read; nothing is kept on any of them. `404` from a machine that keeps no feed |
 | POST | `/node/v1/act` | nodes | one call, now: `{"key", "by", "scope", "method", "path", "body"}` → `{"key", "code", "body", "at"}`; the same keys as the outbox, so a call runs at most once however it came. `503` when this machine can't read or keep the keys now: the call didn't run, and the sender keeps it in its outbox; `403` when the sending machine was removed or revoked here |
 | POST | `/node/v1/outbox` | nodes | `{"calls": [{"key", "seq", "by", "scope", "at", "method", "path", "body"}]}`, oldest first: run in order, each as the caller's `/v1` request (the caller's scope, the audit log with who asked); a key seen before gets its first answer again. Answers `{"answers": [{"key", "code", "body", "at"}]}`, fewer than the calls when this machine couldn't read or keep a key, or the sending machine was removed or revoked while the batch ran: the rest stay in the sender's outbox. Each call is checked against the sending machine as it is then, so a narrowed scope holds for the rest of the batch (and a batch still under way when the machine is removed or revoked is cut within a second, see Revoking). A call with the path `/node/v1/introduce` or `/node/v1/introduced` is an introduction, run by the receiving machine itself for a sender with `admin` scope (see "Members and introductions"), never by its `/v1` API; it runs again when sent again, and its answer isn't kept |
 | POST | `/node/v1/attach` | nodes, on HTTP/2 | `?agent=<id here>&mode=view\|type&cols=&rows=&by=<who asked>&scope=<their scope>`: a stream showing one of this machine's own agents (see "Attaching to another machine's agent"). The request's body carries the viewer's frames, the answer's body the screens. `400` for an agent with a tag (a stream never goes on to a third machine) or a bad mode or scope; `403` when the scope of who asked (at most this machine's own for the caller) doesn't cover the mode (`view` to watch, `act` to type); `404` no such agent; `409` not running, run by another app, or in a terminal that is not the deck's (a session added by hand); `429` too many streams (4 per machine, 16 in all); `505` not HTTP/2 |
@@ -1140,11 +1141,74 @@ ranks) sends its whole copy to every machine again on its first start, and has e
 again; a machine that comes back on another version is sent the whole copy again too, once. So two
 copies merged under different rules end up the same. Entries go as they are, and merging them is order-free
 and idempotent, so a machine passes on what it took in from a third one: two machines that can't
-reach each other still end up the same through a third. A tombstone is dropped once every machine of
+reach each other still end up the same through a third.
+
+**Seals on the shared feed.** Every entry is signed by the machine that wrote it, so the machine its
+stamp names is the one that wrote it, and no member can write in another's name. Each machine has a
+feed key (Ed25519), made the first time it runs with its certificate authority and kept with the CA key (the Keychain on
+macOS, a `0600` file elsewhere); its CA signs its name and the key's public half, and that binding goes
+with every seal (`seal`: `{"k", "b", "s"}`, the public key, the CA's binding and the signature, base64).
+A register's seal covers its collection, key, stamp, whether it is deleted and its value (compacted,
+with `\u003c` and the like read as the characters they stand for, so a value sent with or without
+HTML escapes checks the same); an add's covers its collection, key, element and stamp; removing an add
+is sealed apart by the machine that removed it (`rmSeal`, over the add and the removal's time). A
+machine checks every entry it takes in against the CA it trusts for the machine the stamp names (its
+own, or the one pinned when they joined) and leaves out one that doesn't check: a forged stamp, an
+entry with no seal (from an older version, or passed on by one), or one from a machine it doesn't
+know: not met yet, or removed, so a removed machine's new entries are left out wherever it is no longer
+trusted. Each is a line in the audit log (`feed-drop`) and the service log, at most once every 10
+minutes for each machine and reason, with how many were left out since. The rest of the batch is
+taken in as usual, and only the entries taken in move this machine's clock. A relayed entry keeps its
+writer's seal and is checked against the writer, not the relay, so it is taken in only where the
+writer's CA is known: the CA it pinned for a machine it joined, or, for a member it isn't linked with,
+the CA in that member's record. Such a record was signed by a machine it is linked with: the member
+itself once linked, or any member with `admin` scope that introduced it (see "Members and
+introductions"). That CA is trust on first use: the first record this machine takes for a name sets
+its CA, and a record never changes it, so a member that introduces a name before its real machine is
+known here can choose that name's CA until the two are linked. Every record that names another CA is
+refused and shown (`member-conflict`), and once a name it isn't linked with is offered with two CAs,
+it is disputed: it gets no CA from its record, so what is written in its name is left out; every
+introduction token for the name is spent, and a join with one answers `409` ("this machine name is
+disputed: an admin here must resolve it"). Only an admin on this machine settles it: `agentctl
+machines resolve <name> --ca <fingerprint>` (`POST /local/machines/resolve {"name", "ca"}`, or `/admin/v1/machines/resolve`) keeps that
+CA and drops the other (when the CA chosen came in the refused record, this machine writes and signs a
+new record with only the name and that CA, never the refused one as it was written), and `agentctl machines remove <name>` removes the name.
+Linking, a removal from another machine and a restart don't. The dispute is kept in `members.json`
+with the name, audited once (`"action": "feed-unknown"`; a resolve is `"member-resolved"`), and shown
+by `agentctl machines` and `GET /local/machines` (`"disputed"`). So the entries of a machine the receiver can't reach still come in through the
+others. When a machine learns a new member (a join, or a member record with a new CA), every machine
+sends it everything again, so what it left out for not knowing the writer comes in; for a member
+record, at most once every 5 minutes for each name.
+
+`feed.db` keeps which entries (and which removals of adds) were made on this machine, and a machine
+seals only those with its key: entries it wrote before it had a feed key (before it was in a
+workspace) are sealed when it gets one, and entries it sealed under a CA or key it no longer has
+(after `agentctl devices reset`) are sealed again; either way they go to every machine again, and a
+sealed copy of a write replaces an unsealed one. Entries kept from before an upgrade to this version
+(or changed by an older version since) have no such mark, whatever machine they name: one may have been
+forged in this machine's name by another member while no one checked. Of those in its own name, the
+ones on a short list of keys that mean the same whoever wrote them (a project's name, tool, account,
+hat, order and tags, the ids projects became, the links) are sealed as they are, with their stamps,
+and marked adopted, apart from what it made: any member could have written them in its own name
+anyway. Every other key, a new one included until it is put on that list or the other, may depend on
+who wrote it (a machine's folders, its map tiles, the shared map view, workspace settings such as the
+rules for where agents start) and is never sealed so. A write of a key on neither list is said once in
+the service log (and fails the records' tests). Instead, at every start while there are any, the
+machine writes again, fresh and sealed, the folders and tiles it can tell are its own: a project
+folder that is a folder on this computer, under its home folder (not the home folder itself) or in its
+own `projects.json` from before the shared feed, and never `/`; a map tile that its own
+`positions.json` still has at the same place. The rest stays unsealed; the other machines keep the
+copies they already have but count none of it as that machine's. What is left: a folder forged in
+this machine's name before the upgrade, naming a folder of its own that does exist on it, is written
+again as its own, and a forged project name, tag or link is sealed as this machine's. In a workspace
+with an older version, the older machine still takes in what the others write; the others leave out
+what it writes until it is updated. A record only one machine may write (its own folders in a project)
+and the agent map's "placed by the agent's own machine" rank count a write as that machine's only
+when it is sealed (or written here). A tombstone is dropped once every machine of
 the workspace has confirmed it and it is at least 30 days old; a machine out of reach holds
 tombstones back until it returns or is removed. A machine that joins a workspace keeps its feed, and
 it merges into the workspace's: any machine may be the one that joins, and every batch is taken in as
-it comes. Three things keep a deleted value from coming back after its tombstone is dropped: a
+it comes (each entry once its seal checks). Three things keep a deleted value from coming back after its tombstone is dropped: a
 machine's feed starts empty when it leaves a workspace or is removed from one; a copy from before a
 machine left is refused (`410`), and a machine that gets `410` (removed while out of reach) starts
 its feed empty and is sent everything again, losing its writes not yet delivered to any machine; and
@@ -1501,6 +1565,7 @@ admin package checks this table against its own routes (`TestDocsListEveryCall`)
 | POST | `/admin/v1/machines/invite` | – | `{"name", "code", "expires", "port", "fingerprint"}`: a one-time join code (`agentctl machines invite`) |
 | POST | `/admin/v1/machines/join` | `{"address", "code"}` | `{"name", "address", "scope"}`: this machine joins the workspace of the machine at `address` (`agentctl machines join`); `502` with why |
 | POST | `/admin/v1/machines/remove` | `{"name"}` | `{"name", "told"}` (`agentctl machines remove`) |
+| POST | `/admin/v1/machines/resolve` | `{"name", "ca"}` | `{"name", "ca"}`: a disputed name keeps the CA with that fingerprint and the other goes (`agentctl machines resolve`); `409` with why (not disputed, not listed, linked with the other CA, or a CA it was never offered with) |
 | POST | `/admin/v1/machines/leave` | – | `{"left"}` (`agentctl machines leave`) |
 | GET | `/admin/v1/outbox` | – | `{"outbox": [{"machine", "waiting", "answers"}]}`: the calls waiting for each machine (`agentctl machines waiting`) |
 | POST | `/admin/v1/outbox/cancel` | `{"key"}` | `204`: a waiting call won't go (`agentctl machines cancel`); `404` when it went already |
