@@ -60,9 +60,12 @@ const membersFile = "members.json"
 type workspaceState struct {
 	wmu     sync.Mutex
 	members map[string]workspace.Member // nil: not read yet
-	sent    map[string]membersSent      // machine → what this machine last sent it
-	intros  *introFile                  // nil: not read yet (introduce.go)
-	wake    chan struct{}               // a new token to use (introduce.go)
+	// conflictAt: when a record refused for another CA was last audited,
+	// by name and writer (memberConflict).
+	conflictAt map[string]time.Time
+	sent       map[string]membersSent // machine → what this machine last sent it
+	intros     *introFile             // nil: not read yet (introduce.go)
+	wake       chan struct{}          // a new token to use (introduce.go)
 	// removing: applyRemovals runs (removal.go).
 	removing sync.Mutex
 	// OnLeft runs when this machine leaves the workspace or is removed
@@ -268,6 +271,9 @@ func (m *Manager) merge(r workspace.Member, pinned string, linked map[string]boo
 		// here goes (it comes back with its introduction or its own record).
 		changed, err = workspace.Merge(list, r, pinned)
 	}
+	if errors.Is(err, workspace.ErrOtherCA) {
+		m.memberConflict(r)
+	}
 	if err != nil || !changed {
 		return false, false, err
 	}
@@ -307,6 +313,31 @@ func (m *Manager) takeRemoval(r workspace.Member) (bool, error) {
 	}
 	m.wakeAll()
 	return true, nil
+}
+
+// ConflictAuditEvery is how often a record that would change a name's CA
+// is audited, at most, for each name and writer.
+const ConflictAuditEvery = 10 * time.Minute
+
+// memberConflict audits a record refused for naming another CA than the
+// one listed for its name (member-conflict), at most once every
+// ConflictAuditEvery for each name and writer. Called under wmu.
+func (m *Manager) memberConflict(r workspace.Member) {
+	key := r.Name + "\x00" + r.AddedBy
+	now := m.clock()
+	if last, ok := m.conflictAt[key]; ok && now.Sub(last) < ConflictAuditEvery {
+		return
+	}
+	if m.conflictAt == nil {
+		m.conflictAt = map[string]time.Time{}
+	}
+	if len(m.conflictAt) >= 4*workspace.MaxMembers {
+		clear(m.conflictAt)
+	}
+	m.conflictAt[key] = now
+	detail := "a record by " + r.AddedBy + " gives " + r.Name + " another CA than the one listed here: refused, the first one stays"
+	m.audit(r.AddedBy, "member-conflict", http.StatusConflict, detail)
+	log.Printf("node: %s", detail)
 }
 
 // errTooNew: a record written further ahead than any clock may be.
