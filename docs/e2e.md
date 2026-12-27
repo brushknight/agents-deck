@@ -71,6 +71,10 @@ a deck of its own and skips a scenario whose build can't do it yet, saying why. 
 (comma-separated, such as `tmux,feed`) makes a missing feature fail the run instead: CI sets it to
 what the branch must do, and a PR that adds a feature adds its name there.
 
+The run ends with a list: each scenario, whether it ran, skipped or failed, and why it skipped
+(`e2e: 12 ran, 3 skipped, 0 failed`). On CI each skip is also a warning on the run and a row in the
+job's summary, so a scenario that didn't run is seen rather than passing quietly.
+
 ## Adding a scenario
 
 1. Make a file `backend/test/e2e/scenario_<topic>_test.go` with `//go:build e2e` on top.

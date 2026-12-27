@@ -86,16 +86,26 @@ func (t *trust) load() {
 	}
 }
 
-// change applies fn to the trusted rules and keeps them.
+// change applies fn to the trusted rules and keeps them. A save that
+// fails changes nothing, in memory either: what this machine trusts is
+// what its file says, so a restart never trusts less (or more) than it
+// showed.
 func (t *trust) change(fn func(m map[string]Trusted)) error {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	t.load()
-	fn(t.m)
-	if t.file == nil {
-		return nil
+	next := make(map[string]Trusted, len(t.m))
+	for k, v := range t.m {
+		next[k] = v
 	}
-	return t.file.Save(t.m)
+	fn(next)
+	if t.file != nil {
+		if err := t.file.Save(next); err != nil {
+			return err
+		}
+	}
+	t.m = next
+	return nil
 }
 
 func hashOf(raw []byte) string {
