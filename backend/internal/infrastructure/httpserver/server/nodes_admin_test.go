@@ -39,11 +39,20 @@ func TestAdminMachines(t *testing.T) {
 		t.Fatalf("alone: %d %+v", code, alone)
 	}
 
+	a.s.Node.Announce = func() []string { return []string{"192.0.2.7:7341", "studio.local:7341"} }
 	w := post(t, ha, "/admin/v1/machines/invite", `{}`)
-	var inv struct{ Code, Fingerprint string }
+	var inv struct {
+		Code, Fingerprint string
+		Addresses         []string
+	}
 	if w.Code != http.StatusOK || json.Unmarshal(w.Body.Bytes(), &inv) != nil || inv.Code == "" {
 		t.Fatalf("invite: %d %s", w.Code, w.Body)
 	}
+	// Where the new machine can reach this one, for the line to run there.
+	if strings.Join(inv.Addresses, " ") != "192.0.2.7:7341 studio.local:7341" {
+		t.Fatalf("invite addresses: %v", inv.Addresses)
+	}
+	a.s.Node.Announce = nil
 
 	// The check: right name and fingerprint; the code is still good after it.
 	w = post(t, hb, "/admin/v1/machines/check", `{"address":"`+a.addr+`","code":"`+inv.Code+`"}`)

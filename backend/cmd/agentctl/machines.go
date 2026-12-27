@@ -44,16 +44,11 @@ func machinesCmd(args []string) error {
 	}
 	switch args[0] {
 	case "invite":
-		var r struct {
-			Name, Code, Port, Fingerprint string
-			Expires                       time.Time
-		}
+		var r inviteReply
 		if err := call("POST", "/local/machines/invite", nil, &r); err != nil {
 			return err
 		}
-		fmt.Printf("join code: %s (one use, until %s)\n", r.Code, r.Expires.Local().Format("15:04"))
-		fmt.Printf("on the new machine:\n  agentctl machines join <this machine's address>:%s %s\n", r.Port, r.Code)
-		fmt.Printf("this machine: %s · CA %s\n", r.Name, r.Fingerprint)
+		printInvite(os.Stdout, r)
 		return nil
 	case "join":
 		if len(args) != 3 {
@@ -139,6 +134,29 @@ func machinesCmd(args []string) error {
 		return nil
 	}
 	return errors.New(machinesUsage)
+}
+
+// inviteReply is POST /local/machines/invite's answer.
+type inviteReply struct {
+	Name, Code, Port, Fingerprint string
+	Expires                       time.Time
+	Addresses                     []string // where the new machine can reach this one
+}
+
+// printInvite prints the code and the line to run on the new machine: one
+// line per address this machine is reached on, or a placeholder when it
+// knows none.
+func printInvite(w io.Writer, r inviteReply) {
+	fmt.Fprintf(w, "join code: %s (one use, until %s)\n", r.Code, r.Expires.Local().Format("15:04"))
+	if len(r.Addresses) == 0 {
+		fmt.Fprintf(w, "on the new machine:\n  agentctl machines join <this machine's address>:%s %s\n", r.Port, r.Code)
+	} else {
+		fmt.Fprintf(w, "on the new machine, with the first address it can reach:\n")
+		for _, a := range r.Addresses {
+			fmt.Fprintf(w, "  agentctl machines join %s %s\n", a, r.Code)
+		}
+	}
+	fmt.Fprintf(w, "this machine: %s · CA %s\n", r.Name, r.Fingerprint)
 }
 
 func machinesList() error {

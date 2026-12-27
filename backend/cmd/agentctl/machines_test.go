@@ -25,3 +25,27 @@ func TestPrintSeen(t *testing.T) {
 		}
 	}
 }
+
+// invite prints the join line with this machine's real addresses, one per
+// address; with none known it keeps the placeholder.
+func TestPrintInvite(t *testing.T) {
+	r := inviteReply{Name: "studio", Code: "ABCDE-FGHIJ-3D1F9A0C55E2B7A1", Port: "7341", Fingerprint: "sha256:3D:1F", Expires: time.Now().Add(5 * time.Minute),
+		Addresses: []string{"192.0.2.7:7341", "studio.local:7341"}}
+	var b bytes.Buffer
+	printInvite(&b, r)
+	out := b.String()
+	for _, want := range []string{"agentctl machines join 192.0.2.7:7341 ABCDE-FGHIJ-3D1F9A0C55E2B7A1", "agentctl machines join studio.local:7341 ABCDE-FGHIJ-3D1F9A0C55E2B7A1", "CA sha256:3D:1F"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("missing %q in:\n%s", want, out)
+		}
+	}
+	if strings.Contains(out, "<this machine's address>") {
+		t.Errorf("a placeholder with addresses known:\n%s", out)
+	}
+	b.Reset()
+	r.Addresses = nil
+	printInvite(&b, r)
+	if !strings.Contains(b.String(), "agentctl machines join <this machine's address>:7341 ABCDE") {
+		t.Errorf("no placeholder line without addresses:\n%s", b.String())
+	}
+}

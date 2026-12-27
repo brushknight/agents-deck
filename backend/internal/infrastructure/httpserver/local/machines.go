@@ -125,8 +125,12 @@ func MachinesRoutes(mux *http.ServeMux, deps func() Deps, prefix string) {
 			httpapi.WriteError(w, http.StatusInternalServerError, err.Error())
 			return
 		}
+		addresses := []string{} // where the new machine can reach this one (as said in every hello)
+		if d.Node.Announce != nil {
+			addresses = append(addresses, d.Node.Announce()...)
+		}
 		httpapi.WriteJSON(w, http.StatusOK, map[string]any{"name": d.Node.Name, "code": code, "expires": exp,
-			"port": d.Node.DevicePort, "fingerprint": d.CA.Fingerprint()})
+			"port": d.Node.DevicePort, "fingerprint": d.CA.Fingerprint(), "addresses": addresses})
 	})
 	mux.HandleFunc("POST "+prefix+"/machines/join", func(w http.ResponseWriter, r *http.Request) {
 		d, ok := need(w)
