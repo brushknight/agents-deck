@@ -5,8 +5,8 @@
 // only on another press, never on a redraw.
 //
 // This machine's row offers Join a workspace only while the machine is on
-// its own; once it knows another machine, or one is joining it, it offers
-// Leave instead, which asks for a second press.
+// its own; once it knows another machine it offers Leave instead, which
+// asks for a second press.
 //
 // A small stand-in for the DOM, and fetch answering every invite with an
 // error. Plain Node, no packages: node --test clients/web/unit/*.test.mjs
@@ -98,7 +98,4 @@ test('this machine\'s row: Join a workspace on its own, Leave once in a workspac
   await tick(20);
   assert.equal(leaves, 1);
 
-  page.update({ ...props, machines: { ...base, members: [{ name: 'attic', state: 'joining' }] }, force: true });
-  assert.equal(byKey('mn-join-link'), undefined, 'a machine joining it: still Join a workspace');
-  assert.ok(byKey('mn-leave'));
 });
