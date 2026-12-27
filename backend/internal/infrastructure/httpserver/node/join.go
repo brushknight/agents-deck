@@ -141,6 +141,11 @@ func (m *Manager) ServeJoin(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusConflict, fmt.Sprintf("a machine called %q is linked with %s already, with another CA: remove it there first (agentctl machines remove %s)", req.Name, m.Name, req.Name))
 		return
 	}
+	// applyRemovals waits while a join goes on: it would drop the new
+	// device, for a removal that a fresh join's record (revive, or one an
+	// introduction brought) has replaced meanwhile.
+	m.removing.Lock()
+	defer m.removing.Unlock()
 	if by != "" && m.isRemoved(req.Name) {
 		// Removed since it was introduced: a token doesn't bring it back
 		// (removal.go); only a fresh join with a code does.
@@ -149,10 +154,6 @@ func (m *Manager) ServeJoin(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if by == "" {
-		// applyRemovals waits while a fresh join replaces a removal: it would
-		// drop the new device before revive's record is in.
-		m.removing.Lock()
-		defer m.removing.Unlock()
 		if len(m.List()) == 0 {
 			// Linked with nobody: this machine's own removal from an
 			// earlier workspace goes (it would hand it to the new member).

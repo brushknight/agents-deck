@@ -201,7 +201,10 @@ func (m *Manager) tell(ctx context.Context, x Machine, recs []workspace.Member, 
 // applyRemovals acts on the removals in the list: one of this machine
 // means it was removed, and it leaves; one of a machine it is still linked
 // with means that machine is told and forgotten. Old removals are pruned.
-// Run calls it every WatchEvery; it does nothing while it runs already.
+// A removal replaced after the list was read (a fresh join's record) is
+// skipped; joins wait while this runs (ServeJoin), so none lands between
+// that check and the forget. Run calls it every WatchEvery; it does
+// nothing while it runs already.
 func (m *Manager) applyRemovals(ctx context.Context) {
 	if !m.removing.TryLock() {
 		return
@@ -225,6 +228,9 @@ func (m *Manager) applyRemovals(ctx context.Context) {
 		}
 	}
 	m.wmu.Unlock()
+	if m.stopAt("removals read") {
+		return
+	}
 	if mine != nil {
 		if m.leaving() || !m.hasLeft() { // left.json says it left already, unless it didn't finish
 			if _, err := m.removedHere(ctx, *mine); err != nil {
@@ -234,6 +240,9 @@ func (m *Manager) applyRemovals(ctx context.Context) {
 		return
 	}
 	for _, r := range others {
+		if cur, ok := m.listed(r.Name); !ok || !cur.Removed || cur.Added != r.Added {
+			continue // replaced since the list was read: a fresh join's record, taken in meanwhile
+		}
 		x, ok := m.Get(r.Name)
 		if !ok {
 			m.dropNode(r.Name) // a join that never finished

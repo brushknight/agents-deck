@@ -254,3 +254,42 @@ func TestIntroduceAllStopsForARemovedMachine(t *testing.T) {
 		}
 	}
 }
+
+// A removal that a fresh join's record replaced while applyRemovals was
+// at work isn't acted on: the machine that joined again stays linked. Here
+// the record and garage's link land between applyRemovals reading the
+// list and acting on it, as a token join from attic's introduction can.
+func TestApplyRemovalsSkipsARemovalTakenBack(t *testing.T) {
+	member, attic, joiner := testManager(t, "studio"), testManager(t, "attic"), testManager(t, "garage")
+	linkAs(t, member, attic, access.Admin)
+	fp := pki.Fingerprint(joiner.CA.Cert.Raw)
+	removal, err := attic.removal("garage", fp)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ch, err := member.takeMember(removal); !ch || err != nil {
+		t.Fatalf("removal not taken: %v %v", ch, err)
+	}
+	fresh, err := attic.record("garage", string(joiner.CA.PEM), nil, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	member.leaveStop = func(step string) bool {
+		if step == "removals read" {
+			if ch, err := member.takeMember(fresh); !ch || err != nil {
+				t.Errorf("fresh record not taken: %v %v", ch, err)
+			}
+			linkAs(t, member, joiner, access.Admin)
+		}
+		return false
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel() // nothing is told over the network
+	member.applyRemovals(ctx)
+	if _, ok := member.Get("garage"); !ok {
+		t.Error("studio forgot garage for a removal its fresh record replaced")
+	}
+	if member.isRemoved("garage") {
+		t.Error("studio lists garage as removed")
+	}
+}
