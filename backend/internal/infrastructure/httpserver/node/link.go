@@ -24,6 +24,7 @@ import (
 	"net/http"
 	"sort"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/machines"
@@ -284,40 +285,50 @@ func (m *Manager) dial(ctx context.Context, name string) {
 	m.lmu.Unlock()
 	beatOK := make(chan struct{}, 1)  // a heartbeat got through: sync
 	beatNow := make(chan struct{}, 1) // something to send while it is away: beat now
+	var failing atomic.Bool           // the last heartbeat failed
 	var beats sync.WaitGroup
 	beats.Add(1)
-	go func() { defer beats.Done(); m.beatLoop(ctx, name, tm, beatOK, beatNow) }()
+	go func() { defer beats.Done(); m.beatLoop(ctx, name, tm, beatOK, beatNow, &failing) }()
 	defer beats.Wait()
 	var retry <-chan time.Time
+	var wait time.Duration // the retry's wait, doubling while syncs fail
 	for {
 		select {
 		case <-ctx.Done():
 			return
 		case <-beatOK:
 		case <-retry:
-			if !m.reachable(name) {
+			if !m.reachable(name) || failing.Load() {
+				retry = nil
 				continue // the next heartbeat that gets through syncs
 			}
 		case <-wake: // something to send: go now
-			if !m.reachable(name) {
+			if !m.reachable(name) || failing.Load() {
 				poke(beatNow)
 				continue
 			}
 		}
 		retry = nil
-		if !m.syncWith(ctx, name) {
-			retry = time.After(tm.backoffMin) // try again soon; the heartbeat decides reachability
+		if m.syncWith(ctx, name) {
+			wait = 0
+			continue
 		}
+		// Try again, sooner than the next heartbeat at first, then less
+		// often while it keeps failing; never while the heartbeat fails.
+		wait = min(max(2*wait, tm.backoffMin), tm.backoffMax)
+		retry = time.After(wait)
 	}
 }
 
 // beatLoop sends a heartbeat every HeartbeatEvery, or with backoff while
 // they fail, until ctx ends; each one that gets through pokes ok.
-func (m *Manager) beatLoop(ctx context.Context, name string, tm timings, ok chan<- struct{}, now <-chan struct{}) {
+func (m *Manager) beatLoop(ctx context.Context, name string, tm timings, ok chan<- struct{}, now <-chan struct{}, failing *atomic.Bool) {
 	backoff := time.Duration(0)
 	for ctx.Err() == nil {
 		wait := tm.heartbeat
-		if err := m.beat(ctx, name); err != nil {
+		err := m.beat(ctx, name)
+		failing.Store(err != nil)
+		if err != nil {
 			backoff = min(max(backoff*2, tm.backoffMin), tm.backoffMax)
 			wait = backoff
 			if certRefused(err) {
@@ -367,9 +378,11 @@ func poke(c chan<- struct{}) {
 // link (resp: any answer, an error status too): proof of life, as a
 // heartbeat is, so a long catch-up (the outbox, the agent index, the
 // shared feed, a batch at a time) never shows it out of reach while it
-// answers. nil: no answer.
+// answers. nil: no answer. Only a 2xx counts: a machine that refuses
+// every call (403 once it removed this one, 404, 5xx) is no proof of a
+// working link, and must go out of reach as its heartbeat fails.
 func (m *Manager) answered(name string, resp *http.Response) {
-	if resp == nil {
+	if resp == nil || resp.StatusCode < 200 || resp.StatusCode > 299 {
 		return
 	}
 	now := m.clock()

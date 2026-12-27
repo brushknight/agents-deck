@@ -257,8 +257,7 @@ func (m *Manager) applyRemovals(ctx context.Context) {
 // left.json is marked leaving before the work and done after it, so a stop
 // anywhere in between is finished at the next start, or the next turn of
 // the link loop (applyRemovals), and a failed step is tried again there.
-// The feed is emptied only while it is still the copy it was when leaving
-// began: once, however often this runs. names: the machines forgotten.
+// The feed is emptied once, however often this runs (resetForLeaving). names: the machines forgotten.
 func (m *Manager) removedHere(ctx context.Context, r workspace.Member) (names []string, err error) {
 	list := m.List()
 	why := "removed from the workspace by " + r.AddedBy
@@ -266,7 +265,7 @@ func (m *Manager) removedHere(ctx context.Context, r workspace.Member) (names []
 	if r.AddedBy == m.Name {
 		why, reason = "left the workspace", feed.ResetLeft
 	}
-	epoch := m.beginLeaving(list)
+	m.beginLeaving(list)
 	for i, x := range list {
 		if i == 1 && m.stopAt("first forgotten") {
 			return names, nil
@@ -286,7 +285,7 @@ func (m *Manager) removedHere(ctx context.Context, r workspace.Member) (names []
 	if m.stopAt("before the reset") {
 		return names, nil
 	}
-	if err := m.resetForLeaving(epoch, reason, why); err != nil {
+	if err := m.resetForLeaving(reason, why); err != nil {
 		return names, err // left.json stays leaving: the next turn tries again
 	}
 	m.doneLeaving()
@@ -298,23 +297,30 @@ func (m *Manager) removedHere(ctx context.Context, r workspace.Member) (names []
 	return names, nil
 }
 
-// resetForLeaving empties the shared feed for leaving, if it is still the
-// copy it was when leaving began (epoch; "" when there was no feed then).
-func (m *Manager) resetForLeaving(epoch string, why feed.ResetReason, detail string) error {
+// resetForLeaving empties the shared feed for leaving, unless it is the
+// copy this leaving's reset made already (left.json's Reset): once,
+// however often leaving runs, and again for a copy that came back some
+// other way (a backup restored while leaving). The copy it made is noted
+// at once; a stop in that moment empties it once more, which loses
+// nothing: the reset keeps this machine's own records.
+func (m *Manager) resetForLeaving(why feed.ResetReason, detail string) error {
 	if m.Feed == nil {
 		return nil
 	}
-	if epoch == "" {
-		return m.ResetFeed(why, detail)
+	m.wmu.Lock()
+	done := m.loadLeft().Reset
+	m.wmu.Unlock()
+	if done != "" && m.Feed.Epoch() == done {
+		return nil
 	}
-	did, err := m.Feed.ResetEpoch(epoch, why)
-	if err != nil {
-		log.Printf("node: the shared feed was not emptied (%s: %s): %v", why, detail, err)
+	if err := m.ResetFeed(why, detail); err != nil {
 		return err
 	}
-	if did {
-		log.Printf("node: the shared feed starts empty (%s): %s", why, detail)
-	}
+	m.wmu.Lock()
+	st := m.loadLeft()
+	st.Reset = m.Feed.Epoch()
+	m.saveLeft(st)
+	m.wmu.Unlock()
 	return nil
 }
 
@@ -472,18 +478,20 @@ func (m *Manager) ServeRemoved(w http.ResponseWriter, r *http.Request) {
 const leftFile = "left.json"
 
 // leftState is left.json: the CAs of the machines this machine was linked
-// with when it left; while Leaving, the leaving hasn't finished, and Epoch
-// is the shared feed's copy when it began (the one to empty).
+// with when it left; while Leaving, the leaving hasn't finished, and Reset
+// is the shared feed's copy the leaving's reset made ("" before it): a
+// feed still on that copy isn't emptied again, any other (one restored
+// from a backup too) is.
 type leftState struct {
 	CAs     []string `json:"cas"`
 	Leaving bool     `json:"leaving,omitempty"`
-	Epoch   string   `json:"epoch,omitempty"`
+	Reset   string   `json:"reset,omitempty"`
 }
 
 // beginLeaving notes the CAs of the machines this machine is leaving, and
 // that it is leaving, before any of the work. A leaving that began already
-// keeps its epoch. It returns the feed copy to empty.
-func (m *Manager) beginLeaving(list []Machine) (epoch string) {
+// keeps what it did.
+func (m *Manager) beginLeaving(list []Machine) {
 	m.wmu.Lock()
 	defer m.wmu.Unlock()
 	st := m.loadLeft()
@@ -496,13 +504,9 @@ func (m *Manager) beginLeaving(list []Machine) (epoch string) {
 		st.CAs = st.CAs[len(st.CAs)-2*workspace.MaxMembers:]
 	}
 	if !st.Leaving {
-		st.Leaving, st.Epoch = true, ""
-		if m.Feed != nil {
-			st.Epoch = m.Feed.Epoch()
-		}
+		st.Leaving, st.Reset = true, ""
 	}
 	m.saveLeft(st)
-	return st.Epoch
 }
 
 // doneLeaving marks left.json done: the leaving finished.
@@ -510,7 +514,7 @@ func (m *Manager) doneLeaving() {
 	m.wmu.Lock()
 	defer m.wmu.Unlock()
 	st := m.loadLeft()
-	st.Leaving, st.Epoch = false, ""
+	st.Leaving, st.Reset = false, ""
 	m.saveLeft(st)
 }
 

@@ -107,7 +107,7 @@ func TestLeaveResetOnceAcrossAStopAfterIt(t *testing.T) {
 	m.wmu.Lock()
 	st := m.loadLeft()
 	m.wmu.Unlock()
-	st.Leaving, st.Epoch = true, "an-earlier-copy"
+	st.Leaving, st.Reset = true, emptied
 	m.wmu.Lock()
 	m.saveLeft(st)
 	m.wmu.Unlock()
@@ -117,6 +117,34 @@ func TestLeaveResetOnceAcrossAStopAfterIt(t *testing.T) {
 	again.applyRemovals(context.Background())
 	if again.Feed.Epoch() != emptied {
 		t.Error("the feed was emptied a second time")
+	}
+	if again.leaving() {
+		t.Error("left.json still says leaving")
+	}
+}
+
+// A feed restored from a backup while leaving (not the copy the leaving's
+// reset made) is emptied again: the old workspace's records don't stay.
+func TestLeaveResetsARestoredFeed(t *testing.T) {
+	dir := t.TempDir()
+	m := linkedTo(t, dir)
+	if _, err := m.Leave(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	restored := m.Feed.Epoch()
+	// As if the stop came before doneLeaving, and the file then came back
+	// from a backup: the copy the reset made isn't the one on disk.
+	m.wmu.Lock()
+	st := m.loadLeft()
+	st.Leaving, st.Reset = true, "the-copy-the-reset-made"
+	m.saveLeft(st)
+	m.wmu.Unlock()
+	_ = m.Feed.Close()
+	again := openManager(t, dir, "studio")
+	again.Devices = &devices.Registry{Path: filepath.Join(dir, "devices.json"), Files: filestore.JSON{}}
+	again.applyRemovals(context.Background())
+	if again.Feed.Epoch() == restored {
+		t.Error("a restored feed was kept")
 	}
 	if again.leaving() {
 		t.Error("left.json still says leaving")

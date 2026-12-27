@@ -236,14 +236,14 @@ func (m *Manager) dropStaleJoins() {
 		if waiting && now.Before(p.expires) || !waiting && now.Sub(x.Joined) < JoinCodeTTL {
 			continue
 		}
+		if dropped, err := m.dropUnfinished(x.Name); err != nil || !dropped {
+			continue // finished meanwhile, or machines.json can't be read now: next turn
+		}
 		m.mu.Lock()
 		delete(m.pending, x.Name)
 		m.mu.Unlock()
 		if m.Devices != nil {
 			_ = m.Devices.Remove(x.Name)
-		}
-		if err := m.drop(x.Name); err != nil {
-			continue // machines.json can't be read now: next turn
 		}
 		m.dropClient(x.Name)
 		m.audit(x.Name, "join", http.StatusGatewayTimeout, "its join didn't finish within "+JoinCodeTTL.String()+": dropped")

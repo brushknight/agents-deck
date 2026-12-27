@@ -331,6 +331,23 @@ func (m *Manager) drop(name string) error {
 	return m.save(ms)
 }
 
+// dropUnfinished drops a machine whose join never finished, only if it
+// still has no certificate here (checked under m.mu: a join/finish may
+// have just given it one).
+func (m *Manager) dropUnfinished(name string) (dropped bool, err error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	ms, err := m.loadToSave()
+	if err != nil {
+		return false, err
+	}
+	if x, ok := ms[name]; !ok || x.Cert != "" {
+		return false, nil
+	}
+	delete(ms, name)
+	return true, m.save(ms)
+}
+
 // SetAddress changes where a machine is reached (its address changed): the
 // addresses it answered at before are forgotten; what it announces stays,
 // and its next hello says it again.
