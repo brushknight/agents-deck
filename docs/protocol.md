@@ -1046,16 +1046,19 @@ workspace) are sealed when it gets one, and entries it sealed under a CA or key 
 sealed copy of a write replaces an unsealed one. Entries kept from before an upgrade to this version
 (or changed by an older version since) have no such mark, whatever machine they name: one may have been
 forged in this machine's name by another member while no one checked. Of those in its own name, the
-ones that mean the same whoever wrote them (a project's name, a link, a setting) are sealed as they
-are, with their stamps, and count as made here from then on: any member could have written them in
-its own name anyway. Its project folders and its map tiles are never sealed so. Instead, at every
-start while there are any, the machine writes again, fresh and sealed, those it can tell are its own:
-a project folder that is a folder on this computer, under its home folder or in its own
-`projects.json` from before the shared feed, and never `/`; a map tile that its own `positions.json`
-still has at the same place. The rest stays unsealed; the other machines keep the copies they already
-have but count none of it as that machine's. What is left: a folder forged in this machine's name
-before the upgrade, naming a folder of its own that does exist on it, is written again as its own, and
-a forged project name, link or setting is sealed as this machine's. In a workspace
+ones on a short list of keys that mean the same whoever wrote them (a project's name, tool, account,
+hat, order and tags, the ids projects became, the links) are sealed as they are, with their stamps,
+and marked adopted, apart from what it made: any member could have written them in its own name
+anyway. Every other key, a new one included until it is put on that list or the other, may depend on
+who wrote it (a machine's folders, its map tiles, the shared map view, workspace settings such as the
+rules for where agents start) and is never sealed so. Instead, at every start while there are any, the
+machine writes again, fresh and sealed, the folders and tiles it can tell are its own: a project
+folder that is a folder on this computer, under its home folder (not the home folder itself) or in its
+own `projects.json` from before the shared feed, and never `/`; a map tile that its own
+`positions.json` still has at the same place. The rest stays unsealed; the other machines keep the
+copies they already have but count none of it as that machine's. What is left: a folder forged in
+this machine's name before the upgrade, naming a folder of its own that does exist on it, is written
+again as its own, and a forged project name, tag or link is sealed as this machine's. In a workspace
 with an older version, the older machine still takes in what the others write; the others leave out
 what it writes until it is updated. A record only one machine may write (its own folders in a project)
 and the agent map's "placed by the agent's own machine" rank count a write as that machine's only

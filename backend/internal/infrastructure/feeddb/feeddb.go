@@ -85,6 +85,7 @@ CREATE TABLE IF NOT EXISTS entries (
 	rm_seal     TEXT,
 	local       INTEGER NOT NULL DEFAULT 0, -- the write was made here (Merge without a source)
 	rm_local    INTEGER NOT NULL DEFAULT 0, -- the removal of an add was made here
+	adopted     INTEGER NOT NULL DEFAULT 0, -- kept from before origins, sealed here as anyone's to write (Adopt)
 	PRIMARY KEY (kind, coll, key, elem, tag_wall, tag_logical, tag_node)
 );
 CREATE INDEX IF NOT EXISTS entries_seq ON entries (seq);
@@ -189,6 +190,7 @@ func sealColumns(tx *sql.Tx) error {
 	for _, c := range []struct{ name, def string }{
 		{"seal", "TEXT"}, {"rm_seal", "TEXT"},
 		{"local", "INTEGER NOT NULL DEFAULT 0"}, {"rm_local", "INTEGER NOT NULL DEFAULT 0"},
+		{"adopted", "INTEGER NOT NULL DEFAULT 0"},
 	} {
 		var n int
 		if err := tx.QueryRow(`SELECT count(*) FROM pragma_table_info('entries') WHERE name = ?`, c.name).Scan(&n); err != nil {
@@ -213,7 +215,7 @@ func sealColumns(tx *sql.Tx) error {
 		if seq > upto {
 			// An older build doesn't keep the origin either: a row it
 			// changed may hold another machine's write.
-			if _, err := tx.Exec(`UPDATE entries SET local = 0, rm_local = 0 WHERE seq > ?`, upto); err != nil {
+			if _, err := tx.Exec(`UPDATE entries SET local = 0, rm_local = 0, adopted = 0 WHERE seq > ?`, upto); err != nil {
 				return err
 			}
 			r, err := tx.Exec(`UPDATE entries SET seal = NULL, rm_seal = NULL WHERE seq > ? AND (seal IS NOT NULL OR rm_seal IS NOT NULL)`, upto)
@@ -331,10 +333,12 @@ func (d *DB) Latest() (clock.Timestamp, error) {
 	return best, nil
 }
 
-const columns = `kind, coll, key, elem, wall, logical, node, value, deleted, rm_wall, rm_logical, rm_node, seq, seal, rm_seal, local, rm_local`
+const columns = `kind, coll, key, elem, wall, logical, node, value, deleted, rm_wall, rm_logical, rm_node, seq, seal, rm_seal, local, rm_local, adopted`
 
-// origin is where a row's write and removal were made (local, rm_local).
-type origin struct{ wrote, removed bool }
+// origin is where a row's write and removal were made (local, rm_local),
+// and whether this machine adopted a write kept from before origins
+// (adopted: not made here for sure, so never counted as its own).
+type origin struct{ wrote, removed, adopted bool }
 
 type scanner interface{ Scan(dest ...any) error }
 
@@ -349,7 +353,7 @@ func scanOrigin(r scanner) (replica.Entry, int64, origin, error) {
 	var seq int64
 	var o origin
 	err := r.Scan(&e.Kind, &e.Collection, &e.Key, &e.Elem, &e.Stamp.Wall, &e.Stamp.Logical, &e.Stamp.Node,
-		&value, &e.Deleted, &e.Removed.Wall, &e.Removed.Logical, &e.Removed.Node, &seq, &seal, &rmSeal, &o.wrote, &o.removed)
+		&value, &e.Deleted, &e.Removed.Wall, &e.Removed.Logical, &e.Removed.Node, &seq, &seal, &rmSeal, &o.wrote, &o.removed, &o.adopted)
 	if value.Valid {
 		e.Value = []byte(value.String)
 	}
@@ -462,16 +466,16 @@ func (d *DB) Merge(entries []replica.Entry, from *repository.FeedSource) (int, e
 		if len(out.Value) > 0 {
 			value = string(out.Value)
 		}
-		_, err = tx.Exec(`INSERT INTO entries (kind, coll, key, elem, tag_wall, tag_logical, tag_node, wall, logical, node, value, deleted, rm_wall, rm_logical, rm_node, seq, seal, rm_seal, local, rm_local)
-			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+		_, err = tx.Exec(`INSERT INTO entries (kind, coll, key, elem, tag_wall, tag_logical, tag_node, wall, logical, node, value, deleted, rm_wall, rm_logical, rm_node, seq, seal, rm_seal, local, rm_local, adopted)
+			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 			ON CONFLICT (kind, coll, key, elem, tag_wall, tag_logical, tag_node) DO UPDATE SET
 				wall = excluded.wall, logical = excluded.logical, node = excluded.node, value = excluded.value,
 				deleted = excluded.deleted, rm_wall = excluded.rm_wall, rm_logical = excluded.rm_logical,
 				rm_node = excluded.rm_node, seq = excluded.seq, seal = excluded.seal, rm_seal = excluded.rm_seal,
-				local = excluded.local, rm_local = excluded.rm_local`,
+				local = excluded.local, rm_local = excluded.rm_local, adopted = excluded.adopted`,
 			id.Kind, id.Collection, id.Key, id.Elem, t.Wall, t.Logical, t.Node,
 			out.Stamp.Wall, out.Stamp.Logical, out.Stamp.Node, value, out.Deleted,
-			out.Removed.Wall, out.Removed.Logical, out.Removed.Node, seq, sealCol(out.Seal), sealCol(out.RmSeal), o.wrote, o.removed)
+			out.Removed.Wall, out.Removed.Logical, out.Removed.Node, seq, sealCol(out.Seal), sealCol(out.RmSeal), o.wrote, o.removed, o.adopted)
 		if err != nil {
 			return 0, err
 		}
@@ -504,7 +508,7 @@ func originOf(prev *replica.Entry, was origin, out replica.Entry, here bool) ori
 	}
 	o := was
 	if out.Stamp != prev.Stamp {
-		o.wrote = here
+		o.wrote, o.adopted = here, false
 	}
 	if out.Removed != prev.Removed {
 		o.removed = here
@@ -519,9 +523,10 @@ func sameRegister(a, b replica.Entry) bool {
 		(a.Seal != nil) == (b.Seal != nil)
 }
 
-// Own is the rows whose write, or removal, was made here in node's name.
+// Own is the rows whose write, or removal, was made here in node's name,
+// and those adopted in its name (Adopt).
 func (d *DB) Own(node string) ([]repository.OwnEntry, error) {
-	rows, err := d.db.Query(`SELECT `+columns+` FROM entries WHERE (local = 1 AND node = ?) OR (rm_local = 1 AND rm_node = ?) ORDER BY seq`, node, node)
+	rows, err := d.db.Query(`SELECT `+columns+` FROM entries WHERE ((local = 1 OR adopted = 1) AND node = ?) OR (rm_local = 1 AND rm_node = ?) ORDER BY seq`, node, node)
 	if err != nil {
 		return nil, err
 	}
@@ -533,7 +538,7 @@ func (d *DB) Own(node string) ([]repository.OwnEntry, error) {
 			return nil, err
 		}
 		out = append(out, repository.OwnEntry{Entry: e, Wrote: o.wrote && e.Stamp.Node == node,
-			Removed: o.removed && e.Removed.Node == node})
+			Adopted: o.adopted && !o.wrote && e.Stamp.Node == node, Removed: o.removed && e.Removed.Node == node})
 	}
 	return out, rows.Err()
 }
@@ -543,7 +548,7 @@ func (d *DB) Own(node string) ([]repository.OwnEntry, error) {
 // An add whose element node has added again since, sealed, is left out:
 // it was written again already.
 func (d *DB) Legacy(node string) ([]replica.Entry, error) {
-	return d.list(`WHERE node = ? AND local = 0 AND seal IS NULL AND deleted = 0
+	return d.list(`WHERE node = ? AND local = 0 AND adopted = 0 AND seal IS NULL AND deleted = 0
 		AND NOT (kind = 'add' AND EXISTS (SELECT 1 FROM entries o WHERE o.kind = 'add' AND o.coll = entries.coll
 			AND o.key = entries.key AND o.elem = entries.elem AND o.node = entries.node AND o.seal IS NOT NULL AND o.deleted = 0))
 		ORDER BY seq`, node)
@@ -553,8 +558,9 @@ func (d *DB) Legacy(node string) ([]replica.Entry, error) {
 // entry's identity, stamp and removal gets its Seal and RmSeal.
 func (d *DB) Reseal(es []replica.Entry) (int, error) { return d.reseal(es, false) }
 
-// Adopt is Reseal for rows kept with no origin: they count as made here
-// from now on (local), so they are sealed again after a CA change.
+// Adopt is Reseal for rows kept with no origin, marked adopted (not
+// local: this machine didn't make them for sure). They are sealed again
+// after a CA change, like those made here.
 func (d *DB) Adopt(es []replica.Entry) (int, error) { return d.reseal(es, true) }
 
 func (d *DB) reseal(es []replica.Entry, adopt bool) (int, error) {
@@ -571,7 +577,7 @@ func (d *DB) reseal(es []replica.Entry, adopt bool) (int, error) {
 	for _, e := range es {
 		id, t := e.ID(), e.ID().Tag
 		seq++
-		r, err := tx.Exec(`UPDATE entries SET seal = ?, rm_seal = ?, seq = ?, local = (local OR ?) WHERE kind = ? AND coll = ? AND key = ? AND elem = ? AND tag_wall = ? AND tag_logical = ? AND tag_node = ?
+		r, err := tx.Exec(`UPDATE entries SET seal = ?, rm_seal = ?, seq = ?, adopted = (adopted OR ?) WHERE kind = ? AND coll = ? AND key = ? AND elem = ? AND tag_wall = ? AND tag_logical = ? AND tag_node = ?
 			AND wall = ? AND logical = ? AND node = ? AND rm_wall = ? AND rm_logical = ? AND rm_node = ?`,
 			sealCol(e.Seal), sealCol(e.RmSeal), seq, adopt, id.Kind, id.Collection, id.Key, id.Elem, t.Wall, t.Logical, t.Node,
 			e.Stamp.Wall, e.Stamp.Logical, e.Stamp.Node, e.Removed.Wall, e.Removed.Logical, e.Removed.Node)
@@ -716,7 +722,7 @@ func (d *DB) Collect(seen int64, drop func(e replica.Entry) bool) (int, error) {
 		var seq int64
 		var o origin
 		if err := rows.Scan(&rowid, &e.Kind, &e.Collection, &e.Key, &e.Elem, &e.Stamp.Wall, &e.Stamp.Logical, &e.Stamp.Node,
-			&value, &e.Deleted, &e.Removed.Wall, &e.Removed.Logical, &e.Removed.Node, &seq, &seal, &rmSeal, &o.wrote, &o.removed); err != nil {
+			&value, &e.Deleted, &e.Removed.Wall, &e.Removed.Logical, &e.Removed.Node, &seq, &seal, &rmSeal, &o.wrote, &o.removed, &o.adopted); err != nil {
 			rows.Close()
 			return 0, err
 		}

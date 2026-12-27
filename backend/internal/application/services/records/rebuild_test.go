@@ -40,6 +40,7 @@ func TestRebuildOwnWritesAgainOnlyWhatIsOwn(t *testing.T) {
 		{Kind: replica.SetAdd, Collection: records.CollProjects, Key: "p1/folders", Elem: "studio:" + real, Stamp: at(50)},
 		{Kind: replica.SetAdd, Collection: records.CollProjects, Key: "p1/folders", Elem: "studio:/no/such/folder", Stamp: at(40)},
 		{Kind: replica.SetAdd, Collection: records.CollProjects, Key: "p1/folders", Elem: "studio:/", Stamp: at(39)},
+		{Kind: replica.SetAdd, Collection: records.CollProjects, Key: "p1/folders", Elem: "studio:" + home, Stamp: at(39)},
 		{Kind: replica.SetAdd, Collection: records.CollProjects, Key: "p1/folders", Elem: "studio:" + outside, Stamp: at(38)},
 		{Kind: replica.SetAdd, Collection: records.CollProjects, Key: "p1/folders", Elem: "studio:" + listed, Stamp: at(37)},
 		{Kind: replica.Register, Collection: records.CollProjects, Key: "p1/name", Value: []byte(`"web"`), Stamp: at(35)},
@@ -56,7 +57,7 @@ func TestRebuildOwnWritesAgainOnlyWhatIsOwn(t *testing.T) {
 			return err == nil && st.IsDir()
 		},
 		Home:   home,
-		Listed: map[string]bool{listed: true},
+		Listed: map[string]bool{listed: true, home: true}, // the home folder, even listed: never
 	}, map[string]agentmap.Spot{"k3f9a2": here, "zz9": {X: 5}}))
 	must(t, f.UseSeals(testSealer("studio"), nil))
 
