@@ -72,6 +72,8 @@ func (s *Server) ServeNode(w http.ResponseWriter, r *http.Request, d devices.Dev
 		s.Node.ServeAct(w, r, d)
 	case "POST /attach":
 		s.Node.ServeAttach(w, r, d)
+	case "POST /results":
+		s.Node.ServeResults(w, r, d)
 	case "GET /hello":
 		s.Node.ServeHello(w, r, d)
 	case "POST /join/finish":
@@ -139,6 +141,9 @@ func (s *Server) WireNode() {
 	s.tellMachines()
 	if n.Exec == nil {
 		n.Exec = s.runFromMachine
+	}
+	if n.ReadResults == nil {
+		n.ReadResults = s.readForMachine
 	}
 	d.Machine = readdeck.MachineFunc(func() string {
 		if len(n.List()) == 0 {
@@ -277,8 +282,15 @@ func (s *Server) RemoteAgent(path string) (id, rest string, ok bool) {
 		return "", "", false
 	}
 	id, rest, _ = strings.Cut(strings.TrimPrefix(path, "/v1/agents/"), "/")
+	if resultRoutes[rest] {
+		return id, rest, false // the results service reads it over its own route (results.go)
+	}
 	return id, rest, s.Node != nil && strings.Contains(id, "@")
 }
+
+// resultRoutes are the calls for an agent the results service answers,
+// for this machine's agents and others' alike: not forwarded as calls.
+var resultRoutes = map[string]bool{"result": true, "result/diff": true, "result/file": true}
 
 // agentCall: rest is one of the API's calls for an agent (the forward rule,
 // domain/machine).

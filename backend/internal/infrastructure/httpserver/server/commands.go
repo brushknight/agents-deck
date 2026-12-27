@@ -19,6 +19,7 @@ import (
 	machinesvc "github.com/brushknight/agents-deck/backend/internal/application/services/machine"
 	projectsvc "github.com/brushknight/agents-deck/backend/internal/application/services/project"
 	queuesvc "github.com/brushknight/agents-deck/backend/internal/application/services/queue"
+	resultsvc "github.com/brushknight/agents-deck/backend/internal/application/services/results"
 	"github.com/brushknight/agents-deck/backend/internal/domain/access"
 	"github.com/brushknight/agents-deck/backend/internal/domain/model"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/httpserver/httpapi"
@@ -47,6 +48,7 @@ func (s *Server) Commands() *bus.Bus {
 		agentsvc.RegisterSocket(s.bus, agentsvc.NewSocket(socketOf))
 		projectsvc.Register(s.bus, projectsvc.NewService(func() controller.ProjectBook { return s.Projects }))
 		machinesvc.Register(s.bus, s.machineService())
+		resultsvc.Register(s.bus, s.resultsService())
 	})
 	return s.bus
 }

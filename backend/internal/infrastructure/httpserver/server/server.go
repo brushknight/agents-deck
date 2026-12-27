@@ -9,6 +9,7 @@ package server
 
 import (
 	"context"
+	resultsport "github.com/brushknight/agents-deck/backend/internal/application/ports/out/results"
 	"io/fs"
 	"net/http"
 	"sync"
@@ -57,6 +58,9 @@ type Server struct {
 	// /node/v1 on the device listener, /local/machines on the unix socket.
 	// nil: no workspace (no network listener).
 	Node *node.Manager
+	// ResultsFolder reads this machine's agents' folders for their results
+	// (git state, diff, a file). nil: none read (a demo deck).
+	ResultsFolder resultsport.Folder
 	// Queue holds prompts sent with "mode": "queue" until their agent is
 	// idle (queue.go; RunQueue types them in). nil: queueing is off.
 	Queue *queue.Queue

@@ -2,6 +2,9 @@
 DELETE /v1/links/{a}/{b}                   admin  | 403 403 404
 GET /v1/accounts                           view   | 200 200 200
 GET /v1/agents/{id}/queue                  view   | 200 200 200
+GET /v1/agents/{id}/result                 view   | 501 501 501
+GET /v1/agents/{id}/result/diff            act    | 403 501 501
+GET /v1/agents/{id}/result/file            act    | 403 501 501
 GET /v1/events                             view   | 200 200 200
 GET /v1/hats                               view   | 200 200 200
 GET /v1/links                              view   | 200 200 200

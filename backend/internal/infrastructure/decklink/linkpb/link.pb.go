@@ -146,7 +146,7 @@ type FieldGroup int32
 
 const (
 	FieldGroup_FIELDS_NONE    FieldGroup = 0
-	FieldGroup_FIELDS_TILE    FieldGroup = 1  // title, tool, status, status_since, folder, context, unseen, lost, focused, external, app, hat, account, activity.tool, subagent_count, attention_slot, queued, slowed, slowed_by_you, project, pet, out_until, machine, machine_tag, reachable, machine_color
+	FieldGroup_FIELDS_TILE    FieldGroup = 1  // title, tool, status, status_since, folder, context, unseen, lost, focused, external, app, hat, account, activity.tool, subagent_count, attention_slot, queued, slowed, slowed_by_you, project, pet, out_until, machine, machine_tag, reachable, machine_color, results
 	FieldGroup_FIELDS_CARD    FieldGroup = 2  // ai_title, cwd, branch, model, model_label, effort, activity.detail, last_prompt, last_answer, last_answer_at, error, resumable, attached, subagents, started_at, updated_at, last_active, project_folder
 	FieldGroup_FIELDS_PROMPT  FieldGroup = 4  // waiting
 	FieldGroup_FIELDS_NUMBERS FieldGroup = 8  // tokens, cost_usd, turns, cpu
@@ -2512,7 +2512,11 @@ type Agent struct {
 	Stuck bool `protobuf:"varint,53,opt,name=stuck,proto3" json:"stuck,omitempty"`
 	// Rank: 0 to 100, 50 until it is set (State.agents[].rank; tile). The
 	// hierarchy and who may edit (the agent map's lines follow positions).
-	Rank          uint32 `protobuf:"varint,54,opt,name=rank,proto3" json:"rank,omitempty"`
+	Rank uint32 `protobuf:"varint,54,opt,name=rank,proto3" json:"rank,omitempty"`
+	// Results: how many links the agent's last answer gave
+	// (State.agents[].results, a list of https links; tile). A board can't
+	// open a link: it shows that there are some, and the web shows them.
+	Results       uint32 `protobuf:"varint,56,opt,name=results,proto3" json:"results,omitempty"` // 55 is machine_color (P13)
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -2907,6 +2911,13 @@ func (x *Agent) GetStuck() bool {
 func (x *Agent) GetRank() uint32 {
 	if x != nil {
 		return x.Rank
+	}
+	return 0
+}
+
+func (x *Agent) GetResults() uint32 {
+	if x != nil {
+		return x.Results
 	}
 	return 0
 }
@@ -6727,7 +6738,7 @@ const file_agentsdeck_link_v1_link_proto_rawDesc = "" +
 	"\fAgentChanged\x12/\n" +
 	"\x05agent\x18\x01 \x01(\v2\x19.agentsdeck.link.v1.AgentR\x05agent\"\x1e\n" +
 	"\fAgentRemoved\x12\x0e\n" +
-	"\x02id\x18\x01 \x01(\tR\x02id\"\xcd\r\n" +
+	"\x02id\x18\x01 \x01(\tR\x02id\"\xe7\r\n" +
 	"\x05Agent\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x12\n" +
 	"\x04slot\x18\x02 \x01(\rR\x04slot\x12\x14\n" +
@@ -6786,7 +6797,8 @@ const file_agentsdeck_link_v1_link_proto_rawDesc = "" +
 	"\treachable\x181 \x01(\bR\treachable\x12#\n" +
 	"\rmachine_color\x187 \x01(\rR\fmachineColor\x12\x14\n" +
 	"\x05stuck\x185 \x01(\bR\x05stuck\x12\x12\n" +
-	"\x04rank\x186 \x01(\rR\x04rankJ\x04\b2\x105\"6\n" +
+	"\x04rank\x186 \x01(\rR\x04rank\x12\x18\n" +
+	"\aresults\x188 \x01(\rR\aresultsJ\x04\b2\x105\"6\n" +
 	"\bActivity\x12\x12\n" +
 	"\x04tool\x18\x01 \x01(\tR\x04tool\x12\x16\n" +
 	"\x06detail\x18\x02 \x01(\tR\x06detail\"\xca\x01\n" +

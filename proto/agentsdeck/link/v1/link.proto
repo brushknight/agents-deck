@@ -154,7 +154,7 @@ message Subscribe {
 // Bits of Subscribe.fields. id and slot are always sent.
 enum FieldGroup {
   FIELDS_NONE = 0;
-  FIELDS_TILE = 1;       // title, tool, status, status_since, folder, context, unseen, lost, focused, external, app, hat, account, activity.tool, subagent_count, attention_slot, queued, slowed, slowed_by_you, project, pet, out_until, machine, machine_tag, reachable, machine_color
+  FIELDS_TILE = 1;       // title, tool, status, status_since, folder, context, unseen, lost, focused, external, app, hat, account, activity.tool, subagent_count, attention_slot, queued, slowed, slowed_by_you, project, pet, out_until, machine, machine_tag, reachable, machine_color, results
   FIELDS_CARD = 2;       // ai_title, cwd, branch, model, model_label, effort, activity.detail, last_prompt, last_answer, last_answer_at, error, resumable, attached, subagents, started_at, updated_at, last_active, project_folder
   FIELDS_PROMPT = 4;     // waiting
   FIELDS_NUMBERS = 8;    // tokens, cost_usd, turns, cpu
@@ -274,6 +274,10 @@ message Agent {
   // Rank: 0 to 100, 50 until it is set (State.agents[].rank; tile). The
   // hierarchy and who may edit (the agent map's lines follow positions).
   uint32 rank = 54;
+  // Results: how many links the agent's last answer gave
+  // (State.agents[].results, a list of https links; tile). A board can't
+  // open a link: it shows that there are some, and the web shows them.
+  uint32 results = 56; // 55 is machine_color (P13)
 }
 
 message Activity {

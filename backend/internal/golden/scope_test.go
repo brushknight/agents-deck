@@ -64,6 +64,9 @@ var routeCalls = map[string]call{
 	"POST /v1/agents/{id}/resume":             {"/v1/agents/" + exited + "/resume", ""},
 	"POST /v1/agents/{id}/pet/hatch":          {"", ""},
 	"GET /v1/accounts":                        {"", ""},
+	"GET /v1/agents/{id}/result":              {"", ""},
+	"GET /v1/agents/{id}/result/diff":         {"", ""},
+	"GET /v1/agents/{id}/result/file":         {"/v1/agents/" + idle + "/result/file?path=notes.md", ""},
 	"POST /v1/agents/{id}/handoff":            {"", `{"account": "personal"}`},
 }
 
@@ -228,7 +231,8 @@ func TestRouteScopes(t *testing.T) {
 			continue
 		}
 		method, path := pathFor(route)
-		fmt.Fprintf(&b, "%-42s %-6s |", route, need(method, path))
+		bare, _, _ := strings.Cut(path, "?") // the listener asks with the URL's path
+		fmt.Fprintf(&b, "%-42s %-6s |", route, need(method, bare))
 		for _, sc := range scopes {
 			d := newDeck(t, false)
 			r := httptest.NewRequest(method, path, strings.NewReader(c.body))
@@ -280,6 +284,7 @@ var mcpCalls = map[string]map[string]any{
 	"get_agent":           {"agent_id": idle},
 	"send_prompt":         {"agent_id": idle, "text": "run the tests", "mode": "now"},
 	"list_queue":          {"agent_id": idle},
+	"get_result":          {"agent_id": idle, "diff": true},
 	"cancel_queued":       {"agent_id": idle, "queue_id": "q0none"},
 	"answer":              {"agent_id": asking, "prompt_id": "p1", "key": "1"},
 	"interrupt":           {"agent_id": busy},

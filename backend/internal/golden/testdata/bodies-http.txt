@@ -1,6 +1,9 @@
 # GET over the socket, on the fixture with one queued prompt, one link and two accounts
 GET /v1/accounts -> 200 {"accounts":[{"name":"personal","color":"yellow","default":true},{"name":"work","color":"teal","default":false}]}
 GET /v1/agents/{id}/queue -> 200 {"queue":[{"id":"<queued-1>","text":"earlier prompt","by":"local","queuedAt":"<now>"}]}
+GET /v1/agents/{id}/result -> 501 {"error":"this deck reads no agent folders"}
+GET /v1/agents/{id}/result/diff -> 501 {"error":"this deck reads no agent folders"}
+GET /v1/agents/{id}/result/file -> 501 {"error":"this deck reads no agent folders"}
 GET /v1/hats -> 200 {"colors":["teal","blue","yellow","green","purple","pink","sky","ink"],"overrides":{},"shapes":["hard hat","cap","beanie","helmet","wizard","beret","chef","crown","headphones","propeller","top hat","cowboy","bandana"]}
 GET /v1/links -> 200 {"links":[["k3f9a2","m7q2xd"]]}
 GET /v1/live -> 200 {"sessions":[{"background":false,"cwd":"/work/notes","folder":"notes","onBoard":false,"sessionId":"5e551011-aaaa-4bbb-8ccc-dddddddddddd","started":"2026-01-12T09:00:00Z","title":"notes"}]}

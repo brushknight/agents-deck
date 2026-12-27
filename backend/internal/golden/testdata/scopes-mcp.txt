@@ -23,3 +23,4 @@ set_project: view: mcp:looker may view, this needs admin: create a token with a 
   over /local/mcp as k3f9a2, admin: ok
 restart_agent: view: mcp:looker may view, restart_agent needs admin: create a token with scope admin in Settings, MCP; act: mcp:doer may act, restart_agent needs admin: create a token with scope admin in Settings, MCP; admin: ok
 restart_idle_agents: view: mcp:looker may view, restart_idle_agents needs admin: create a token with scope admin in Settings, MCP; act: mcp:doer may act, restart_idle_agents needs admin: create a token with scope admin in Settings, MCP; admin: ok
+get_result: view: mcp:looker may view, this needs act: create a token with a wider scope in Settings, MCP; act: this deck reads no agent folders; admin: this deck reads no agent folders
