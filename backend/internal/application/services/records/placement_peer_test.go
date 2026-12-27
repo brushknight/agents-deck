@@ -136,22 +136,21 @@ func (k *memTrust) Save(m map[string]records.Trusted) error {
 	return nil
 }
 
-// Only a person drops rules that name a machine gone from the workspace;
-// an empty list of machines drops nothing.
-func TestDropUnknownRules(t *testing.T) {
+// A rule goes only when it is named with the stamp it was shown with; one
+// written again since is skipped.
+func TestDropRules(t *testing.T) {
 	a := newMachine(t, "studio", "attic")
 	must(t, a.settings.SetStartOn("attic"))
 	must(t, a.settings.SetStartTag("ios", "attic"))
 	must(t, a.settings.SetStartTag("web", "studio"))
-	got, err := a.settings.DropUnknownRules([]string{"studio", "attic"})
-	if err != nil || len(got) != 0 {
-		t.Fatalf("all known: dropped %v, %v", got, err)
+	ios := a.settings.Placement().Writers["ios"].Stamp
+	on := a.settings.Placement().Writers[""].Stamp
+	must(t, a.settings.SetStartOn("studio")) // written again since it was shown
+	got, skipped, err := a.settings.DropRules([]placement.Confirm{{Rule: records.SettingStartOn, Stamp: on}, {Rule: "startByTag/ios", Stamp: ios}, {Rule: "onAway", Stamp: on}})
+	if err != nil || len(got) != 1 || got[0] != "startByTag/ios" || len(skipped) != 2 {
+		t.Fatalf("dropped %v, skipped %v, %v", got, skipped, err)
 	}
-	got, err = a.settings.DropUnknownRules([]string{"studio"})
-	if err != nil || len(got) != 2 || got[0] != "startByTag/ios" || got[1] != "startOn" {
-		t.Fatalf("dropped %v, %v; want startByTag/ios, startOn", got, err)
-	}
-	if r := a.settings.Placement(); r.Default != "" || len(r.Tags) != 1 || r.Tags["web"] != "studio" {
+	if r := a.settings.Placement(); r.Default != "studio" || len(r.Tags) != 1 || r.Tags["web"] != "studio" {
 		t.Errorf("rules left: %+v", r)
 	}
 }

@@ -34,9 +34,8 @@ const machinesUsage = `usage: agentctl machines                      the machine
        agentctl machines start-on --confirm   show the rules and trust them on this machine as
                                               shown: until then a rule this machine didn't set
                                               never moves a start of a project with a folder here
-       agentctl machines start-on --drop-unknown
-                                              remove the rules that send agents to a machine not in
-                                              this workspace (they never match)`
+       agentctl machines start-on --drop <rule>
+                                              remove one rule (startOn or startByTag/<tag>), as shown`
 
 func machinesCmd(args []string) error {
 	if len(args) == 0 {
@@ -251,8 +250,8 @@ func startOnCmd(args []string) error {
 	case len(args) == 0:
 	case len(args) == 1 && (args[0] == "--confirm" || args[0] == "-confirm"):
 		return confirmStartRules()
-	case len(args) == 1 && (args[0] == "--drop-unknown" || args[0] == "-drop-unknown"):
-		return dropUnknownRules()
+	case len(args) == 2 && (args[0] == "--drop" || args[0] == "-drop"):
+		return dropStartRule(args[1])
 	case len(args) == 1 && !strings.HasPrefix(args[0], "-"):
 		m := args[0]
 		if m == "here" {
@@ -299,26 +298,40 @@ type startRules struct {
 	}
 }
 
-// dropUnknownRules is agentctl machines start-on --drop-unknown: the
-// rules naming a machine this one doesn't know in the workspace go. A
-// machine leaving never removes them by itself.
-func dropUnknownRules() error {
-	var res struct {
-		Dropped  []string
-		Settings json.RawMessage
-	}
-	if err := adminCall("PATCH", "/admin/v1/settings", map[string]any{"dropUnknownStartRules": true}, &res); err != nil {
+// dropStartRule is agentctl machines start-on --drop <rule>: it shows the
+// rule, then removes it as shown (its stamp); one written again in
+// between is skipped, and said so.
+func dropStartRule(rule string) error {
+	var st startRules
+	if err := adminCall("GET", "/admin/v1/settings", nil, &st); err != nil {
 		return err
 	}
-	if len(res.Dropped) == 0 {
-		fmt.Println("no rule names a machine outside this workspace")
+	var want []map[string]any
+	for _, r := range st.StartRules {
+		if r.Rule == rule && len(r.Stamp) > 0 {
+			who := ""
+			if r.By != "" {
+				who = ", written as " + printable(r.By)
+			}
+			fmt.Printf("removing %s: it sends agents to %s%s\n", printable(r.Rule), printable(r.Machine), who)
+			want = append(want, map[string]any{"rule": r.Rule, "stamp": r.Stamp})
+		}
+	}
+	if len(want) == 0 {
+		return fmt.Errorf("no rule %s: agentctl machines start-on lists them (startOn, startByTag/<tag>)", printable(rule))
+	}
+	var res struct {
+		Dropped     []string
+		DropSkipped []struct{ Rule, Why string }
+	}
+	if err := adminCall("PATCH", "/admin/v1/settings", map[string]any{"dropStartRules": want}, &res); err != nil {
+		return err
 	}
 	for _, r := range res.Dropped {
-		fmt.Printf("removed %s: it named a machine not in this workspace\n", printable(r))
+		fmt.Printf("removed %s, on every machine of the workspace\n", printable(r))
 	}
-	var st startRules
-	if json.Unmarshal(res.Settings, &st) == nil {
-		st.print(time.Now())
+	for _, r := range res.DropSkipped {
+		fmt.Printf("skipped %s: %s\n", printable(r.Rule), printable(r.Why))
 	}
 	return nil
 }
@@ -388,7 +401,7 @@ func (st startRules) print(now time.Time) {
 		}
 		if unknown {
 			unknowns++
-			parts = append(parts, printable(machine)+" is not in this workspace: this rule never matches")
+			parts = append(parts, printable(machine)+" is not known to this machine: this rule never matches here")
 		}
 		if len(parts) == 0 {
 			return ""
@@ -430,6 +443,6 @@ func (st startRules) print(now time.Time) {
 		fmt.Println("agentctl machines start-on --confirm trusts these rules on this machine, as shown above")
 	}
 	if unknowns > 0 {
-		fmt.Println("agentctl machines start-on --drop-unknown removes the rules for machines not in this workspace")
+		fmt.Println("agentctl machines start-on --drop <rule> removes a rule you no longer want, on every machine")
 	}
 }

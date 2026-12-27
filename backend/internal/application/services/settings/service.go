@@ -102,9 +102,9 @@ type Placement interface {
 	// ConfirmRules trusts each rule given that still has the stamp it was
 	// shown with, here only; it names the ones it skipped.
 	ConfirmRules(want []placement.Confirm) (confirmed []string, skipped []placement.Skipped, err error)
-	// DropUnknownRules removes the rules that name a machine not in known,
-	// and gives their keys.
-	DropUnknownRules(known []string) ([]string, error)
+	// DropRules removes each rule given that still has the stamp it was
+	// shown with; it names the ones it skipped.
+	DropRules(want []placement.Confirm) (dropped []string, skipped []placement.Skipped, err error)
 }
 
 // Service runs the settings and accounts commands and the settings query.
