@@ -654,7 +654,7 @@ func Sync(ctx context.Context, folder string, w handover.Work, from string) stri
 				// was: files back, and the branch back where it was.
 				putBack(ctx, s, w.Commit, head)
 				if local != w.Commit {
-					if _, err := s.git(ctx, quick, "update-ref", "-m", msg, "refs/heads/"+w.Branch, local, w.Commit); err != nil {
+					if _, err := s.git(ctx, quick, "update-ref", "--no-deref", "-m", msg, "refs/heads/"+w.Branch, local, w.Commit); err != nil {
 						s.partly = true
 					}
 				}
@@ -677,7 +677,7 @@ func Sync(ctx context.Context, folder string, w handover.Work, from string) stri
 		if _, err := s.git(ctx, quick, "symbolic-ref", "-m", msg, "HEAD", "refs/heads/"+w.Branch); err != nil {
 			// Files back, and the branch just made taken out again.
 			putBack(ctx, s, w.Commit, head)
-			if _, err := s.git(ctx, quick, "update-ref", "-d", "refs/heads/"+w.Branch, w.Commit); err != nil {
+			if _, err := s.git(ctx, quick, "update-ref", "--no-deref", "-d", "refs/heads/"+w.Branch, w.Commit); err != nil {
 				s.partly = true
 			}
 			return left("git symbolic-ref failed (" + err.Error() + ")")
