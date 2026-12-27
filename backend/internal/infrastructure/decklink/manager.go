@@ -18,6 +18,7 @@ import (
 
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/boardlink"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/serialports"
+	"github.com/brushknight/agents-deck/backend/internal/domain/throttle"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/proc"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/serial"
 )
@@ -176,7 +177,7 @@ func (r *portRun) looked(now time.Time) {
 		r.quietWait, r.nextLook = 0, now.Add(lookEvery)
 		return
 	}
-	r.quietWait = min(max(2*r.quietWait, quietFirst), quietMax)
+	r.quietWait = throttle.Double(r.quietWait, quietFirst, quietMax)
 	r.nextLook = now.Add(r.quietWait)
 }
 

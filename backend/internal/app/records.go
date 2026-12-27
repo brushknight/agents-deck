@@ -128,16 +128,15 @@ func NewRecordsModule(d RecordsDeps) *RecordsModule {
 // owner-only, in the data folder: never on the shared feed.
 type trustFile string
 
+// Load reads the file by the careful rule (filestore.Load): one that
+// doesn't parse is set aside and none is trusted until rules are trusted
+// again; one that can't be read now is an error, and isn't saved over.
 func (f trustFile) Load() (map[string]records.Trusted, error) {
-	b, err := os.ReadFile(string(f))
-	if errors.Is(err, fs.ErrNotExist) {
-		return nil, nil
-	}
-	if err != nil {
+	var m map[string]records.Trusted
+	if o, err := filestore.Load(string(f), &m); o == filestore.NotNow {
 		return nil, err
 	}
-	var m map[string]records.Trusted
-	return m, json.Unmarshal(b, &m)
+	return m, nil
 }
 
 func (f trustFile) Save(m map[string]records.Trusted) error { return filestore.WriteJSON(string(f), m) }

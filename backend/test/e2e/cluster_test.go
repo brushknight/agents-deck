@@ -102,16 +102,84 @@ func TestScenarios(t *testing.T) {
 			t.Fatalf("E2E_REQUIRE names %s, and this build or computer doesn't do it", f)
 		}
 	}
+	var rep report
+	t.Cleanup(func() { rep.print(t) }) // after every scenario, parallel ones too
 	for _, s := range scenarios {
 		t.Run(s.Name, func(t *testing.T) {
+			why := ""
+			t.Cleanup(func() { rep.add(s.Name, t.Skipped(), t.Failed(), why) })
 			for _, f := range s.Needs {
 				if !has(t, f) {
-					t.Skipf("this build doesn't do %s yet", f)
+					why = "this build or computer doesn't do " + string(f)
+					t.Skip(why)
 				}
 			}
 			t.Parallel()
 			s.Run(t)
 		})
+	}
+}
+
+// report is what each scenario did, said at the end of the run, so a
+// scenario that skipped is seen rather than passing quietly: a list in the
+// log, and on CI (GitHub Actions) a warning per skip and a table in the
+// job's summary.
+type report struct {
+	mu   sync.Mutex
+	rows []reportRow
+}
+
+type reportRow struct {
+	name, result, why string
+}
+
+func (r *report) add(name string, skipped, failed bool, why string) {
+	res := "ran"
+	switch {
+	case skipped:
+		res = "skipped"
+		if why == "" {
+			why = "the scenario skipped itself"
+		}
+	case failed:
+		res = "failed"
+	}
+	r.mu.Lock()
+	r.rows = append(r.rows, reportRow{name, res, why})
+	r.mu.Unlock()
+}
+
+func (r *report) print(t *testing.T) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	sort.Slice(r.rows, func(i, j int) bool { return r.rows[i].name < r.rows[j].name })
+	var b strings.Builder
+	n := map[string]int{}
+	for _, x := range r.rows {
+		n[x.result]++
+		fmt.Fprintf(&b, "  %-22s %-8s %s\n", x.name, x.result, x.why)
+	}
+	fmt.Printf("e2e: %d ran, %d skipped, %d failed\n%s", n["ran"], n["skipped"], n["failed"], b.String())
+	if os.Getenv("GITHUB_ACTIONS") != "true" {
+		return
+	}
+	for _, x := range r.rows {
+		if x.result == "skipped" {
+			fmt.Printf("::warning title=e2e scenario skipped::%s: %s\n", x.name, x.why)
+		}
+	}
+	if p := os.Getenv("GITHUB_STEP_SUMMARY"); p != "" {
+		var md strings.Builder
+		fmt.Fprintf(&md, "### e2e: %d ran, %d skipped, %d failed\n\n| scenario | result | why |\n|---|---|---|\n", n["ran"], n["skipped"], n["failed"])
+		for _, x := range r.rows {
+			fmt.Fprintf(&md, "| %s | %s | %s |\n", x.name, x.result, x.why)
+		}
+		if f, err := os.OpenFile(p, os.O_APPEND|os.O_WRONLY|os.O_CREATE, 0o644); err == nil {
+			_, _ = f.WriteString(md.String())
+			_ = f.Close()
+		} else {
+			t.Logf("the job summary: %v", err)
+		}
 	}
 }
 

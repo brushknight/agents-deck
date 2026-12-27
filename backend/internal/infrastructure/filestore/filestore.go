@@ -222,6 +222,36 @@ func ReadJSONKeep(path string, v any) error {
 	return readJSON(path, v, false)
 }
 
+// Outcome is what Load made of a state file.
+type Outcome int
+
+const (
+	// Read: the file was read into v, or there is none yet (v untouched).
+	Read Outcome = iota
+	// SetAsideNow: the file didn't parse and was set aside (*BadError, logged):
+	// start without it; the next save writes a new one.
+	SetAsideNow
+	// NotNow: the file can't be read now (too many open files, no
+	// permission). v is untouched, the file stays where it is, and the
+	// caller must not save over it: read it again later.
+	NotNow
+)
+
+// Load reads a state file by the careful rule (ReadJSONKeep) and says
+// which of the three outcomes it was, with the error behind it (nil for
+// Read, also when there is no file).
+func Load(path string, v any) (Outcome, error) {
+	err := ReadJSONKeep(path, v)
+	var bad *BadError
+	switch {
+	case err == nil || errors.Is(err, fs.ErrNotExist):
+		return Read, nil
+	case errors.As(err, &bad):
+		return SetAsideNow, err
+	}
+	return NotNow, err
+}
+
 func readJSON(path string, v any, asideUnread bool) error {
 	b, err := readFile(path)
 	if errors.Is(err, fs.ErrNotExist) {
