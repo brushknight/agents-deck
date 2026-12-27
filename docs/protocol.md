@@ -1549,7 +1549,9 @@ never waits for one out of reach:
    is behind the commit, else a new branch, only where origin's branch is at that commit exactly
    after `git fetch`. The fetch goes only to origin's URL, read once, over https or ssh. Nothing
    changes when the folder has changes of its own, or when the move can't be done: the answer says
-   where the work is. git runs with no system or global config, an empty HOME, no hooks and
+   where the work is. A checkout or branch move that fails partway puts the folder's files back on
+   the commit it was on; when git can't put them back, the answer says so (`git status` shows what
+   changed). git runs with no system or global config, an empty HOME, no hooks and
    attributes from the empty tree (no `.gitattributes` picks a filter or driver), on the repository
    found at the check: its git folder, common folder and work tree are given to every run, so a
    `.git` file or `commondir` pointed elsewhere later changes nothing git reads. The runs that read

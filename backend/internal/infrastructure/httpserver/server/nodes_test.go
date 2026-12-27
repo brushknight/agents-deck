@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -30,6 +31,9 @@ type deck struct {
 	ts   *httptest.Server
 	addr string
 	dir  string
+	// announcing is what the deck announces, changed while it runs
+	// (cutOff); nil: nothing, as a deck announces by default.
+	announcing atomic.Pointer[[]string]
 }
 
 func newDeck(t *testing.T, name string) *deck {
@@ -57,7 +61,14 @@ func newDeck(t *testing.T, name string) *deck {
 	s.Node = &node.Manager{Name: name, Version: "0.6.0", CA: ca, Devices: s.Devices, Audit: s.Audit,
 		Path: filepath.Join(dir, "machines.json"), DevicePort: port}
 	s.Node.Dir = dir // never the working folder
-	return &deck{s: s, ts: ts, addr: ts.Listener.Addr().String(), dir: dir}
+	d := &deck{s: s, ts: ts, addr: ts.Listener.Addr().String(), dir: dir}
+	s.Node.Announce = func() []string {
+		if a := d.announcing.Load(); a != nil {
+			return *a
+		}
+		return nil
+	}
+	return d
 }
 
 // call asks d's listener with the certificate the caller holds there

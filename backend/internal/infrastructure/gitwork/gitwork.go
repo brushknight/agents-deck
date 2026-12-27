@@ -194,6 +194,9 @@ type syncer struct {
 	busy    bool        // an agent of this deck got into the repository: git stopped
 	dot     os.FileInfo // <top>/.git as checked: a folder must stay the same folder
 	changed bool
+	partly  bool // a failed move couldn't be put back (putBack)
+	wrote   bool // a read-tree ran git (it may have written files)
+	locked  bool // the put-back found index.lock left in the git folder
 }
 
 // errChanged: the repository's config or attributes changed after they
@@ -438,6 +441,9 @@ func (s *syncer) tree(ctx context.Context, head string, args ...string) (string,
 	}
 	r := s.r
 	r.Timeout = quick
+	if len(args) > 0 && args[0] == "read-tree" {
+		s.wrote = true
+	}
 	out, err := r.Exec(ctx, s.dir, s.treeEnv, 1<<20, append([]string{"--no-lazy-fetch", "--attr-source=" + s.empty}, args...)...)
 	if !s.same() {
 		return "", errChanged
@@ -523,6 +529,13 @@ func Sync(ctx context.Context, folder string, w handover.Work, from string) stri
 		} else if s != nil && s.busy {
 			why = errBusy.Error() + ", and git stopped"
 		}
+		if s != nil && s.partly {
+			lock := ""
+			if s.locked {
+				lock = "; git left " + filepath.Join(s.rd.GitDir, "index.lock") + ", which goes once no git runs there"
+			}
+			return why + ", and its files couldn't all be put back (git status shows what changed" + lock + "): the agent's work is on " + where + " (from " + from + ")"
+		}
 		return why + ", so it was left as it is: the agent's work is on " + where + " (from " + from + ")"
 	}
 	s, ok, err := newSyncer(ctx, folder)
@@ -587,17 +600,19 @@ func Sync(ctx context.Context, folder string, w handover.Work, from string) stri
 	// on it, from old ("" while it doesn't exist): put back when the ref
 	// moved meanwhile.
 	move := func(ref, old string) string {
+		s.wrote = false
 		args := []string{"read-tree", "-m", "-u", w.Commit}
 		if head != "" {
 			args = []string{"read-tree", "-m", "-u", head, w.Commit}
 		}
 		if _, err := s.tree(ctx, head, args...); err != nil {
+			// git may have written files before it failed (a time limit):
+			// put back on head, as after a failed update-ref.
+			putBack(ctx, s, w.Commit, head)
 			return "git read-tree failed (" + err.Error() + ")"
 		}
 		if _, err := s.git(ctx, quick, "update-ref", "-m", msg, ref, w.Commit, old); err != nil {
-			if head != "" {
-				_, _ = s.tree(ctx, w.Commit, "read-tree", "-m", "-u", w.Commit, head)
-			}
+			putBack(ctx, s, w.Commit, head)
 			return "git update-ref failed (" + err.Error() + ")"
 		}
 		return ""
@@ -628,11 +643,21 @@ func Sync(ctx context.Context, folder string, w handover.Work, from string) stri
 					return left(why)
 				}
 			} else if head != w.Commit {
+				s.wrote = false
 				if _, err := s.tree(ctx, head, append([]string{"read-tree", "-m", "-u"}, nonEmpty(head, w.Commit)...)...); err != nil {
+					putBack(ctx, s, w.Commit, head)
 					return left("git read-tree failed (" + err.Error() + ")")
 				}
 			}
 			if _, err := s.git(ctx, quick, "symbolic-ref", "-m", msg, "HEAD", "refs/heads/"+w.Branch); err != nil {
+				// The files are on the commit, HEAD still on the branch it
+				// was: files back, and the branch back where it was.
+				putBack(ctx, s, w.Commit, head)
+				if local != w.Commit {
+					if _, err := s.git(ctx, quick, "update-ref", "--no-deref", "-m", msg, "refs/heads/"+w.Branch, local, w.Commit); err != nil {
+						s.partly = true
+					}
+				}
 				return left("git symbolic-ref failed (" + err.Error() + ")")
 			}
 			break
@@ -650,6 +675,11 @@ func Sync(ctx context.Context, folder string, w handover.Work, from string) stri
 			return left(why)
 		}
 		if _, err := s.git(ctx, quick, "symbolic-ref", "-m", msg, "HEAD", "refs/heads/"+w.Branch); err != nil {
+			// Files back, and the branch just made taken out again.
+			putBack(ctx, s, w.Commit, head)
+			if _, err := s.git(ctx, quick, "update-ref", "--no-deref", "-d", "refs/heads/"+w.Branch, w.Commit); err != nil {
+				s.partly = true
+			}
 			return left("git symbolic-ref failed (" + err.Error() + ")")
 		}
 		if err := s.last(ctx, "branch", "--quiet", "--set-upstream-to=origin/"+w.Branch, w.Branch); err != nil {
@@ -660,6 +690,30 @@ func Sync(ctx context.Context, folder string, w handover.Work, from string) stri
 		return left("")
 	}
 	return "the folder here is on " + where + ", as it was on " + from
+}
+
+// putBack puts the folder's files back from the commit a failed move was
+// putting it on (to) to head, where its ref still is: a clean folder, on
+// head or wholly on to (a read-tree that wrote before it failed), is put
+// back. Nothing is done when no read-tree ran git (refused before it: no
+// file changed). One git can't put back (something else wrote to it, or
+// it has no commit yet) is marked partly, for Sync to say so, and locked
+// when git left its index.lock.
+func putBack(ctx context.Context, s *syncer, to, head string) {
+	if !s.wrote {
+		return
+	}
+	if head != "" {
+		if _, err := s.tree(ctx, to, "read-tree", "-m", "-u", to, head); err == nil {
+			if st, err := s.tree(ctx, head, "status", "--porcelain", "--untracked-files=no"); err == nil && st == "" {
+				return
+			}
+		}
+	}
+	s.partly = true
+	if _, err := os.Lstat(filepath.Join(s.rd.GitDir, "index.lock")); err == nil {
+		s.locked = true
+	}
 }
 
 // nonEmpty is the revisions given that aren't "".

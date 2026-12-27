@@ -43,13 +43,24 @@ func (m *hoMover) Arrive(controller.Arriving) (string, error) {
 type hoFiles struct {
 	fakeSessionFiles
 	back, plain, undone, kept int
+	fetch                     bool          // Write fetches the first part
+	writing                   chan struct{} // Write says it runs, then waits for the go
 }
 
 func (f *hoFiles) List(string, string, string) ([]handover.File, error) {
 	return []handover.File{{Path: "", Size: 6, SHA256: strings.Repeat("a", 64)}}, nil
 }
-func (f *hoFiles) Write(string, string, handover.Manifest, func(int, int64) ([]byte, error)) (string, error) {
+func (f *hoFiles) Write(_ string, _ string, _ handover.Manifest, fetch func(int, int64) ([]byte, error)) (string, error) {
 	f.plain++
+	if f.fetch {
+		if _, err := fetch(0, 0); err != nil {
+			return "", err
+		}
+	}
+	if f.writing != nil {
+		f.writing <- struct{}{}
+		<-f.writing
+	}
 	return "/q/t.jsonl", nil
 }
 func (f *hoFiles) WriteBack(string, string, handover.Manifest, func(int, int64) ([]byte, error)) (string, error) {
@@ -74,12 +85,26 @@ func (a hoAway) Clear(s string) {
 // hoPair: studio asks, attic gives; the link is a direct call into
 // attic's Moves, as studio's machine.
 func hoPair(t *testing.T) (here *Moves, src *Moves, hm, sm *hoMover, hf *hoFiles, away hoAway) {
+	return hoPairWith(t, nil)
+}
+
+// hoHook answers a call to attic in its place (ok), for the agent id
+// there and the call (handover/export, read, done).
+type hoHook func(id, rest string, body []byte) (code int, out []byte, ok bool)
+
+// hoPairWith is hoPair, with hook answering some calls in attic's place.
+func hoPairWith(t *testing.T, hook hoHook) (here *Moves, src *Moves, hm, sm *hoMover, hf *hoFiles, away hoAway) {
 	sm, hm = &hoMover{}, &hoMover{sessions: map[string]bool{}}
 	hf, away = &hoFiles{}, hoAway{}
 	now := time.Unix(1_800_000_000, 0)
 	src = NewMoves(func() MoveParts { return MoveParts{Mover: sm, Files: &hoFiles{}, Now: func() time.Time { return now }} })
 	studio := access.Caller{Kind: access.KindDevice, Name: "studio", Scope: access.Admin, Via: access.Network, FromMachine: true}
-	remote := func(ctx context.Context, _ access.Caller, _ string, rest string, body []byte) (string, int, []byte, error) {
+	remote := func(ctx context.Context, _ access.Caller, id string, rest string, body []byte) (string, int, []byte, error) {
+		if hook != nil {
+			if code, out, ok := hook(id, rest, body); ok {
+				return "attic", code, out, nil
+			}
+		}
 		var out any
 		var err error
 		switch rest {
