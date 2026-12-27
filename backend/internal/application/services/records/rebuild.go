@@ -12,9 +12,9 @@ import (
 )
 
 // OwnFolders says which folders this machine may write again as its own
-// (RebuildOwn): a folder on this computer (IsDir), never "/", and either
-// under the home folder (Home) or one of its projects.json kept before
-// the feed (Listed, in full).
+// (RebuildOwn): a folder on this computer (IsDir), never "/" nor the home
+// folder itself, and either under the home folder (Home) or one of its
+// projects.json kept before the feed (Listed, in full).
 type OwnFolders struct {
 	IsDir  func(string) bool
 	Home   string
@@ -25,15 +25,17 @@ func (o OwnFolders) own(folder string) bool {
 	if !filepath.IsAbs(folder) || filepath.Clean(folder) != folder || folder == string(filepath.Separator) {
 		return false
 	}
+	home := filepath.Clean(o.Home)
+	if o.Home != "" && folder == home { // the home folder itself: never
+		return false
+	}
 	if o.IsDir == nil || !o.IsDir(folder) {
 		return false
 	}
 	if o.Listed[folder] {
 		return true
 	}
-	home := filepath.Clean(o.Home)
-	return o.Home != "" && home != string(filepath.Separator) &&
-		(folder == home || strings.HasPrefix(folder, home+string(filepath.Separator)))
+	return o.Home != "" && home != string(filepath.Separator) && strings.HasPrefix(folder, home+string(filepath.Separator))
 }
 
 // RebuildOwn is the hook for the entries in this machine's name (me) kept

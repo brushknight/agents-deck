@@ -204,11 +204,11 @@ func (s *Service) Resend(peer string) error {
 // Entries in its name kept from before the feed knew where entries were
 // made (repository.Legacy: before the upgrade, or changed by an older
 // build since) may have been forged in its name. Those whose meaning
-// doesn't depend on who wrote them (not replica.WriterMatters: a
-// project's name, a link, a setting) are sealed as they are, stamps kept,
-// and count as made here from then on: any machine could have written
-// them in its own name. The others never are: the OnLegacy hooks are told
-// them, on every call while there are any, and write again, fresh, those
+// doesn't depend on who wrote them (replica.AnyWriter: a project's name,
+// its tags, a link) are sealed as they are, stamps kept, and marked
+// adopted (not made here: repository.OwnEntry.Adopted): any machine could
+// have written them in its own name. The others never are: the OnLegacy
+// hooks are told them, on every call while there are any, and write again, fresh, those
 // this machine can tell are its own. Call it once, before the feed is
 // used between machines.
 func (s *Service) UseSeals(sealer Sealer, verifier Verifier) error {
@@ -227,7 +227,7 @@ func (s *Service) UseSeals(sealer Sealer, verifier Verifier) error {
 	if err == nil {
 		var free []replica.Entry
 		for _, e := range legacy {
-			if replica.WriterMatters(e) {
+			if !replica.AnyWriter(e) {
 				owned = append(owned, e)
 				continue
 			}
@@ -265,7 +265,7 @@ func (s *Service) resealOwn(sealer Sealer) (int, error) {
 	var fix []replica.Entry
 	for _, o := range own {
 		e, change := o.Entry, false
-		if o.Wrote && (e.Seal == nil || !sealer.Current(e.Seal)) {
+		if (o.Wrote || o.Adopted) && (e.Seal == nil || !sealer.Current(e.Seal)) {
 			e.Seal, change = nil, true
 		}
 		if o.Removed && e.Kind == replica.SetAdd && e.Deleted && (e.RmSeal == nil || !sealer.Current(e.RmSeal)) {
@@ -285,7 +285,7 @@ func (s *Service) resealOwn(sealer Sealer) (int, error) {
 
 // OnLegacy adds a hook told, by UseSeals, the live entries in this
 // machine's name kept from before the feed knew where entries were made
-// whose meaning depends on who wrote them (replica.WriterMatters). They
+// whose meaning may depend on who wrote them (not replica.AnyWriter). They
 // stay unsealed (the other machines leave them out); the hook writes
 // again, fresh, those this machine can tell are its own from what it
 // holds itself. It runs after the feed's lock is let go, and may write.

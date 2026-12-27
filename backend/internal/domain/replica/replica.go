@@ -327,18 +327,62 @@ func Collectable(e Entry, seenByAll bool, now time.Time, ttl time.Duration) bool
 	return e.Deleted && seenByAll && now.Sub(e.DeletedAt()) >= ttl
 }
 
-// WriterMatters says whether what an entry means depends on which machine
-// wrote it, so only that machine may vouch for it: a project folder add
-// ("project", key ".../folders", elem "machine:folder": the folder is
-// that machine's) and a map tile ("map", key "spot/<id>@machine": the
-// owner's tile outranks the others'). Any other entry means the same
-// whoever wrote it.
-func WriterMatters(e Entry) bool {
+// Who may write what: every key of the shared feed in use is in one of
+// two lists, by collection and key (an exact key, a prefix "…/" or a
+// suffix "/…"). AnyWriter is the keys whose meaning doesn't depend on
+// which machine wrote them; WriterMatters the keys whose do (a machine's
+// own folders, its tiles' rank, rules that decide where agents go). A key
+// in neither list counts as writer-matters: never vouched for by a machine
+// that didn't write it for sure. A new key goes in one of them (the
+// records' tests fail until it does).
+var (
+	anyWriter = []KeyRule{
+		{"project", "/name"}, {"project", "/tool"}, {"project", "/account"}, {"project", "/hat"},
+		{"project", "/made"}, {"project", "/tags"}, {"project", "alias/"},
+		{"link", "pairs"},
+	}
+	writerMatters = []KeyRule{
+		{"project", "/folders"},
+		{"map", "spot/"}, {"map", "view"},
+		{"setting", "onAway"},
+	}
+)
+
+// KeyRule is a collection and a key pattern: "/x" a suffix, "x/" a prefix,
+// otherwise the exact key.
+type KeyRule struct{ Collection, Key string }
+
+func (r KeyRule) match(coll, key string) bool {
 	switch {
-	case e.Collection == "project" && e.Kind == SetAdd && strings.HasSuffix(e.Key, "/folders"):
-		return true
-	case e.Collection == "map" && e.Kind == Register && strings.HasPrefix(e.Key, "spot/"):
-		return true
+	case coll != r.Collection:
+		return false
+	case strings.HasPrefix(r.Key, "/"):
+		return strings.HasSuffix(key, r.Key)
+	case strings.HasSuffix(r.Key, "/"):
+		return strings.HasPrefix(key, r.Key)
+	}
+	return key == r.Key
+}
+
+func inRules(rules []KeyRule, coll, key string) bool {
+	for _, r := range rules {
+		if r.match(coll, key) {
+			return true
+		}
 	}
 	return false
+}
+
+// AnyWriter says whether an entry means the same whoever wrote it, so a
+// machine may vouch for one in its name it didn't make for sure (a
+// project's name, its tags, a link). Everything else, listed as
+// WriterMatters or not listed at all, may not.
+func AnyWriter(e Entry) bool {
+	return inRules(anyWriter, e.Collection, e.Key) && !inRules(writerMatters, e.Collection, e.Key)
+}
+
+// Classified says whether a collection's key is in one of the two lists
+// (AnyWriter or writer-matters).
+func Classified(collection, key string) bool {
+	return inRules(anyWriter, collection, key) || inRules(writerMatters, collection, key)
 }

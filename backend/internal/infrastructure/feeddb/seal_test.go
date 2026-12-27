@@ -370,17 +370,18 @@ func TestSealMerge10kStaysFast(t *testing.T) {
 // version it replaced, and doesn't keep where the change was made: the
 // next start of this build drops the seals and the origin of every entry
 // changed since it last wrote, and asks every machine for theirs. Those in
-// its name whose meaning doesn't depend on who wrote them (a setting) are
-// sealed again as they are; the others' stay unsealed.
+// its name that mean the same whoever wrote them (a project's name) are
+// sealed again as they are; the others (a setting) stay unsealed.
 func TestSealsAnOlderBuildLeftStaleAreDropped(t *testing.T) {
 	studio, attic := newSealed(t, "studio"), newSealed(t, "attic")
 	join(studio, attic)
+	must(t, studio.f.Put("project", "p1/name", 1))
 	must(t, studio.f.Put("setting", "a", 1))
 	must(t, attic.f.Put("setting", "b", 2))
 	both(t, studio.machine, attic.machine)
 	must(t, studio.f.Close())
 
-	// The older build changes both entries in place, seals untouched.
+	// The older build changes every entry in place, seals untouched.
 	db, err := sql.Open("sqlite", "file:"+studio.path)
 	must(t, err)
 	for _, q := range []string{
@@ -405,14 +406,17 @@ func TestSealsAnOlderBuildLeftStaleAreDropped(t *testing.T) {
 	}()
 	must(t, err)
 	for _, e := range es {
-		// a, in studio's name, means the same whoever wrote it: sealed
-		// again as it is now. b, in attic's, is never sealed by studio.
-		if sealed := e.Seal != nil; sealed != (e.Key == "a") {
+		// p1/name, in studio's name, means the same whoever wrote it: sealed
+		// again as it is now. a may depend on who wrote it; b is attic's.
+		if sealed := e.Seal != nil; sealed != (e.Key == "p1/name") {
 			t.Errorf("%s after an older build changed it: sealed %v", e.Key, sealed)
 		}
 	}
 	send(t, studio.machine, attic.machine)
-	if got := list(t, attic.machine, "setting"); got["a"] != "9" || got["b"] != "2" {
-		t.Errorf("attic after the older build's changes: %v, want a=9 (studio's, sealed again) b=2 (its own)", got)
+	if got := list(t, attic.machine, "setting"); got["a"] != "1" || got["b"] != "2" {
+		t.Errorf("attic's settings after the older build's changes: %v, want a=1 (studio's change unsealed) b=2", got)
+	}
+	if got := list(t, attic.machine, "project"); got["p1/name"] != "9" {
+		t.Errorf("attic's project name: %v, want 9 (studio's, sealed again)", got)
 	}
 }

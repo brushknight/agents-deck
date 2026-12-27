@@ -85,8 +85,8 @@ type FeedRepository interface {
 	// stamp and removal), each with the next Seq, so they go out again.
 	// It returns how many it changed.
 	Reseal(entries []replica.Entry) (int, error)
-	// Adopt is Reseal for entries kept with no origin (Legacy): they
-	// count as made on this machine from then on (Own).
+	// Adopt is Reseal for entries kept with no origin (Legacy), marked
+	// adopted: Own has them as Adopted, apart from what it made.
 	Adopt(entries []replica.Entry) (int, error)
 	// Refetch sets what this machine has of each other machine's copy
 	// (Received) to nothing in that copy: each sends everything again.
@@ -103,6 +103,7 @@ type FeedRepository interface {
 type OwnEntry struct {
 	Entry   replica.Entry
 	Wrote   bool // its stamp's write
+	Adopted bool // its stamp's write, kept from before origins and adopted (Adopt): not made here for sure
 	Removed bool // an add's removal
 }
 
