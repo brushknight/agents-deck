@@ -44,6 +44,7 @@ import (
 
 	"github.com/brushknight/agents-deck/backend/internal/application/devices"
 	"github.com/brushknight/agents-deck/backend/internal/domain/access"
+	"github.com/brushknight/agents-deck/backend/internal/domain/throttle"
 	"github.com/brushknight/agents-deck/backend/internal/domain/workspace"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/filestore"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/pki"
@@ -65,10 +66,10 @@ type workspaceState struct {
 	notes map[string]MemberNote
 	// conflictAt: when a record refused for another CA was last audited,
 	// by name and writer (memberConflict).
-	conflictAt map[string]time.Time
+	conflictAt throttle.Every
 	// refetchAt: when a record last had the feed asked for again, by name
 	// (take).
-	refetchAt map[string]time.Time
+	refetchAt throttle.Every
 	sent      map[string]membersSent // machine → what this machine last sent it
 	intros    *introFile             // nil: not read yet (introduce.go)
 	wake      chan struct{}          // a new token to use (introduce.go)
@@ -341,14 +342,9 @@ func (m *Manager) merge(r workspace.Member, pinned string, linked map[string]boo
 		// At most one ask per name every RefetchEvery: a member sending
 		// records that come and go can't make every machine send its whole
 		// feed over and over.
-		now := m.clock()
-		if last, ok := m.refetchAt[r.Name]; ok && now.Sub(last) < RefetchEvery {
+		m.refetchAt.Period, m.refetchAt.Max = RefetchEvery, 4*workspace.MaxMembers
+		if !m.refetchAt.Allow(r.Name, m.clock()) {
 			newCA = false
-		} else {
-			if m.refetchAt == nil || len(m.refetchAt) >= 4*workspace.MaxMembers {
-				m.refetchAt = map[string]time.Time{}
-			}
-			m.refetchAt[r.Name] = now
 		}
 	}
 	return true, newCA, nil
@@ -658,18 +654,19 @@ var errRemovalOtherCA = errors.New("the removal names another CA than the one th
 // one the name has here (removal-conflict), at most once every
 // ConflictAuditEvery for each name and writer. wmu held.
 func (m *Manager) removalConflict(r workspace.Member) {
-	key := "removal\x00" + r.Name + "\x00" + r.AddedBy
-	now := m.clock()
-	if last, ok := m.conflictAt[key]; ok && now.Sub(last) < ConflictAuditEvery {
+	if !m.conflictAudit("removal\x00"+r.Name+"\x00"+r.AddedBy, m.clock()) {
 		return
 	}
-	if m.conflictAt == nil || len(m.conflictAt) >= 4*workspace.MaxMembers {
-		m.conflictAt = map[string]time.Time{}
-	}
-	m.conflictAt[key] = now
 	detail := "a removal by " + r.AddedBy + " names another CA for " + r.Name + " than the one it has here: refused"
 	m.audit(r.AddedBy, "removal-conflict", http.StatusConflict, detail)
 	log.Printf("node: %s", detail)
+}
+
+// conflictAudit says whether a refused record under key goes in the audit
+// log now: at most once every ConflictAuditEvery. wmu held.
+func (m *Manager) conflictAudit(key string, now time.Time) bool {
+	m.conflictAt.Period, m.conflictAt.Max = ConflictAuditEvery, 4*workspace.MaxMembers
+	return m.conflictAt.Allow(key, now)
 }
 
 // ConflictAuditEvery is how often a record that would change a name's CA
@@ -680,19 +677,11 @@ const ConflictAuditEvery = 10 * time.Minute
 // one listed for its name (member-conflict), at most once every
 // ConflictAuditEvery for each name and writer. Called under wmu.
 func (m *Manager) memberConflict(r workspace.Member) {
-	key := r.Name + "\x00" + r.AddedBy
 	now := m.clock()
 	m.noteConflict(r, now)
-	if last, ok := m.conflictAt[key]; ok && now.Sub(last) < ConflictAuditEvery {
+	if !m.conflictAudit(r.Name+"\x00"+r.AddedBy, now) {
 		return
 	}
-	if m.conflictAt == nil {
-		m.conflictAt = map[string]time.Time{}
-	}
-	if len(m.conflictAt) >= 4*workspace.MaxMembers {
-		clear(m.conflictAt)
-	}
-	m.conflictAt[key] = now
 	detail := "a record by " + r.AddedBy + " gives " + r.Name + " another CA than the one listed here: refused, the first one stays"
 	m.audit(r.AddedBy, "member-conflict", http.StatusConflict, detail)
 	log.Printf("node: %s", detail)

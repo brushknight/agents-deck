@@ -35,6 +35,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/brushknight/agents-deck/backend/internal/domain/throttle"
 )
 
 const (
@@ -65,8 +67,8 @@ type lanState struct {
 	lanOwn    map[string]map[string]bool      // member → found addresses announced from that same IP
 	seen      map[string]SeenDeck             // name + " " + CA → that deck
 	strangers map[string]time.Time            // member name → impostor last logged
-	lanLogged map[string]time.Time            // member → "is on the LAN" last logged
-	lanWoke   map[string]time.Time            // member → last woken by the LAN
+	lanLogged throttle.Every                  // member → "is on the LAN" last logged
+	lanWoke   throttle.Every                  // member → last woken by the LAN
 	lanRecent map[string]time.Time            // announcement (name, CA, addresses) → last taken
 	lanIndex  map[string]lanMember            // the members as last read, by name
 	lanRead   time.Time                       // when lanIndex was read (zero: read again)
@@ -256,17 +258,11 @@ func (m *Manager) lanAdd(name, answered, source string, addrs []string, gone boo
 	return slices.DeleteFunc(added, func(a string) bool { _, ok := found[a]; return !ok })
 }
 
-// lanEvery: true at most once per every for key, noting it in *seen (whose
+// lanEvery: true at most once per every for key, noting it in seen (whose
 // keys are members, so it stays small). lanMu held.
-func (m *Manager) lanEvery(seen *map[string]time.Time, key string, every time.Duration, now time.Time) bool {
-	if *seen == nil {
-		*seen = map[string]time.Time{}
-	}
-	if at, ok := (*seen)[key]; ok && now.Sub(at) < every && now.Sub(at) >= 0 {
-		return false
-	}
-	(*seen)[key] = now
-	return true
+func (m *Manager) lanEvery(seen *throttle.Every, key string, every time.Duration, now time.Time) bool {
+	seen.Period = every
+	return seen.Allow(key, now)
 }
 
 // lanFor is where name was found on the LAN lately, the latest first.
