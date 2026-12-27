@@ -824,7 +824,7 @@ changes the CA of a name the list holds: one that names another CA is refused, w
 whether or not this machine is linked with that name, and the record kept first stays. An introduction
 so refused gets `409`; in a list sent over, the record is skipped. Either way the audit log says so
 (`"action": "member-conflict"`, at most once every 10 minutes for each name and writer), and the
-machines list shows the newest three for each name. Only a removed name comes back with another CA,
+machines list shows the newest five for each name. Only a removed name comes back with another CA,
 with a record marked fresh (see "Removal and leaving"). A record dated more than 5 minutes ahead of this machine's clock is refused too. For one
 name and CA, the member's own record wins over anyone else's (but not over a newer record from a join
 with a code), and otherwise the later record wins; a removal wins over every older record (see
@@ -838,10 +838,10 @@ member; it gives no access: only a node certificate does, from a join with a cod
 reach this machine` while one holds a token for it, and `member, not linked here yet` otherwise
 (`GET /local/machines` `"members"`). Under the list it says what this machine saw about a member's CA:
 `studio came back with another CA, introduced by evil (10:31)`, and `studio: evil sent a record with
-another CA for it, refused (10:31)`; the rows have them as `"returned": {"by", "caFingerprint",
-"wasCA", "at"}` and `"conflicts": [{"by", "caFingerprint", "at"}]`, and `"disputed"` (since when a
-name offered with two CAs gets no CA for the shared feed, see "Seals on the shared feed"), kept in
-`members.json` with the list.
+another CA for it, refused (10:31)`; the rows have them as `"returned": [{"by", "caFingerprint",
+"wasCA", "at"}]` and `"conflicts": [{"by", "caFingerprint", "at"}]`, the newest five of each, and
+`"disputed"` (since when a name offered with two CAs gets no CA for the shared feed, see "Seals on the
+shared feed"), kept in `members.json` with the list. A removal of the name doesn't erase them.
 
 **Removal and leaving.** Removing a machine X on member W writes a removal into W's member list: a
 record `{"name", "caFingerprint", "removed": true, "addedBy", "added", "sig"}` naming X and the CA it
@@ -852,7 +852,10 @@ record:
    and forgets X: X's device goes (W's certificate for X stops working at once), then its entry in
    `machines.json`, its agents and its introductions.
 2. Every member takes the removal only when it is signed by a machine it is linked with that holds
-   `admin` scope on it, or by X itself (X left). A machine narrowed to `act` can forget a machine on
+   `admin` scope on it, or by X itself (X left), and only when it names the CA X has there (the one
+   pinned for X, else the one in X's listed record): one naming another is refused, said in the audit
+   log (`"action": "removal-conflict"`). The member keeps the CA X had there, not the one the remover
+   wrote, to tell whether X comes back with another. A machine narrowed to `act` can forget a machine on
    its own side only; the others don't take its removal. A member that takes the removal does what W
    did: tells X, then forgets it. A member out of reach gets it with the list when it is back.
 3. The removal wins over every older record for X, so a member that hasn't heard yet can't bring X
@@ -883,7 +886,7 @@ that wrote the record, not proof of a code: no member can check that a code was 
 member with `admin` scope may write one. So a fresh record may bring a name back with another CA than
 the one it was removed with (a machine set up again joins so). Each member that takes such a record
 says so in the audit log (`"action": "member-returned-other-ca"`, naming the member that wrote it) and
-in `agentctl machines` until the name is removed again. A newer record without the mark
+in `agentctl machines`. A newer record without the mark
 (say, one a member wrote when it introduced X after a token join) loses to the removal. X's own record
 doesn't replace a newer fresh one (its clock may be behind), and X takes the clock of the member it
 joined from a hello before it writes its own record. Each member
@@ -1031,10 +1034,14 @@ introductions"). That CA is trust on first use: the first record this machine ta
 its CA, and a record never changes it, so a member that introduces a name before its real machine is
 known here can choose that name's CA until the two are linked. Every record that names another CA is
 refused and shown (`member-conflict`), and once a name it isn't linked with is offered with two CAs,
-it gets no CA from its record: what is written in its name is left out until this machine links with
-it, or an admin removes the name. That dispute is kept in `members.json` with the name, audited once
-(`"action": "feed-unknown"`), and shown by `agentctl machines` and `GET /local/machines`
-(`"disputed"`). So the entries of a machine the receiver can't reach still come in through the
+it is disputed: it gets no CA from its record, so what is written in its name is left out; every
+introduction token for the name is spent, and a join with one answers `409` ("this machine name is
+disputed: an admin here must resolve it"). Only an admin on this machine settles it: `agentctl
+machines resolve <name> --ca <fingerprint>` (`POST /local/machines/resolve {"name", "ca"}`) keeps the
+record with that CA and drops the other, and `agentctl machines remove <name>` removes the name.
+Linking, a removal from another machine and a restart don't. The dispute is kept in `members.json`
+with the name, audited once (`"action": "feed-unknown"`; a resolve is `"member-resolved"`), and shown
+by `agentctl machines` and `GET /local/machines` (`"disputed"`). So the entries of a machine the receiver can't reach still come in through the
 others. When a machine learns a new member (a join, or a member record with a new CA), every machine
 sends it everything again, so what it left out for not knowing the writer comes in; for a member
 record, at most once every 5 minutes for each name.

@@ -297,8 +297,16 @@ func (m *Manager) merge(r workspace.Member, pinned string, linked map[string]boo
 	if err != nil || !changed {
 		return false, false, err
 	}
-	if had && have.Removed && have.CAFingerprint != r.CAFingerprint {
-		m.returnedOtherCA(r, have)
+	if had && have.Removed {
+		// What it had here when it was removed; the removal's own word
+		// only when nothing was known here then.
+		was := m.notes[r.Name].RemovedWith
+		if was == "" {
+			was = have.CAFingerprint
+		}
+		if was != r.CAFingerprint {
+			m.returnedOtherCA(r, was)
+		}
 	}
 	if err := m.saveMembers(); err != nil {
 		log.Printf("node: %s not saved: %v", membersFile, briefErr(err))
@@ -328,9 +336,11 @@ const RefetchEvery = 5 * time.Minute
 // disputed marks a name this machine isn't linked with as offered with
 // another CA than its record's (a member-conflict): the shared feed takes
 // no CA from its record from then on (memberCAs), so what is written in
-// its name is left out until it is linked here. Kept in members.json
-// with the name: only linking with it (undispute) or removing it clears
-// it. Called under wmu.
+// its name is left out. Every token for the name is spent, and a join
+// with one is refused while it lasts (ServeJoin): a machine that got a
+// token before can't settle it by joining. Kept in members.json with the
+// name; only an admin here clears it (Resolve, or removing the name
+// here). Called under wmu.
 func (m *Manager) disputed(name string) {
 	m.loadMembers()
 	if _, ok := m.members[name]; !ok {
@@ -346,13 +356,80 @@ func (m *Manager) disputed(name string) {
 	if err := m.saveMembers(); err != nil {
 		log.Printf("node: %s not saved: %v", membersFile, briefErr(err))
 	}
-	detail := name + " was offered with two CAs: the shared feed leaves out what is written in its name until it is linked here"
+	f := m.loadIntros()
+	f.Issued = slices.DeleteFunc(f.Issued, func(t issued) bool { return t.Name == name })
+	f.Pending = slices.DeleteFunc(f.Pending, func(t introToken) bool { return t.Name == name })
+	if err := m.saveIntros(); err != nil {
+		log.Printf("node: introductions not saved: %v", briefErr(err))
+	}
+	detail := name + " was offered with two CAs: its tokens are spent, and the shared feed leaves out what is written in its name until an admin here resolves it (agentctl machines resolve " + name + " --ca <fingerprint>)"
 	m.audit(name, "feed-unknown", http.StatusConflict, detail)
 	log.Printf("node: %s", detail)
 }
 
-// undispute clears a name's dispute: this machine is linked with it now,
-// and checks it against the CA it pinned.
+// errDisputed: a token join for a disputed name.
+var errDisputed = errors.New("this machine name is disputed: an admin here must resolve it")
+
+// isDisputed says whether a name is disputed here (disputed).
+func (m *Manager) isDisputed(name string) bool {
+	m.wmu.Lock()
+	defer m.wmu.Unlock()
+	m.loadMembers()
+	return m.notes[name].Disputed != nil
+}
+
+// Resolve settles a disputed name (agentctl machines resolve): the record
+// with the CA whose fingerprint is ca stays, the other goes, and the
+// shared feed checks the name against that CA again. An admin here only:
+// nothing from another machine clears a dispute.
+func (m *Manager) Resolve(name, ca string) error {
+	if x, ok := m.Get(name); ok && x.CAFingerprint != ca {
+		return errorf("%s is linked here with the other CA: agentctl machines remove %s first", name, name)
+	}
+	m.wmu.Lock()
+	list := m.loadMembers()
+	n := m.notes[name]
+	if n.Disputed == nil {
+		m.wmu.Unlock()
+		return errorf("%s isn't disputed here", name)
+	}
+	keep, ok := list[name]
+	if !ok || keep.Removed {
+		m.wmu.Unlock()
+		return errorf("%s isn't listed here", name)
+	}
+	if keep.CAFingerprint != ca {
+		found := false
+		for _, c := range n.Conflicts {
+			if c.CAFingerprint == ca && c.Record != nil {
+				keep, found = *c.Record, true
+			}
+		}
+		if !found {
+			m.wmu.Unlock()
+			return errorf("no record of %s with CA %s here: agentctl machines lists the CAs it was offered with", name, ca)
+		}
+		list[name] = keep
+	}
+	n.Disputed = nil
+	n.Conflicts = slices.DeleteFunc(n.Conflicts, func(c Conflict) bool { return c.CAFingerprint != ca })
+	m.notes[name] = n
+	err := m.saveMembers()
+	m.wmu.Unlock()
+	if err != nil {
+		return err
+	}
+	m.audit(name, "member-resolved", http.StatusOK, name+" keeps CA "+ca+", chosen here; the other goes")
+	log.Printf("node: %s keeps CA %s, chosen here", name, ca)
+	if m.Feed != nil {
+		if err := m.Feed.Refetch(); err != nil {
+			log.Printf("node: the shared feed isn't asked for again after %s was resolved: %v", name, err)
+		}
+	}
+	return nil
+}
+
+// undispute clears a name's dispute: an admin here removed it.
 func (m *Manager) undispute(name string) {
 	m.wmu.Lock()
 	defer m.wmu.Unlock()
@@ -384,24 +461,30 @@ func (m *Manager) memberCAs() map[string]string {
 }
 
 // MemberNote is what this machine saw about a listed name, beyond its
-// record: shown by agentctl machines (GET /local/machines).
+// record: shown by agentctl machines (GET /local/machines). Its history
+// (Returned, Conflicts) stays when the name is removed; it goes only with
+// the name itself, once its removal is dropped from the list.
 type MemberNote struct {
-	// Returned: the name, removed, came back with another CA than the one
-	// it was removed with, on its introducer's word (a record marked
-	// fresh). Kept until it is removed again.
-	Returned *Returned `json:"returned,omitempty"`
+	// Returned: each time the name, removed, came back with another CA
+	// than the one it was removed with, on its introducer's word (a record
+	// marked fresh); the newest last, at most maxNoteHistory.
+	Returned []Returned `json:"returned,omitempty"`
 	// Conflicts: records refused for naming another CA than the listed
-	// one (member-conflict), the newest last, at most maxConflictNotes.
+	// one (member-conflict), the newest last, at most maxNoteHistory.
 	Conflicts []Conflict `json:"conflicts,omitempty"`
+	// RemovedWith: the CA fingerprint the name had here when its removal
+	// was taken (the one pinned for it, or its listed record's), not the
+	// one the remover wrote; "" when it wasn't known here.
+	RemovedWith string `json:"removedWith,omitempty"`
 	// Disputed: since when the name, not linked here, was offered with
 	// another CA than its record's: the shared feed takes no CA from its
-	// record (memberCAs). Kept until this machine links with it or it is
-	// removed.
+	// record (memberCAs). Only an admin here clears it (Resolve, or
+	// removing the name here).
 	Disputed *time.Time `json:"disputed,omitempty"`
 }
 
 func (n MemberNote) empty() bool {
-	return n.Returned == nil && len(n.Conflicts) == 0 && n.Disputed == nil
+	return len(n.Returned) == 0 && len(n.Conflicts) == 0 && n.RemovedWith == "" && n.Disputed == nil
 }
 
 // Returned: a removed name came back with another CA.
@@ -417,10 +500,13 @@ type Conflict struct {
 	By            string    `json:"by"`            // the machine that wrote the record
 	CAFingerprint string    `json:"caFingerprint"` // the CA it named
 	At            time.Time `json:"at"`            // when it was last refused
+	// Record: the record refused, kept so an admin here can choose its
+	// CA (Resolve).
+	Record *workspace.Member `json:"record,omitempty"`
 }
 
-// maxConflictNotes: the conflicts kept for each name.
-const maxConflictNotes = 3
+// maxNoteHistory: the comebacks and the conflicts kept for each name.
+const maxNoteHistory = 5
 
 // Notes is the notes on the listed names, by name.
 func (m *Manager) Notes() map[string]MemberNote {
@@ -429,7 +515,8 @@ func (m *Manager) Notes() map[string]MemberNote {
 	m.loadMembers()
 	out := make(map[string]MemberNote, len(m.notes))
 	for k, n := range m.notes {
-		out[k] = MemberNote{Returned: n.Returned, Conflicts: slices.Clone(n.Conflicts), Disputed: n.Disputed}
+		n.Returned, n.Conflicts = slices.Clone(n.Returned), slices.Clone(n.Conflicts)
+		out[k] = n
 	}
 	return out
 }
@@ -437,24 +524,21 @@ func (m *Manager) Notes() map[string]MemberNote {
 // returnedOtherCA notes and audits a removed name coming back with another
 // CA than the one it was removed with (member-returned-other-ca). "Fresh"
 // is the introducer's word: no join code is redeemed here. wmu held.
-func (m *Manager) returnedOtherCA(r, removal workspace.Member) {
+func (m *Manager) returnedOtherCA(r workspace.Member, was string) {
 	m.loadMembers()
 	n := m.notes[r.Name]
-	n.Returned = &Returned{By: r.AddedBy, CAFingerprint: r.CAFingerprint, WasCA: removal.CAFingerprint, At: m.clock().UTC()}
+	n.Returned = append(n.Returned, Returned{By: r.AddedBy, CAFingerprint: r.CAFingerprint, WasCA: was, At: m.clock().UTC()})
+	if len(n.Returned) > maxNoteHistory {
+		n.Returned = n.Returned[len(n.Returned)-maxNoteHistory:]
+	}
 	m.notes[r.Name] = n
 	detail := r.Name + " came back with another CA than it was removed with, introduced by " + r.AddedBy
 	m.audit(r.AddedBy, "member-returned-other-ca", http.StatusOK, detail)
 	log.Printf("node: %s", detail)
 }
 
-// clearNote drops what was noted about a name (removed again). wmu held.
-func (m *Manager) clearNote(name string) {
-	m.loadMembers()
-	delete(m.notes, name)
-}
-
 // noteConflict keeps a refused record's writer and CA in its name's notes
-// (the newest maxConflictNotes), saved with the list. wmu held.
+// (the newest maxNoteHistory), saved with the list. wmu held.
 func (m *Manager) noteConflict(r workspace.Member, now time.Time) {
 	m.loadMembers()
 	if _, ok := m.members[r.Name]; !ok {
@@ -464,9 +548,10 @@ func (m *Manager) noteConflict(r workspace.Member, now time.Time) {
 	n.Conflicts = slices.DeleteFunc(n.Conflicts, func(c Conflict) bool {
 		return c.By == r.AddedBy && c.CAFingerprint == r.CAFingerprint
 	})
-	n.Conflicts = append(n.Conflicts, Conflict{By: r.AddedBy, CAFingerprint: r.CAFingerprint, At: now.UTC()})
-	if len(n.Conflicts) > maxConflictNotes {
-		n.Conflicts = n.Conflicts[len(n.Conflicts)-maxConflictNotes:]
+	rec := r
+	n.Conflicts = append(n.Conflicts, Conflict{By: r.AddedBy, CAFingerprint: r.CAFingerprint, At: now.UTC(), Record: &rec})
+	if len(n.Conflicts) > maxNoteHistory {
+		n.Conflicts = n.Conflicts[len(n.Conflicts)-maxNoteHistory:]
 	}
 	m.notes[r.Name] = n
 	if err := m.saveMembers(); err != nil {
@@ -485,10 +570,33 @@ func (m *Manager) takeRemoval(r workspace.Member) (bool, error) {
 	if r.Added.Before(m.removedHorizon()) {
 		return false, nil // pruned here already
 	}
+	pinned := ""
+	if x, ok := m.Get(r.Name); ok {
+		pinned = x.CAFingerprint
+	}
 	m.wmu.Lock()
-	changed, err := workspace.Merge(m.loadMembers(), r, "")
+	list := m.loadMembers()
+	// The CA the name has here: the one pinned for it, else its listed
+	// record's, else the one it was removed with before. A removal that
+	// names another is refused: the remover doesn't get to say what CA
+	// the name had.
+	known := pinned
+	if have, ok := list[r.Name]; known == "" && ok && !have.Removed {
+		known = have.CAFingerprint
+	}
+	if known == "" {
+		known = m.notes[r.Name].RemovedWith
+	}
+	if known != "" && r.CAFingerprint != known {
+		m.removalConflict(r)
+		m.wmu.Unlock()
+		return false, errRemovalOtherCA
+	}
+	changed, err := workspace.Merge(list, r, "")
 	if changed {
-		m.clearNote(r.Name) // removed: what was noted about it goes
+		n := m.notes[r.Name]
+		n.RemovedWith = known
+		m.notes[r.Name] = n
 		if err := m.saveMembers(); err != nil {
 			log.Printf("node: %s not saved: %v", membersFile, briefErr(err))
 		}
@@ -504,6 +612,28 @@ func (m *Manager) takeRemoval(r workspace.Member) (bool, error) {
 	}
 	m.wakeAll()
 	return true, nil
+}
+
+// errRemovalOtherCA: a removal naming another CA than the one the name
+// has here.
+var errRemovalOtherCA = errors.New("the removal names another CA than the one this machine has for that name")
+
+// removalConflict audits a removal refused for naming another CA than the
+// one the name has here (removal-conflict), at most once every
+// ConflictAuditEvery for each name and writer. wmu held.
+func (m *Manager) removalConflict(r workspace.Member) {
+	key := "removal\x00" + r.Name + "\x00" + r.AddedBy
+	now := m.clock()
+	if last, ok := m.conflictAt[key]; ok && now.Sub(last) < ConflictAuditEvery {
+		return
+	}
+	if m.conflictAt == nil || len(m.conflictAt) >= 4*workspace.MaxMembers {
+		m.conflictAt = map[string]time.Time{}
+	}
+	m.conflictAt[key] = now
+	detail := "a removal by " + r.AddedBy + " names another CA for " + r.Name + " than the one it has here: refused"
+	m.audit(r.AddedBy, "removal-conflict", http.StatusConflict, detail)
+	log.Printf("node: %s", detail)
 }
 
 // ConflictAuditEvery is how often a record that would change a name's CA

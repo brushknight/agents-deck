@@ -1,6 +1,7 @@
 package node
 
 import (
+	"context"
 	"os"
 	"path/filepath"
 	"strings"
@@ -9,9 +10,11 @@ import (
 
 	"github.com/brushknight/agents-deck/backend/internal/application/devices"
 	"github.com/brushknight/agents-deck/backend/internal/application/services/feed"
+	"github.com/brushknight/agents-deck/backend/internal/domain/access"
 	"github.com/brushknight/agents-deck/backend/internal/domain/clock"
 	"github.com/brushknight/agents-deck/backend/internal/domain/replica"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/feeddb"
+	"github.com/brushknight/agents-deck/backend/internal/infrastructure/filestore"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/pki"
 )
 
@@ -243,44 +246,89 @@ func TestFeedCAsNoneForADisputedName(t *testing.T) {
 	if _, ok := again.feedCAs()["studio"]; ok || again.Notes()["studio"].Disputed == nil {
 		t.Fatal("the dispute is lost on restart")
 	}
-	// Linked: its pinned CA counts again, and the dispute goes.
+	// Linked: its pinned CA counts, but the dispute stays until an admin
+	// here resolves it.
 	if err := attic.put(Machine{Name: "studio", CA: string(studio.CA.PEM), CAFingerprint: studio.CA.Fingerprint()}); err != nil {
 		t.Fatal(err)
 	}
 	if attic.feedCAs()["studio"] != string(studio.CA.PEM) {
 		t.Error("studio linked: its pinned CA isn't used")
 	}
-	if attic.Notes()["studio"].Disputed != nil {
-		t.Error("studio linked: still disputed")
+	if attic.Notes()["studio"].Disputed == nil {
+		t.Error("linking cleared the dispute")
 	}
 }
 
-// A dispute goes when the name is removed here.
-func TestFeedDisputeGoesWithARemoval(t *testing.T) {
-	attic, garage, evil, studio := sealedNamed(t, "attic"), sealedNamed(t, "garage"), sealedNamed(t, "evil"), sealedNamed(t, "studio")
-	fake := sealedNamed(t, "studio")
-	for _, x := range []*Manager{garage, evil} {
-		if err := attic.put(Machine{Name: x.Name, CA: string(x.CA.PEM), CAFingerprint: x.CA.Fingerprint()}); err != nil {
+// A dispute goes only by an admin here: removing the name here, or
+// choosing its CA (Resolve). A removal from another machine leaves it.
+func TestFeedDisputeOnlyAnAdminHereSettles(t *testing.T) {
+	setup := func(t *testing.T) (attic, garage, studio, fake *Manager) {
+		attic, garage, evil, studio := sealedNamed(t, "attic"), sealedNamed(t, "garage"), sealedNamed(t, "evil"), sealedNamed(t, "studio")
+		fake = sealedNamed(t, "studio")
+		attic.Devices = &devices.Registry{Path: filepath.Join(attic.Dir, "devices.json"), Files: filestore.JSON{}}
+		for _, x := range []*Manager{garage, evil} {
+			if err := attic.put(Machine{Name: x.Name, CA: string(x.CA.PEM), CAFingerprint: x.CA.Fingerprint()}); err != nil {
+				t.Fatal(err)
+			}
+			if err := attic.Devices.AddNode(x.Name, access.Admin, "0"+x.Name, x.CA.Fingerprint(), x.CA.Fingerprint()); err != nil {
+				t.Fatal(err)
+			}
+		}
+		fr, _ := evil.record("studio", string(fake.CA.PEM), nil, false) // first: trust on first use
+		_, _ = attic.takeMember(fr)
+		time.Sleep(5 * time.Millisecond)
+		r, _ := garage.record("studio", string(studio.CA.PEM), nil, false)
+		_, _ = attic.takeMember(r)
+		if attic.Notes()["studio"].Disputed == nil {
+			t.Fatal("setup: not disputed")
+		}
+		return attic, garage, studio, fake
+	}
+
+	t.Run("a removal from another machine leaves it", func(t *testing.T) {
+		attic, garage, _, fake := setup(t)
+		rm, err := garage.removal("studio", fake.CA.Fingerprint())
+		if err != nil {
 			t.Fatal(err)
 		}
-	}
-	r, _ := garage.record("studio", string(studio.CA.PEM), nil, false)
-	fr, _ := evil.record("studio", string(fake.CA.PEM), nil, false)
-	_, _ = attic.takeMember(r)
-	_, _ = attic.takeMember(fr)
-	if attic.Notes()["studio"].Disputed == nil {
-		t.Fatal("setup: not disputed")
-	}
-	rm, err := attic.removal("studio", studio.CA.Fingerprint())
-	if err != nil {
-		t.Fatal(err)
-	}
-	if ok, err := attic.takeMember(rm); !ok || err != nil {
-		t.Fatalf("attic's removal of studio: %v %v", ok, err)
-	}
-	if _, ok := attic.Notes()["studio"]; ok {
-		t.Error("removed: the dispute is still noted")
-	}
+		if ok, err := attic.takeMember(rm); !ok || err != nil {
+			t.Fatalf("garage's removal: %v %v", ok, err)
+		}
+		if attic.Notes()["studio"].Disputed == nil {
+			t.Error("a removal from another machine cleared the dispute")
+		}
+	})
+	t.Run("removed here", func(t *testing.T) {
+		attic, _, _, _ := setup(t)
+		if _, err := attic.Remove(context.Background(), "studio"); err != nil {
+			t.Fatal(err)
+		}
+		if attic.Notes()["studio"].Disputed != nil {
+			t.Error("removed here: still disputed")
+		}
+	})
+	t.Run("resolved here", func(t *testing.T) {
+		attic, _, studio, fake := setup(t)
+		if err := attic.Resolve("studio", "no-such-fingerprint"); err == nil {
+			t.Fatal("resolved to a CA it was never offered with")
+		}
+		if err := attic.Resolve("studio", studio.CA.Fingerprint()); err != nil {
+			t.Fatal(err)
+		}
+		if attic.feedCAs()["studio"] != string(studio.CA.PEM) {
+			t.Error("resolved: studio isn't checked against the CA chosen")
+		}
+		n := attic.Notes()["studio"]
+		if n.Disputed != nil {
+			t.Error("resolved: still disputed")
+		}
+		for _, r := range attic.Members() {
+			if r.Name == "studio" && r.CAFingerprint != studio.CA.Fingerprint() {
+				t.Errorf("resolved: the record kept has CA %s, not the one chosen", r.CAFingerprint)
+			}
+		}
+		_ = fake
+	})
 }
 
 // A record that gives a name a new CA asks for the feed again at most
