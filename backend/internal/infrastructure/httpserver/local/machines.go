@@ -34,9 +34,9 @@ type MemberRow struct {
 	State   string `json:"state"`
 	By      string `json:"by,omitempty"`      // who introduced it ("joining", "expected")
 	AddedBy string `json:"addedBy,omitempty"` // whose record this machine holds
-	// Returned: it came back with another CA after it was removed, on
-	// its introducer's word; Conflicts: records refused for naming another
-	// CA for it (node.MemberNote).
+	// Returned: each time it came back with another CA after it was
+	// removed, on its introducer's word; Conflicts: records refused for
+	// naming another CA for it; the newest five of each (node.MemberNote).
 	node.MemberNote
 }
 

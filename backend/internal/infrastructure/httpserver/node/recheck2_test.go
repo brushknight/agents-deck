@@ -100,7 +100,7 @@ func TestRC2RemoveThenReintroduceWithoutACode(t *testing.T) {
 		t.Fatalf("studio didn't come back (code %d)", code)
 	}
 	n := attic.Notes()["studio"]
-	if n.Returned == nil || n.Returned.By != "evil" || n.Returned.WasCA != studioFP {
+	if len(n.Returned) != 1 || n.Returned[0].By != "evil" || n.Returned[0].WasCA != studioFP {
 		t.Errorf("COMEBACK not noted for the machines list: %+v", n.Returned)
 	}
 	b, _ := os.ReadFile(attic.Audit.Path)
@@ -109,7 +109,7 @@ func TestRC2RemoveThenReintroduceWithoutACode(t *testing.T) {
 	}
 	// Kept in members.json: a restart still shows it.
 	again := &Manager{Name: "attic", CA: attic.CA, Path: attic.Path}
-	if again.Notes()["studio"].Returned == nil {
+	if len(again.Notes()["studio"].Returned) == 0 {
 		t.Error("the note is lost on restart")
 	}
 }

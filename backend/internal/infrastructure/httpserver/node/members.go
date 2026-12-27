@@ -274,8 +274,16 @@ func (m *Manager) take(r workspace.Member, unlessRemoved bool) (bool, error) {
 	if err != nil || !changed {
 		return false, err
 	}
-	if had && have.Removed && have.CAFingerprint != r.CAFingerprint {
-		m.returnedOtherCA(r, have)
+	if had && have.Removed {
+		// What it had here when it was removed; the removal's own word
+		// only when nothing was known here then.
+		was := m.notes[r.Name].RemovedWith
+		if was == "" {
+			was = have.CAFingerprint
+		}
+		if was != r.CAFingerprint {
+			m.returnedOtherCA(r, was)
+		}
 	}
 	if err := m.saveMembers(); err != nil {
 		log.Printf("node: %s not saved: %v", membersFile, briefErr(err))
@@ -284,18 +292,26 @@ func (m *Manager) take(r workspace.Member, unlessRemoved bool) (bool, error) {
 }
 
 // MemberNote is what this machine saw about a listed name, beyond its
-// record: shown by agentctl machines (GET /local/machines).
+// record: shown by agentctl machines (GET /local/machines). Its history
+// (Returned, Conflicts) stays when the name is removed; it goes only with
+// the name itself, once its removal is dropped from the list.
 type MemberNote struct {
-	// Returned: the name, removed, came back with another CA than the one
-	// it was removed with, on its introducer's word (a record marked
-	// fresh). Kept until it is removed again.
-	Returned *Returned `json:"returned,omitempty"`
+	// Returned: each time the name, removed, came back with another CA
+	// than the one it was removed with, on its introducer's word (a record
+	// marked fresh); the newest last, at most maxNoteHistory.
+	Returned []Returned `json:"returned,omitempty"`
 	// Conflicts: records refused for naming another CA than the listed
-	// one (member-conflict), the newest last, at most maxConflictNotes.
+	// one (member-conflict), the newest last, at most maxNoteHistory.
 	Conflicts []Conflict `json:"conflicts,omitempty"`
+	// RemovedWith: the CA fingerprint the name had here when its removal
+	// was taken (the one pinned for it, or its listed record's), not the
+	// one the remover wrote; "" when it wasn't known here.
+	RemovedWith string `json:"removedWith,omitempty"`
 }
 
-func (n MemberNote) empty() bool { return n.Returned == nil && len(n.Conflicts) == 0 }
+func (n MemberNote) empty() bool {
+	return len(n.Returned) == 0 && len(n.Conflicts) == 0 && n.RemovedWith == ""
+}
 
 // Returned: a removed name came back with another CA.
 type Returned struct {
@@ -312,8 +328,8 @@ type Conflict struct {
 	At            time.Time `json:"at"`            // when it was last refused
 }
 
-// maxConflictNotes: the conflicts kept for each name.
-const maxConflictNotes = 3
+// maxNoteHistory: the comebacks and the conflicts kept for each name.
+const maxNoteHistory = 5
 
 // Notes is the notes on the listed names, by name.
 func (m *Manager) Notes() map[string]MemberNote {
@@ -322,7 +338,8 @@ func (m *Manager) Notes() map[string]MemberNote {
 	m.loadMembers()
 	out := make(map[string]MemberNote, len(m.notes))
 	for k, n := range m.notes {
-		out[k] = MemberNote{Returned: n.Returned, Conflicts: slices.Clone(n.Conflicts)}
+		n.Returned, n.Conflicts = slices.Clone(n.Returned), slices.Clone(n.Conflicts)
+		out[k] = n
 	}
 	return out
 }
@@ -330,24 +347,21 @@ func (m *Manager) Notes() map[string]MemberNote {
 // returnedOtherCA notes and audits a removed name coming back with another
 // CA than the one it was removed with (member-returned-other-ca). "Fresh"
 // is the introducer's word: no join code is redeemed here. wmu held.
-func (m *Manager) returnedOtherCA(r, removal workspace.Member) {
+func (m *Manager) returnedOtherCA(r workspace.Member, was string) {
 	m.loadMembers()
 	n := m.notes[r.Name]
-	n.Returned = &Returned{By: r.AddedBy, CAFingerprint: r.CAFingerprint, WasCA: removal.CAFingerprint, At: m.clock().UTC()}
+	n.Returned = append(n.Returned, Returned{By: r.AddedBy, CAFingerprint: r.CAFingerprint, WasCA: was, At: m.clock().UTC()})
+	if len(n.Returned) > maxNoteHistory {
+		n.Returned = n.Returned[len(n.Returned)-maxNoteHistory:]
+	}
 	m.notes[r.Name] = n
 	detail := r.Name + " came back with another CA than it was removed with, introduced by " + r.AddedBy
 	m.audit(r.AddedBy, "member-returned-other-ca", http.StatusOK, detail)
 	log.Printf("node: %s", detail)
 }
 
-// clearNote drops what was noted about a name (removed again). wmu held.
-func (m *Manager) clearNote(name string) {
-	m.loadMembers()
-	delete(m.notes, name)
-}
-
 // noteConflict keeps a refused record's writer and CA in its name's notes
-// (the newest maxConflictNotes), saved with the list. wmu held.
+// (the newest maxNoteHistory), saved with the list. wmu held.
 func (m *Manager) noteConflict(r workspace.Member, now time.Time) {
 	m.loadMembers()
 	if _, ok := m.members[r.Name]; !ok {
@@ -358,8 +372,8 @@ func (m *Manager) noteConflict(r workspace.Member, now time.Time) {
 		return c.By == r.AddedBy && c.CAFingerprint == r.CAFingerprint
 	})
 	n.Conflicts = append(n.Conflicts, Conflict{By: r.AddedBy, CAFingerprint: r.CAFingerprint, At: now.UTC()})
-	if len(n.Conflicts) > maxConflictNotes {
-		n.Conflicts = n.Conflicts[len(n.Conflicts)-maxConflictNotes:]
+	if len(n.Conflicts) > maxNoteHistory {
+		n.Conflicts = n.Conflicts[len(n.Conflicts)-maxNoteHistory:]
 	}
 	m.notes[r.Name] = n
 	if err := m.saveMembers(); err != nil {
@@ -378,10 +392,33 @@ func (m *Manager) takeRemoval(r workspace.Member) (bool, error) {
 	if r.Added.Before(m.removedHorizon()) {
 		return false, nil // pruned here already
 	}
+	pinned := ""
+	if x, ok := m.Get(r.Name); ok {
+		pinned = x.CAFingerprint
+	}
 	m.wmu.Lock()
-	changed, err := workspace.Merge(m.loadMembers(), r, "")
+	list := m.loadMembers()
+	// The CA the name has here: the one pinned for it, else its listed
+	// record's, else the one it was removed with before. A removal that
+	// names another is refused: the remover doesn't get to say what CA
+	// the name had.
+	known := pinned
+	if have, ok := list[r.Name]; known == "" && ok && !have.Removed {
+		known = have.CAFingerprint
+	}
+	if known == "" {
+		known = m.notes[r.Name].RemovedWith
+	}
+	if known != "" && r.CAFingerprint != known {
+		m.removalConflict(r)
+		m.wmu.Unlock()
+		return false, errRemovalOtherCA
+	}
+	changed, err := workspace.Merge(list, r, "")
 	if changed {
-		m.clearNote(r.Name) // removed: what was noted about it goes
+		n := m.notes[r.Name]
+		n.RemovedWith = known
+		m.notes[r.Name] = n
 		if err := m.saveMembers(); err != nil {
 			log.Printf("node: %s not saved: %v", membersFile, briefErr(err))
 		}
@@ -397,6 +434,28 @@ func (m *Manager) takeRemoval(r workspace.Member) (bool, error) {
 	}
 	m.wakeAll()
 	return true, nil
+}
+
+// errRemovalOtherCA: a removal naming another CA than the one the name
+// has here.
+var errRemovalOtherCA = errors.New("the removal names another CA than the one this machine has for that name")
+
+// removalConflict audits a removal refused for naming another CA than the
+// one the name has here (removal-conflict), at most once every
+// ConflictAuditEvery for each name and writer. wmu held.
+func (m *Manager) removalConflict(r workspace.Member) {
+	key := "removal\x00" + r.Name + "\x00" + r.AddedBy
+	now := m.clock()
+	if last, ok := m.conflictAt[key]; ok && now.Sub(last) < ConflictAuditEvery {
+		return
+	}
+	if m.conflictAt == nil || len(m.conflictAt) >= 4*workspace.MaxMembers {
+		m.conflictAt = map[string]time.Time{}
+	}
+	m.conflictAt[key] = now
+	detail := "a removal by " + r.AddedBy + " names another CA for " + r.Name + " than the one it has here: refused"
+	m.audit(r.AddedBy, "removal-conflict", http.StatusConflict, detail)
+	log.Printf("node: %s", detail)
 }
 
 // ConflictAuditEvery is how often a record that would change a name's CA
