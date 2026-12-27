@@ -165,8 +165,9 @@ type Machine struct {
 	Agents    int  // agents running on it now, as known here
 }
 
-// NotHere says a rule's machine isn't one of the workspace's machines.
-func NotHere(machine string) string { return machine + " is not in this workspace" }
+// NotHere says this machine doesn't know a rule's machine (it may be a
+// member this machine hasn't met yet).
+func NotHere(machine string) string { return machine + " is not known to this machine" }
 
 // Choice is where an agent starts and why.
 type Choice struct {
@@ -198,7 +199,7 @@ func Choose(project string, tags []string, r Rules, ms []Machine) (Choice, error
 			self = m
 		}
 	}
-	var unknown []string // rules naming a machine not in the workspace
+	var unknown []string // rules naming a machine this one doesn't know
 	var passed []string  // preferred machines out of reach, as the reason names them
 	pass := func(m Machine, rule string) {
 		w := m.Name + " (" + rule + ") is out of reach"

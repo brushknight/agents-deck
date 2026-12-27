@@ -147,8 +147,9 @@ the project index), so a change made on another machine redraws the screens here
 Which placement rules a machine trusts is never on the feed: it is in `placement-trust.json` in its data
 folder (each rule's stamp and the hash of its value when this machine wrote or confirmed it), since a
 stamp's machine name is what the writer says and isn't verified until entries are signed. A machine leaving
-the workspace removes no rule from the feed; a rule naming a machine that isn't there never matches,
-and a person removes such rules (`agentctl machines start-on --drop-unknown`).
+the workspace removes no rule from the feed; a rule naming a machine this machine doesn't know never
+matches here, and only a person removes a rule, naming it as shown (`agentctl machines start-on --drop
+<rule>`).
 
 - **Map tiles rank before they are timed.** A spot placed by hand (`hand`) or laid out by Tidy up
   (`laid`), and a removed one, rank 2 (only the agent's own machine removes a spot: `save` and Tidy

@@ -419,18 +419,17 @@ func (p *placementFake) ConfirmRules(want []placement.Confirm) ([]string, []plac
 }
 
 func (p *placementFake) Placement() placement.Rules { return p.r }
-func (p *placementFake) DropUnknownRules(known []string) ([]string, error) {
+func (p *placementFake) DropRules(want []placement.Confirm) ([]string, []placement.Skipped, error) {
 	var got []string
-	if p.r.Default != "" && !slices.Contains(known, p.r.Default) {
-		p.r.Default, got = "", append(got, "startOn")
-	}
-	for t, m := range p.r.Tags {
-		if !slices.Contains(known, m) {
-			delete(p.r.Tags, t)
-			got = append(got, "startByTag/"+t)
+	for _, c := range want {
+		if c.Rule == "startOn" {
+			p.r.Default = ""
+		} else {
+			delete(p.r.Tags, strings.TrimPrefix(c.Rule, "startByTag/"))
 		}
+		got = append(got, c.Rule)
 	}
-	return got, nil
+	return got, nil, nil
 }
 func (p *placementFake) SetStartOn(m string) error { p.r.Default = m; return nil }
 func (p *placementFake) SetStartTag(t, m string) error {
@@ -516,34 +515,30 @@ func TestPlacementSettingsWholeAndWriters(t *testing.T) {
 	}
 }
 
-// A rule naming a machine not in the workspace says so plainly; dropping
-// such rules is a PATCH a person sends, and only those go. Not knowing the
-// workspace's machines drops nothing.
+// A rule naming a machine this one doesn't know says so plainly; a rule
+// goes only when a PATCH names it.
 func TestPlacementUnknownMachineRules(t *testing.T) {
 	s, _, _, _ := rig()
 	p := &placementFake{r: placement.Rules{Default: "home-1", Tags: map[string]string{"ios": "home-1", "web": "attic"}}}
-	machines := []string{"studio", "attic"}
-	s.Placement, s.Machines = p, func() []string { return machines }
-	st := s.Now()
+	s.Placement, s.Machines = p, func() []string { return []string{"studio", "attic"} }
 	notes := map[string]string{}
-	for _, r := range st.StartRules {
+	for _, r := range s.Now().StartRules {
 		notes[r.Rule] = r.Note
 	}
-	if notes["startOn"] != "home-1 is not in this workspace: this rule never matches" || notes["startByTag/web"] != "" {
+	if notes["startOn"] != "home-1 is not known to this machine: this rule never matches here" || notes["startByTag/web"] != "" {
 		t.Fatalf("notes: %v", notes)
 	}
-	res, err := patch(s, `{"dropUnknownStartRules":true}`)
+	res, err := patch(s, `{"dropStartRules":[{"rule":"startByTag/ios","stamp":{}}]}`)
 	if err != nil {
 		t.Fatal(err)
 	}
-	got, _ := res["dropped"].([]string)
-	slices.Sort(got)
-	if !slices.Equal(got, []string{"startByTag/ios", "startOn"}) || p.r.Tags["web"] != "attic" || p.r.Default != "" {
+	if got, _ := res["dropped"].([]string); !slices.Equal(got, []string{"startByTag/ios"}) || p.r.Default != "home-1" || p.r.Tags["web"] != "attic" {
 		t.Fatalf("dropped %v, left %+v", res["dropped"], p.r)
 	}
-	p.r.Tags["ios"] = "home-1"
-	machines = nil
-	if _, err := patch(s, `{"dropUnknownStartRules":true}`); err == nil || p.r.Tags["ios"] != "home-1" {
-		t.Fatalf("no machines known: %v, %+v", err, p.r)
+	if _, err := patch(s, `{"dropUnknownStartRules":true}`); err == nil {
+		t.Log("an unknown key is ignored, as every other")
+	}
+	if p.r.Default != "home-1" {
+		t.Fatalf("a bulk drop ran: %+v", p.r)
 	}
 }

@@ -196,6 +196,37 @@ func (s *Settings) ConfirmRules(want []placement.Confirm) (confirmed []string, s
 	})
 }
 
+// DropRules removes each rule given that still has the stamp it was shown
+// with (agentctl machines start-on --drop), and names the ones it skipped:
+// one written again since, or gone. Only rules a person named go: no
+// machine decides by itself that a rule's machine is gone, since a machine
+// may not know every member of the workspace.
+func (s *Settings) DropRules(want []placement.Confirm) (dropped []string, skipped []placement.Skipped, err error) {
+	all, err := s.feed.ListStamped(CollSettings)
+	if err != nil {
+		return nil, nil, err
+	}
+	var ops []feed.Op
+	for _, c := range want {
+		st, ok := all[c.Rule]
+		switch {
+		case !isRule(c.Rule):
+			skipped = append(skipped, placement.Skipped{Rule: c.Rule, Why: "not a placement rule"})
+		case !ok:
+			skipped = append(skipped, placement.Skipped{Rule: c.Rule, Why: "it is gone"})
+		case st.Stamp != c.Stamp:
+			skipped = append(skipped, placement.Skipped{Rule: c.Rule, Why: "it was written again since it was shown: look at it again"})
+		default:
+			ops = append(ops, feed.DeleteOp(CollSettings, c.Rule))
+			dropped = append(dropped, c.Rule)
+		}
+	}
+	if len(ops) == 0 {
+		return dropped, skipped, nil
+	}
+	return dropped, skipped, s.feed.Do(ops...)
+}
+
 // ConfirmPlacement confirms every rule as it is now (for tests and a
 // caller that has just shown them all), and gives how many it trusted
 // that it didn't before.

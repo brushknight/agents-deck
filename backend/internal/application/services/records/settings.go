@@ -66,10 +66,9 @@ func (s *Settings) SetOnAway(v string) error {
 	return s.feed.Do(feed.PutOp(CollSettings, SettingOnAway, v))
 }
 
-// placementRuleOps are the writes that take the machines picked out of
-// the placement rules (to "": the rule goes) or move them to another name:
-// for a rename (Rename) and for dropping rules that name no machine of the
-// workspace (DropUnknownRules). It gives the rules' keys too.
+// placementRuleOps are the writes that move the placement rules naming
+// the machines picked to another name (a rename, Rename), or take them out
+// (to ""). It gives the rules' keys too.
 func placementRuleOps(f Feed, pick func(machine string) bool, to string) ([]feed.Op, []string, error) {
 	all, err := f.List(CollSettings)
 	if err != nil {
@@ -91,20 +90,6 @@ func placementRuleOps(f Feed, pick func(machine string) bool, to string) ([]feed
 	}
 	slices.Sort(keys)
 	return ops, keys, nil
-}
-
-// DropUnknownRules removes the placement rules that send agents to a
-// machine not in known (the workspace's machines as this one knows them),
-// and gives their keys. Only a person asks for it (agentctl machines
-// start-on --drop-unknown): a machine leaving or forgotten drops no rule,
-// since every machine forgets at its own time, and a rule naming a
-// machine that isn't there never matches anyway.
-func (s *Settings) DropUnknownRules(known []string) ([]string, error) {
-	ops, keys, err := placementRuleOps(s.feed, func(m string) bool { return !slices.Contains(known, m) }, "")
-	if err != nil || len(keys) == 0 {
-		return keys, err
-	}
-	return keys, s.feed.Do(ops...)
 }
 
 // ErrPlacement: a placement setting that isn't a machine's name or a tag.

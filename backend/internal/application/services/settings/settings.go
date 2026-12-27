@@ -147,9 +147,9 @@ type StartRule struct {
 	// a folder here. Any other rule only moves starts of projects with no
 	// folder here.
 	Confirmed bool `json:"confirmed"`
-	// Unknown: the machine it names isn't in the workspace now, so it
-	// never matches; Note says so in words ("home-1 is not in this
-	// workspace: this rule never matches").
+	// Unknown: this machine doesn't know the machine it names (it may be
+	// a member this machine hasn't met yet), so here it never matches;
+	// Note says so in words.
 	Unknown bool   `json:"unknown,omitempty"`
 	Note    string `json:"note,omitempty"`
 }
@@ -247,7 +247,7 @@ func (s *Service) startRules(r placement.Rules) []StartRule {
 			out.Rule = "startByTag/" + tag
 		}
 		if out.Unknown {
-			out.Note = placement.NotHere(m) + ": this rule never matches"
+			out.Note = placement.NotHere(m) + ": this rule never matches here"
 		}
 		if w, ok := r.Writers[tag]; ok && w.Machine != "" {
 			out.By, out.Confirmed, out.Stamp = w.Machine, w.Trusted, w.Stamp

@@ -40,11 +40,11 @@ type Patch struct {
 	// stamp from startRules); one written again since is skipped
 	// (agentctl machines start-on --confirm).
 	ConfirmStartRules []placement.Confirm `json:"confirmStartRules"`
-	// DropUnknownStartRules: remove the rules that name a machine this
-	// machine doesn't know in the workspace (agentctl machines start-on
-	// --drop-unknown). Forgetting a machine never removes them by itself.
-	DropUnknownStartRules bool           `json:"dropUnknownStartRules"`
-	Magic                 *devices.Magic `json:"magic"` // the whole setting
+	// DropStartRules: remove these rules, each as it was shown (its stamp
+	// from startRules); one written again since is skipped (agentctl
+	// machines start-on --drop). Nothing removes rules by itself.
+	DropStartRules []placement.Confirm `json:"dropStartRules"`
+	Magic          *devices.Magic      `json:"magic"` // the whole setting
 	// CPUGuard: the keys given change ({"hold": false}), the others stay.
 	CPUGuard json.RawMessage `json:"cpuGuard"`
 	Wifi     *struct {
@@ -87,10 +87,10 @@ func (s *Service) Patch(_ context.Context, c settingspatch.SettingsPatchCommand)
 	case p.OnAway != nil && s.Workspace == nil && s.WorkspaceOff != "":
 		return nil, refuse(503, "onAway can't be changed now: "+s.WorkspaceOff)
 	}
-	if len(p.ConfirmStartRules) > placement.MaxTags+1 {
-		return nil, refuse(400, "more rules to confirm than a workspace has")
+	if len(p.ConfirmStartRules) > placement.MaxTags+1 || len(p.DropStartRules) > placement.MaxTags+1 {
+		return nil, refuse(400, "more rules than a workspace has")
 	}
-	if p.StartOn != nil || len(p.StartByTag) > 0 || len(p.ConfirmStartRules) > 0 || p.DropUnknownStartRules {
+	if p.StartOn != nil || len(p.StartByTag) > 0 || len(p.ConfirmStartRules) > 0 || len(p.DropStartRules) > 0 {
 		if err := s.checkPlacement(p); err != nil {
 			return nil, err
 		}
@@ -234,22 +234,18 @@ func (s *Service) Patch(_ context.Context, c settingspatch.SettingsPatchCommand)
 		}
 		res["confirmed"], res["skipped"] = got, skipped
 	}
-	if p.DropUnknownStartRules {
-		var known []string
-		if s.Machines != nil {
-			known = s.Machines()
-		}
-		if len(known) == 0 { // not knowing the workspace is no reason to drop every rule
-			return nil, refuse(503, "this machine doesn't know the workspace's machines now: no rule dropped")
-		}
-		got, err := s.Placement.DropUnknownRules(known)
+	if len(p.DropStartRules) > 0 {
+		got, skipped, err := s.Placement.DropRules(p.DropStartRules)
 		if err != nil {
 			return nil, refuse(500, err.Error())
 		}
 		if got == nil {
 			got = []string{}
 		}
-		res["dropped"] = got
+		if skipped == nil {
+			skipped = []placement.Skipped{}
+		}
+		res["dropped"], res["dropSkipped"] = got, skipped
 	}
 
 	if p.UsageEverySession != nil {

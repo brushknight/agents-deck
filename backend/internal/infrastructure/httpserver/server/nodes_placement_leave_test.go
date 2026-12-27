@@ -6,6 +6,7 @@ import (
 
 	"github.com/brushknight/agents-deck/backend/internal/application/services/feed"
 	"github.com/brushknight/agents-deck/backend/internal/application/services/records"
+	"github.com/brushknight/agents-deck/backend/internal/domain/placement"
 )
 
 // exchange hands from's feed to to, as the link does.
@@ -25,7 +26,7 @@ func exchange(t *testing.T, from *feed.Service, fromName string, to *feed.Servic
 
 // Three machines: studio sends agents to attic, laptop has the rules too.
 // attic leaves: studio forgets it, and no rule goes, on studio or laptop.
-// A rule naming attic stays until a person drops it (--drop-unknown).
+// A rule naming attic stays until a person drops it (--drop <rule>).
 func TestPlacementRulesOutliveAMachineLeaving(t *testing.T) {
 	a, y, b := newDeck(t, "studio"), newDeck(t, "attic"), newDeck(t, "laptop")
 	for _, d := range []*deck{a, y, b} {
@@ -69,11 +70,12 @@ func TestPlacementRulesOutliveAMachineLeaving(t *testing.T) {
 		}
 	}
 
-	dropped, err := sa.DropUnknownRules([]string{"studio", "laptop"})
-	if err != nil || len(dropped) != 2 {
-		t.Fatalf("drop unknown: %v, %v; want startOn and startByTag/ios", dropped, err)
+	w := sa.Placement().Writers[""]
+	dropped, _, err := sa.DropRules([]placement.Confirm{{Rule: w.Key, Stamp: w.Stamp}})
+	if err != nil || len(dropped) != 1 {
+		t.Fatalf("drop startOn: %v, %v", dropped, err)
 	}
-	if r := sa.Placement(); r.Default != "" || len(r.Tags) != 1 || r.Tags["web"] != "laptop" {
-		t.Errorf("rules left after dropping unknown ones: %+v", r)
+	if r := sa.Placement(); r.Default != "" || r.Tags["ios"] != "attic" || r.Tags["web"] != "laptop" {
+		t.Errorf("rules left after dropping startOn: %+v", r)
 	}
 }
