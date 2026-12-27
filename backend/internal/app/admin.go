@@ -77,6 +77,7 @@ func (a *App) wireAdmin() {
 	c := a.cfg
 	a.admin = NewAdminModule(AdminDeps{Store: a.agents.Store, Deck: a.agents.Deck, Server: a.web.Server, Ctl: a.agents.Ctl,
 		Self: c.Self, LogFile: c.LogFile, Version: c.Version, ConfigProblem: c.ConfigProblem, ServiceManager: c.ServiceManager})
+	a.records.admin(a.admin.Admin)
 }
 
 // newAdmin makes the management API before the Deck Link manager, which asks

@@ -25,6 +25,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"log"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -78,6 +79,7 @@ type Manager struct {
 	outboxes       // outbox.go
 	indexState     // index.go
 	workspaceState // members.go, introduce.go
+	feedState      // feed.go
 
 	mu      sync.Mutex
 	codes   map[string]time.Time  // join code secret → expiry
@@ -134,7 +136,7 @@ const codeFP = 16
 // machine's CA fingerprint, "ABCDE-FGHIJ-3D1F9A0C55E2B7A1".
 func (m *Manager) Invite() (string, time.Time, error) {
 	if devices.Reserved(m.Name) {
-		return "", time.Time{}, fmt.Errorf("this machine is called %q, a name kept for the deck itself: set another machineName in config.json and restart before inviting", m.Name)
+		return "", time.Time{}, fmt.Errorf("this machine is called %q, a name kept for the deck itself: set another machineName in config.json (its projects' folders, links and map tiles move to the new name) and restart before inviting", m.Name)
 	}
 	b := make([]byte, 7)
 	if _, err := rand.Read(b); err != nil {
@@ -270,15 +272,26 @@ func (m *Manager) save(ms map[string]Machine) error {
 	return nil
 }
 
+// put keeps a machine in machines.json. A machine new here, or with
+// another CA, has the feed sent again from every machine (Feed.Refetch):
+// entries it wrote that were left out, its writer unknown, come in now.
 func (m *Manager) put(x Machine) error {
 	m.mu.Lock()
-	defer m.mu.Unlock()
 	ms, err := m.loadToSave()
 	if err != nil {
+		m.mu.Unlock()
 		return err
 	}
+	old, had := ms[x.Name]
 	ms[x.Name], _ = migrated(x)
-	return m.save(ms)
+	err = m.save(ms)
+	m.mu.Unlock()
+	if err == nil && (!had || old.CA != x.CA) && m.Feed != nil {
+		if rerr := m.Feed.Refetch(); rerr != nil {
+			log.Printf("node: the shared feed isn't asked for again after %s joined: %v", x.Name, rerr)
+		}
+	}
+	return err
 }
 
 func (m *Manager) drop(name string) error {

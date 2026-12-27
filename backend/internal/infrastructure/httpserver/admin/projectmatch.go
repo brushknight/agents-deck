@@ -127,6 +127,11 @@ func (a *Admin) reindex(list []project.Project) {
 	byID := make(map[string]model.Project, len(list))
 	for _, p := range list {
 		byID[p.ID] = model.Project{ID: p.ID, Name: p.Name}
+		for _, alias := range p.Aliases { // an agent set to a project that became this one
+			if _, own := byID[alias]; !own {
+				byID[alias] = model.Project{ID: p.ID, Name: p.Name}
+			}
+		}
 	}
 	a.index.mu.Lock()
 	changed := a.index.loaded && (!slices.Equal(folders, a.index.folders) || !maps.Equal(byID, a.index.byID))

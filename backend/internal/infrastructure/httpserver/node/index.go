@@ -262,7 +262,8 @@ func (m *Manager) saveRemote(name string, set *remoteSet) {
 	_ = writeJSONFile(m.remotePath(name), set)
 }
 
-// forgetRemote drops a machine's agents (it left).
+// forgetRemote drops a machine's agents (it left), and what the shared
+// feed knows of it, so it no longer holds tombstones back.
 func (m *Manager) forgetRemote(name string) {
 	m.xmu.Lock()
 	delete(m.remote, name)
@@ -271,6 +272,11 @@ func (m *Manager) forgetRemote(name string) {
 	m.imu.Lock()
 	delete(m.acked, name)
 	m.imu.Unlock()
+	if m.Feed != nil {
+		if err := m.Feed.Forget(name); err != nil {
+			log.Printf("node: the shared feed still counts %s as a member: %v", name, err)
+		}
+	}
 }
 
 // Tags gives every machine a short tag for its agents' ids: its first

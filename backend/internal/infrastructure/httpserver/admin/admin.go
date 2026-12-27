@@ -27,9 +27,11 @@ import (
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/flasher"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/installer"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/serialports"
+	"github.com/brushknight/agents-deck/backend/internal/application/ports/repository"
 	"github.com/brushknight/agents-deck/backend/internal/application/readmodel/deck"
 	fwsvc "github.com/brushknight/agents-deck/backend/internal/application/services/firmware"
 	projectsvc "github.com/brushknight/agents-deck/backend/internal/application/services/project"
+	settingssvc "github.com/brushknight/agents-deck/backend/internal/application/services/settings"
 	updatesvc "github.com/brushknight/agents-deck/backend/internal/application/services/update"
 	"github.com/brushknight/agents-deck/backend/internal/application/store"
 	"github.com/brushknight/agents-deck/backend/internal/domain/access"
@@ -146,6 +148,21 @@ type Admin struct {
 	// Starter starts agents in a project's folder (the live daemon); nil:
 	// projects can be kept but not started (demo mode).
 	Starter projectsvc.Starter
+	// ProjectStore keeps the project list on the workspace's shared feed
+	// (services/records); nil: in projects.json in DataDir (a demo, or a
+	// deck whose feed couldn't be opened). Set before the first read.
+	ProjectStore repository.ProjectRepository
+	// Workspace keeps the workspace settings on the shared feed; nil:
+	// config.json keeps them.
+	Workspace settingssvc.Workspace
+	// FeedProblem: the shared feed can't be opened after the records went
+	// onto it (feedProblem in GET /admin/v1/system). The project list is
+	// then read from projects.json, and every change to it refused.
+	FeedProblem string
+	// FolderProblem words this machine's project folders the list leaves
+	// out (records.Projects.Unusable), for folderProblem in GET
+	// /admin/v1/system; nil: none are.
+	FolderProblem func() string
 	// Prompts is the bus agents' prompts go in on (server.Commands): a
 	// project start's first prompt goes in there, as POST
 	// /v1/agents/{id}/prompt with "mode": "queue". nil: none is sent.

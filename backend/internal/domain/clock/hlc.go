@@ -158,6 +158,9 @@ func (c *HLC) set(wall int64, logical uint32) Timestamp {
 	return c.last
 }
 
+// Node is the machine this clock stamps.
+func (c *HLC) Node() string { return c.node }
+
 // Now is a timestamp for an event on this machine (something written, or a
 // message sent). Each one is later than every timestamp this clock made or
 // took in before, even when the wall clock stepped back (and across
@@ -170,6 +173,19 @@ func (c *HLC) Now() Timestamp {
 		return c.set(pt, 0)
 	}
 	return c.set(tick(c.last.Wall, c.last.Logical)) // wall clock behind or still: count instead
+}
+
+// Restore takes in a timestamp this machine already keeps (an entry of the
+// shared feed read back after a restart), so every later reading is after
+// it. Unlike Observe there is no MaxAhead check: the timestamp was made here
+// or checked when it came in, and a wall clock that stepped back since must
+// not let a new write order before what is already kept.
+func (c *HLC) Restore(t Timestamp) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if t.Wall > c.last.Wall || (t.Wall == c.last.Wall && t.Logical > c.last.Logical) {
+		c.set(t.Wall, t.Logical)
+	}
 }
 
 // Observe takes in a timestamp from another machine (in a message it sent)

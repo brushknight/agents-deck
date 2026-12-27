@@ -37,7 +37,12 @@ var (
 	AwayAfter      = 40 * time.Second // this long without word: out of reach
 	BackoffMin     = 1 * time.Second  // reconnecting: the first wait,
 	BackoffMax     = 60 * time.Second // doubling up to this
-	WatchEvery     = time.Second      // how often reachability is looked at
+	// A machine that keeps no shared feed (an older version) is asked again
+	// after FeedRetryMin, doubling up to FeedRetryMax, and at once when its
+	// hello says it restarted or changed version (feed.go).
+	FeedRetryMin = 30 * time.Second
+	FeedRetryMax = 5 * time.Minute
+	WatchEvery   = time.Second // how often reachability is looked at
 )
 
 // AwayWord is what screens say about a machine that can't be reached. Every
@@ -64,6 +69,7 @@ type peer struct {
 	lastOK, heard, awaySince time.Time
 	rtt                      time.Duration
 	version                  string
+	started                  int64 // its hello's Started (0: not said)
 	reachable, asked         bool
 	wake                     chan struct{}
 	client                   *http.Client
@@ -78,26 +84,41 @@ type peer struct {
 	skewKnown, skewed bool
 	refused           time.Duration // its last reading was this far ahead and not taken in (0: it was)
 	askedRemoved      time.Time     // when this machine last asked it whether it was removed (removal.go)
+	// The shared feed (feed.go): feedChecked once a push was answered since
+	// it was last reachable (until then a push goes even with nothing new,
+	// to check where it is); feedPausedAt while it refuses this machine's
+	// batches for the clock.
+	feedChecked  bool
+	feedPausedAt time.Time
+	// feedHoldUntil: it answered 404 (no feed: feedNoneWait, doubling) or
+	// refused a batch (4xx: BackoffMax), held until then, or until its
+	// hello says it restarted or changed version, or it comes back from out
+	// of reach; feedRefusedAt: since when it refuses (logged once).
+	feedNoneWait  time.Duration
+	feedHoldUntil time.Time
+	feedRefusedAt time.Time
 }
 
 // timings is a copy of the settings above, taken when Run starts, so the
 // link's goroutines never read the shared ones.
 type timings struct {
 	heartbeat, away, backoffMin, backoffMax, watch, ask time.Duration
+	feedRetryMin, feedRetryMax                          time.Duration
 }
 
 func current() timings {
-	return timings{HeartbeatEvery, AwayAfter, BackoffMin, BackoffMax, WatchEvery, AskAfter}
+	return timings{HeartbeatEvery, AwayAfter, BackoffMin, BackoffMax, WatchEvery, AskAfter, FeedRetryMin, FeedRetryMax}
 }
 
 // linkState is the link's part of the Manager.
 type linkState struct {
-	tm     timings // set by Run before anything starts
-	lmu    sync.Mutex
-	peers  map[string]*peer
-	events notifier.Notifier // the deck's (SetNotifier); nil: nobody hears
-	OnAway func() string     // config.json "onAway"; nil: DefaultOnAway
-	hlc    *clock.HLC        // this machine's clock (clock.go); lmu guards the pointer, not the clock
+	tm      timings // set by Run before anything starts
+	lmu     sync.Mutex
+	peers   map[string]*peer
+	events  notifier.Notifier // the deck's (SetNotifier); nil: nobody hears
+	OnAway  func() string     // config.json "onAway"; nil: DefaultOnAway
+	hlc     *clock.HLC        // this machine's clock (clock.go); lmu guards the pointer, not the clock
+	started time.Time         // when this machine's link started (Hello.Started)
 }
 
 func (m *Manager) peer(name string) *peer {
@@ -163,6 +184,9 @@ func (m *Manager) Run(ctx context.Context) {
 	m.lmu.Lock()
 	m.tm = current()
 	tm := m.tm
+	if m.started.IsZero() {
+		m.started = m.clock()
+	}
 	m.lmu.Unlock()
 	m.migrateFile() // addresses.go
 	intros := make(chan struct{})
@@ -203,8 +227,9 @@ func (m *Manager) Run(ctx context.Context) {
 	}
 }
 
-// dial is one machine's loop: a heartbeat, then its outbox, then wait; on a
-// failure, wait with backoff and try again.
+// dial is one machine's loop: a heartbeat, then its outbox, the agent
+// index and the shared feed, then wait; on a failure, wait with backoff and
+// try again.
 func (m *Manager) dial(ctx context.Context, name string) {
 	m.lmu.Lock()
 	tm := m.tm
@@ -225,6 +250,10 @@ func (m *Manager) dial(ctx context.Context, name string) {
 				wait = min(wait, tm.backoffMin) // try again soon; the next beat decides reachability
 			}
 			m.pushMembers(ctx, name) // members.go
+			if _, err := m.pushFeed(ctx, name); err != nil {
+				wait = min(wait, tm.backoffMin)
+			}
+			m.collectFeed()
 		}
 		m.lmu.Lock()
 		wake := m.peer(name).wake
@@ -280,8 +309,22 @@ func (m *Manager) beat(ctx context.Context, name string) error {
 	}
 	m.lmu.Lock()
 	p := m.peer(name)
-	p.lastOK, p.rtt, p.version = a.received, a.rtt, a.hello.Version
+	upgraded := p.version != "" && a.hello.Version != p.version
+	if upgraded || (p.started != 0 && a.hello.Started != p.started) {
+		// It restarted, perhaps on another version: what was held back
+		// from it (it had no feed, or refused a batch) goes again now.
+		p.feedHoldUntil, p.feedNoneWait, p.feedChecked = time.Time{}, 0, false
+	}
+	p.lastOK, p.rtt, p.version, p.started = a.received, a.rtt, a.hello.Version, a.hello.Started
 	m.lmu.Unlock()
+	if upgraded && m.Feed != nil {
+		// Another version may merge by other rules (replica.Rules): it is
+		// sent the whole feed again, once, so it hears every winner here.
+		// A restart on the same version sends only what it misses.
+		if err := m.Feed.Resend(name); err != nil {
+			log.Printf("node: the shared feed isn't sent to %s again after its update: %v", name, err)
+		}
+	}
 	m.noteAddresses(name, a.addr, a.hello.Addresses)
 	m.noteClock(name, a.hello, a.sent, a.received, a.rtt)
 	m.watch()
@@ -362,6 +405,7 @@ func (m *Manager) watch() {
 				p.awaySince, p.asked = time.Time{}, false
 				log.Printf("node: %s is reachable", name)
 			} else {
+				p.feedChecked, p.feedHoldUntil, p.feedNoneWait = false, time.Time{}, 0 // back later: check where it is first, and whether it has a feed
 				p.awaySince = last
 				if last.IsZero() {
 					p.awaySince = now

@@ -1,6 +1,9 @@
 package admin
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
 	"log"
 	"net/http"
 	"os"
@@ -37,13 +40,92 @@ type projectStore struct {
 
 func (a *Admin) projectsPath() string { return filepath.Join(a.DataDir, "projects.json") }
 
-// projectBook is the project list with its rules, kept in projects.json:
-// the page's commands and MCP's project tools both change it through here.
+// projectBook is the project list with its rules, kept in ProjectStore
+// (the shared feed) or else in projects.json: the page's commands and
+// MCP's project tools both change it through here.
 func (a *Admin) projectBook() *projectsvc.Book {
 	a.projects.once.Do(func() {
-		a.projects.book = projectsvc.NewBook(projectFile{a}, projectMachine{}, func() projectsvc.Starter { return a.Starter })
+		var repo repository.ProjectRepository = projectFile{a}
+		switch {
+		case a.ProjectStore != nil:
+			repo = indexedProjects{a, a.ProjectStore}
+		case a.FeedProblem != "":
+			repo = frozenProjects{projectFile{a}, a.FeedProblem}
+		}
+		a.projects.book = projectsvc.NewBook(repo, projectMachine{}, func() projectsvc.Starter { return a.Starter })
 	})
 	return a.projects.book
+}
+
+// ProjectsChanged reads the project list again after it changed where it
+// is kept (on another machine, through the shared feed): the index agents
+// are matched against is rebuilt, and the screens redraw when an agent's
+// project changed.
+func (a *Admin) ProjectsChanged() { a.Projects() }
+
+// indexedProjects is the project list kept elsewhere (ProjectStore): each
+// read and write refreshes the index, as projectFile does.
+type indexedProjects struct {
+	a     *Admin
+	inner repository.ProjectRepository
+}
+
+func (r indexedProjects) List() []project.Project {
+	list := r.inner.List()
+	r.a.reindex(list)
+	return list
+}
+
+func (r indexedProjects) Edit(fn func(list []project.Project) ([]project.Project, error)) error {
+	var kept []project.Project
+	err := r.inner.Edit(func(list []project.Project) ([]project.Project, error) {
+		out, err := fn(list)
+		kept = out
+		return out, err
+	})
+	if err != nil {
+		return err
+	}
+	r.a.reindex(kept)
+	return nil
+}
+
+// frozenProjects is projects.json read, never written: the list is on the
+// shared feed, which can't be opened now (FeedProblem).
+type frozenProjects struct {
+	projectFile
+	why string
+}
+
+// List reads projects.json without changing anything on disk: no ids
+// written, nothing set aside. A project kept without an id gets one from
+// its name for the time being.
+func (f frozenProjects) List() []project.Project {
+	f.a.projects.mu.Lock()
+	defer f.a.projects.mu.Unlock()
+	var file struct {
+		Projects []project.Project `json:"projects"`
+	}
+	list := []project.Project{}
+	if raw, err := os.ReadFile(f.a.projectsPath()); err == nil && json.Unmarshal(raw, &file) == nil && file.Projects != nil {
+		list = file.Projects
+	}
+	for i := range list {
+		p := &list[i]
+		if len(p.Folders) == 0 && p.Folder != "" {
+			p.Folders = []string{p.Folder}
+		}
+		if p.ID == "" {
+			sum := sha256.Sum256([]byte(strings.ToLower(strings.TrimSpace(p.Name))))
+			p.ID = "p" + hex.EncodeToString(sum[:4])
+		}
+	}
+	f.a.reindex(list)
+	return list
+}
+
+func (f frozenProjects) Edit(func(list []project.Project) ([]project.Project, error)) error {
+	return project.Refuse(project.CodeUnavailable, "projects can't be changed now: "+f.why)
 }
 
 // Projects is the stored list, in the order it was made, with each
@@ -116,7 +198,7 @@ func (a *Admin) loadProjects() []project.Project {
 
 func (a *Admin) writeProjects(list []project.Project) error {
 	for i := range list {
-		list[i].Path, list[i].Paths = "", nil
+		list[i].Path, list[i].Paths, list[i].Elsewhere, list[i].Aliases = "", nil, nil, nil
 	}
 	if err := os.MkdirAll(a.DataDir, 0o700); err != nil {
 		return err

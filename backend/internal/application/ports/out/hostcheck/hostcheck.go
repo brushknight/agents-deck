@@ -33,6 +33,14 @@ type Host struct {
 	// from this one's ("": none is, or the service couldn't be asked).
 	// nil: not asked.
 	ClockProblem func() string
+	// FeedProblem: the service says its shared feed can't be opened, so
+	// projects, links and the map can't be changed ("": it opened, or the
+	// service couldn't be asked). nil: not asked.
+	FeedProblem func() string
+	// FolderProblem: the service says some of this machine's project
+	// folders can't be used, naming the projects ("": all can, or the
+	// service couldn't be asked). nil: not asked.
+	FolderProblem func() string
 }
 
 // Machine is another machine, as the service sees it.

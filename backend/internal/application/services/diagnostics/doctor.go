@@ -162,6 +162,23 @@ func (d *Doctor) Checks(_ context.Context, _ doctorcheck.DoctorCheckQuery) ([]Ch
 		}
 	}
 
+	// The shared feed: once the records are on it, the deck doesn't fall
+	// back to the old files.
+	if up && e.FeedProblem != nil {
+		if p := e.FeedProblem(); p != "" {
+			add(Check{Name: "shared feed", Level: Warn, Detail: p,
+				Fix: "restart agentctl; if it stays, move feed.db aside in the data folder (this machine's records come back from the other machines of its workspace)"})
+		}
+	}
+
+	// Project folders the list leaves out: agents there are in no project.
+	if up && e.FolderProblem != nil {
+		if p := e.FolderProblem(); p != "" {
+			add(Check{Name: "project folders", Level: Warn, Detail: p,
+				Fix: "on the dashboard, open Projects and give each of those projects its folder again, as a full path"})
+		}
+	}
+
 	// config.json: the problem line, as status and the dashboard say it.
 	if p := e.Config.Problem; p != "" {
 		add(Check{Name: "config", Level: Warn, Detail: p})

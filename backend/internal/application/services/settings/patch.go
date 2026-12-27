@@ -28,6 +28,7 @@ type Patch struct {
 	StuckAfterMinutes *int           `json:"stuckAfterMinutes"`
 	CountMessages     *bool          `json:"countMessages"`
 	Network           *bool          `json:"network"`
+	OnAway            *string        `json:"onAway"`
 	Magic             *devices.Magic `json:"magic"` // the whole setting
 	// CPUGuard: the keys given change ({"hold": false}), the others stay.
 	CPUGuard json.RawMessage `json:"cpuGuard"`
@@ -66,6 +67,10 @@ func (s *Service) Patch(_ context.Context, c settingspatch.SettingsPatchCommand)
 		return nil, refuse(400, fmt.Sprintf("stuckAfterMinutes is 0 (never) or %d to %d", MinStuckAfter, MaxStuckAfter))
 	case p.StartAtLogin != nil && !s.machine.Login.Available():
 		return nil, refuse(501, "starting at login is not available on this platform")
+	case p.OnAway != nil && !oneOf(*p.OnAway, OnAwayAsk, OnAwayNothing):
+		return nil, refuse(400, `onAway must be "ask" or "nothing"`)
+	case p.OnAway != nil && s.Workspace == nil && s.WorkspaceOff != "":
+		return nil, refuse(503, "onAway can't be changed now: "+s.WorkspaceOff)
 	}
 	petLevels := p.PetFirstLevel != nil || p.PetStep != nil
 	if petLevels {
@@ -143,6 +148,9 @@ func (s *Service) Patch(_ context.Context, c settingspatch.SettingsPatchCommand)
 		if p.CountMessages != nil {
 			cfg["countMessages"] = *p.CountMessages
 		}
+		if p.OnAway != nil && s.Workspace == nil { // no shared feed: this machine's config.json
+			cfg["onAway"] = *p.OnAway
+		}
 		if p.Network != nil {
 			if *p.Network {
 				cfg["deviceAddr"] = ":7341"
@@ -169,6 +177,11 @@ func (s *Service) Patch(_ context.Context, c settingspatch.SettingsPatchCommand)
 	}
 	if guard != nil {
 		s.host.GuardChanged(*guard) // applies at once
+	}
+	if p.OnAway != nil && s.Workspace != nil { // a workspace setting: on the shared feed, for every machine
+		if err := s.Workspace.SetOnAway(*p.OnAway); err != nil {
+			return nil, refuse(500, err.Error())
+		}
 	}
 	res := map[string]any{}
 	if p.UsageEverySession != nil {

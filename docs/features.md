@@ -417,9 +417,12 @@ tile's status badge, and its corners are always full, even curves. Drag a tile a
 - **Where tiles go:** the first time, the agents are grouped by project, one cluster each, plus one
   for the agents with no project. After that a tile stays where it is: a new link or rank moves
   nothing. A new agent lands next to its project's tiles. When an agent's project changes, its tile
-  moves next to the new project's, even if you dragged it. Removing an agent takes its tile away.
+  moves next to the new project's, unless you dragged it there: a tile you dragged only moves when you
+  drag it again (or Re-arrange all). Removing an agent takes its tile away.
 - **Tidy up** puts every tile you didn't drag back in order; **Re-arrange all** moves every tile.
-  Positions, zoom and centre are kept in `positions.json` ([The agent map](protocol.md#the-agent-map)).
+  Positions are kept on the workspace's shared feed, so every machine of a workspace shows the same
+  tiles, and so are the links; a tile the map placed by itself never replaces one you dragged or
+  laid out, on any machine. Zoom and centre are each machine's own ([The agent map](protocol.md#the-agent-map)).
 - **The wall** (W, or the wall button) shows the map alone, full screen, for a screen on the wall,
   on a dark or light ground. It only watches: nothing is selected or moved there. Esc leaves it.
 - **Linking agents on the map:** drag from a dot on a tile's edge to another tile, or Option-drag
@@ -459,8 +462,14 @@ wear its hat, since a hat belongs to the folder. Home starts an agent in a proje
 pick the project, the tool and account (the project's by default) and a first prompt. The prompt goes in once
 the agent is ready; if it first asks you to trust the folder, the prompt waits in its queue (the agent
 shows it as queued) and goes in once you answer. The prompt sits in the agent's queue while the agent
-starts, so restarting the deck in that minute doesn't lose it. They are kept in
-`projects.json` in the data folder.
+starts, so restarting the deck in that minute doesn't lose it. They are kept on the workspace's
+shared feed, so every machine of a workspace has the same projects. A project can span machines: each
+machine keeps its own folders for it (your laptop's checkout of the app, the server's), and the
+name, tool, account, hat and tags are the same everywhere. A project with no folder on this machine
+can't start an agent here, and says which machines have one. The first time a deck with the shared
+feed starts, the projects, links and map it kept in its own files come onto the feed; the files stay
+as they were. Two machines with a project of the same name end up with one project, holding both
+machines' folders.
 
 Every agent knows its project: an agent working in a project folder, or in a folder inside one such as
 a worktree, is that project's, wherever you see it (the browser, the API, boards over Deck Link and

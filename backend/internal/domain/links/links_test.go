@@ -49,3 +49,19 @@ func TestOpenWithAPath(t *testing.T) {
 		t.Errorf("link in memory: %v %v", ok, err)
 	}
 }
+
+func TestReload(t *testing.T) {
+	b := New([]Pair{{"a1", "b1"}}, nil)
+	told := 0
+	b.OnChange(func() { told++ })
+	if err := b.Reload(func() ([]Pair, error) { return []Pair{{"c1", "a1"}, {"a1", "c1"}, {"x", "x"}}, nil }); err != nil {
+		t.Fatal(err)
+	}
+	if got := b.All(); len(got) != 1 || got[0] != (Pair{"a1", "c1"}) || told != 1 {
+		t.Fatalf("after Reload: %v, told %d", got, told)
+	}
+	_ = b.Reload(func() ([]Pair, error) { return []Pair{{"a1", "c1"}}, nil })
+	if told != 1 {
+		t.Fatal("told for a Reload that changed nothing")
+	}
+}
