@@ -81,3 +81,17 @@ func TestTrustFileFailsClosed(t *testing.T) {
 		t.Errorf("missing trust file still trusts")
 	}
 }
+
+// A trust file that can't be read now is never saved over: trusting a rule
+// says so instead.
+func TestTrustFileUnreadableIsNotSavedOver(t *testing.T) {
+	studio := newMachine(t, "studio", "evil")
+	f := &rcTrust{m: map[string]records.Trusted{"kept": {}}, err: errors.New("too many open files")}
+	studio.settings.KeepTrust(f)
+	if err := studio.settings.SetStartOn("attic"); err == nil {
+		t.Error("trusted a rule with the trust file unreadable")
+	}
+	if _, ok := f.m["kept"]; !ok || len(f.m) != 1 {
+		t.Fatalf("the trust file was saved over: %v", f.m)
+	}
+}

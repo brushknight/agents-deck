@@ -68,6 +68,7 @@ import (
 	"github.com/brushknight/agents-deck/backend/internal/application/devices"
 	"github.com/brushknight/agents-deck/backend/internal/application/services/feed"
 	"github.com/brushknight/agents-deck/backend/internal/domain/replica"
+	"github.com/brushknight/agents-deck/backend/internal/domain/throttle"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/pki"
 )
 
@@ -89,19 +90,12 @@ type feedState struct {
 	lastCollect time.Time // lmu
 
 	dropMu    sync.Mutex
-	dropNotes map[string]*dropNote // machine and reason → the last audit
+	dropNotes throttle.Every // machine and reason → the last audit, and how many were left out since
 }
 
 // DropAuditEvery is the least time between two audit lines for entries a
 // machine sent that were left out for the same reason. Tunable.
 var DropAuditEvery = 10 * time.Minute
-
-// dropNote: when entries from one machine, for one reason, were last
-// audited, and how many were left out since.
-type dropNote struct {
-	at time.Time
-	n  int
-}
 
 // feedAnswer is the answer to POST /node/v1/feed.
 type feedAnswer struct {
@@ -198,7 +192,7 @@ func (m *Manager) feedRefused(name string, code int, err error) {
 		p.feedRefusedWhy = briefErr(err).Error()
 	}
 	if code == http.StatusNotFound {
-		p.feedNoneWait = min(max(2*p.feedNoneWait, m.tm.feedRetryMin), m.tm.feedRetryMax)
+		p.feedNoneWait = throttle.Double(p.feedNoneWait, m.tm.feedRetryMin, m.tm.feedRetryMax)
 		p.feedHoldUntil = m.clock().Add(p.feedNoneWait)
 	} else {
 		p.feedHoldUntil = m.clock().Add(m.tm.backoffMax)
@@ -407,21 +401,9 @@ func (m *Manager) feedDropped(peer string, why error, e replica.Entry) {
 	}
 	now := m.clock()
 	m.dropMu.Lock()
-	if m.dropNotes == nil {
-		m.dropNotes = map[string]*dropNote{}
-	}
-	k := peer + "\x00" + reason
-	d := m.dropNotes[k]
-	if d == nil {
-		d = &dropNote{}
-		m.dropNotes[k] = d
-	}
-	d.n++
-	due := d.at.IsZero() || now.Sub(d.at) >= DropAuditEvery
-	n := d.n
-	if due {
-		d.at, d.n = now, 0
-	}
+	m.dropNotes.Period = DropAuditEvery
+	due, skipped := m.dropNotes.AllowCount(peer+"\x00"+reason, now)
+	n := skipped + 1 // this one too
 	m.dropMu.Unlock()
 	if !due {
 		return

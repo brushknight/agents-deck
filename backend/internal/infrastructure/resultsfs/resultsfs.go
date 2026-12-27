@@ -4,7 +4,7 @@
 // (results.CleanPath), and a link that leads out of the folder, or to a
 // file that may hold a secret, is refused once it is resolved.
 //
-// git runs on a private git folder of this program's (safeGit): a config
+// git runs on a private git folder of this program's (safegit): a config
 // with only a few plain keys copied from the repository's, its objects read
 // where they are, a copy of its index and HEAD as a commit id. No filter,
 // diff driver, hook, helper, remote or attribute of the repository's is
@@ -16,6 +16,7 @@ package resultsfs
 
 import (
 	"context"
+	"errors"
 	"io"
 	"os"
 	"path/filepath"
@@ -25,6 +26,7 @@ import (
 
 	port "github.com/brushknight/agents-deck/backend/internal/application/ports/out/results"
 	"github.com/brushknight/agents-deck/backend/internal/domain/results"
+	"github.com/brushknight/agents-deck/backend/internal/infrastructure/safegit"
 )
 
 // Reader reads results with Git (the git program; "" is "git" on PATH).
@@ -45,25 +47,24 @@ var (
 	ErrTooWide  = port.ErrTooWide
 )
 
-func (r Reader) git() string {
-	if r.Git == "" {
-		return "git"
-	}
-	return r.Git
-}
+// The checks resultsfs makes itself, from safegit.
+var (
+	safePath     = safegit.SafePath
+	inside       = safegit.Inside
+	gitVersionOK = safegit.VersionOK
+)
 
-type limitWriter struct {
-	w io.Writer
-	n int
-}
-
-func (l *limitWriter) Write(p []byte) (int, error) {
-	if l.n > 0 {
-		k := min(len(p), l.n)
-		_, _ = l.w.Write(p[:k])
-		l.n -= k
+// safe readies safegit's private git folder for root (ok false: not in a
+// repository), with its refusals as ports/out/results words them.
+func (r Reader) safe(ctx context.Context, root string) (*safegit.Git, bool, error) {
+	g, ok, err := safegit.Runner{Git: r.Git, Timeout: r.Timeout}.Open(ctx, root)
+	switch {
+	case errors.Is(err, safegit.ErrUnsafe):
+		err = port.ErrUnsafeRepo
+	case errors.Is(err, safegit.ErrPathOutside):
+		err = port.ErrPathOutside
 	}
-	return len(p), nil
+	return g, ok, err
 }
 
 // folder is dir resolved (links followed), or ErrNoFolder.
@@ -122,14 +123,14 @@ func (r Reader) Summary(ctx context.Context, dir string) (results.Summary, error
 	if err != nil {
 		return s, err
 	}
-	defer g.close()
-	s.Branch = g.branch
-	if g.head != "" {
-		if h, _, err := g.run(ctx, 128, "rev-parse", "--short", g.head); err == nil {
+	defer g.Close()
+	s.Branch = g.Branch
+	if g.Head != "" {
+		if h, _, err := g.Run(ctx, 128, "rev-parse", "--short", g.Head); err == nil {
 			s.Head = strings.TrimSpace(string(h))
 		}
 	}
-	raw, _, err := g.run(ctx, 4<<20, "status", "--porcelain=v1", "-z", "--untracked-files=all", "--ignore-submodules=all", "--", ".")
+	raw, _, err := g.Run(ctx, 4<<20, "status", "--porcelain=v1", "-z", "--untracked-files=all", "--ignore-submodules=all", "--", ".")
 	if err != nil {
 		return s, err
 	}
@@ -149,7 +150,7 @@ func (r Reader) Summary(ctx context.Context, dir string) (results.Summary, error
 			}
 		}
 	}
-	s.Changed, s.More = changes(raw, g.prefix)
+	s.Changed, s.More = changes(raw, g.Prefix)
 	return s, nil
 }
 
@@ -215,13 +216,13 @@ func (r Reader) Diff(ctx context.Context, dir string) (results.Diff, error) {
 	if err != nil {
 		return results.Diff{}, err
 	}
-	defer g.close()
-	base := g.head
+	defer g.Close()
+	base := g.Head
 	if base == "" {
-		base = g.empty // no commit yet: against the empty tree
+		base = g.Empty // no commit yet: against the empty tree
 	}
 	args := []string{"diff", "--no-ext-diff", "--no-textconv", "--no-color", "--ignore-submodules=all", "--relative", base, "--", "."}
-	out, cut, err := g.run(ctx, results.MaxDiff, append(args, results.SecretGlobs()...)...)
+	out, cut, err := g.Run(ctx, results.MaxDiff, append(args, results.SecretGlobs()...)...)
 	if err != nil {
 		return results.Diff{}, err
 	}
@@ -489,7 +490,7 @@ func (r Reader) File(dir, rel string) (results.File, error) {
 		return results.File{}, ErrNoFolder
 	}
 	defer fr.Close()
-	f, err := fr.OpenFile(inside, os.O_RDONLY|openFlags, 0)
+	f, err := fr.OpenFile(inside, os.O_RDONLY|safegit.OpenFlags, 0)
 	if err != nil {
 		return results.File{}, ErrNotFile
 	}

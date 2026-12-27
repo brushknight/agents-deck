@@ -13,7 +13,6 @@ import (
 	"io"
 	"log"
 	"net/http"
-	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -96,17 +95,24 @@ const (
 	awayFor = 90 * 24 * time.Hour
 )
 
-func (a *awayFile) load() map[string]time.Time {
-	m := map[string]time.Time{}
-	if b, err := os.ReadFile(a.path); err == nil {
-		_ = json.Unmarshal(b, &m)
+// load reads the file by the careful rule (filestore.Load): one that
+// doesn't parse is set aside and the list starts empty; ok false when it
+// can't be read now, and then it isn't saved over.
+func (a *awayFile) load() (m map[string]time.Time, ok bool) {
+	m = map[string]time.Time{}
+	if o, err := filestore.Load(a.path, &m); o == filestore.NotNow {
+		log.Printf("handover: %s can't be read now, so it is left as it is: %v", filepath.Base(a.path), err)
+		return map[string]time.Time{}, false
+	}
+	if m == nil {
+		m = map[string]time.Time{} // a file holding null
 	}
 	for k, t := range m {
 		if time.Since(t) > awayFor {
 			delete(m, k)
 		}
 	}
-	return m
+	return m, true
 }
 
 func (a *awayFile) save(m map[string]time.Time) {
@@ -130,7 +136,10 @@ func awayKey(session, machine string) string { return session + " " + machine }
 func (a *awayFile) Mark(session, machine string) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	m := a.load()
+	m, ok := a.load()
+	if !ok {
+		return
+	}
 	m[awayKey(session, machine)] = time.Now()
 	a.save(m)
 }
@@ -138,14 +147,18 @@ func (a *awayFile) Mark(session, machine string) {
 func (a *awayFile) Was(session, machine string) bool {
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	_, ok := a.load()[awayKey(session, machine)]
+	m, _ := a.load()
+	_, ok := m[awayKey(session, machine)]
 	return ok
 }
 
 func (a *awayFile) Clear(session string) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	m := a.load()
+	m, ok := a.load()
+	if !ok {
+		return
+	}
 	n := len(m)
 	for k := range m {
 		if strings.HasPrefix(k, session+" ") {

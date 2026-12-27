@@ -43,6 +43,9 @@ Each machine gets full control on the others: it can start, stop and move their 
 - `agentctl machines leave`, on the machine itself, takes it out and tells every member. Projects, links
   and the map on it start empty again, since they belonged to the workspace.
 
+Both ask before they act. Add `--yes` to skip the question, for example in a script; without a terminal
+to ask on and without `--yes`, they do nothing.
+
 To bring a removed machine back, invite it again with a new code.
 
 ## Work with another machine's agents
@@ -112,9 +115,11 @@ automatic date and time on both machines; neither is taken as the right one. The
 agree.
 
 **A name is disputed.** `agentctl machines` says a name "was offered with two CAs" when two different machines
-claimed the same name, for example two computers both called `studio`. Until you settle it, nothing
-written in that name is taken in, and no new machine can join under it. To find the real one, run
-`agentctl machines invite` on the machine you know is `studio` and read its CA fingerprint. Then:
+claimed the same name, for example two computers both called `studio`. Below that line it shows both CA
+fingerprints: the one in the record this machine holds, and the one another member sent. Until you settle
+it, nothing written in that name is taken in, and no new machine can join under it. To find the real one,
+run `agentctl machines` on the machine you know is `studio`: its first line shows its CA fingerprint.
+Then:
 
 - `agentctl machines resolve studio --ca <fingerprint>` keeps that machine and drops the other, or
 - `agentctl machines remove studio` removes the name altogether.
@@ -128,8 +133,8 @@ Only an admin on this machine can do either.
 | `agentctl machines` | the machines of this workspace, whether each is reachable, and since when it isn't |
 | `agentctl machines invite` | a one-time code for a new machine |
 | `agentctl machines join <address> <code>` | join the workspace of the machine at that address |
-| `agentctl machines remove <name>` | take a machine out of the workspace |
-| `agentctl machines leave` | take this machine out of the workspace |
+| `agentctl machines remove <name> [--yes]` | take a machine out of the workspace (asks first) |
+| `agentctl machines leave [--yes]` | take this machine out of the workspace (asks first) |
 | `agentctl machines resolve <name> --ca <fingerprint>` | settle a disputed name |
 | `agentctl machines waiting` | calls waiting for a machine out of reach |
 | `agentctl machines cancel <key>` | take back a waiting call |

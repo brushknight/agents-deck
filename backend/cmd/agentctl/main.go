@@ -204,6 +204,10 @@ func main() {
 		os.Exit(2)
 	}
 	cmd, args := os.Args[1], os.Args[2:]
+	if !noHelpCheck[cmd] && wantsHelp(args) { // before anything reads config or acts
+		fmt.Print(helpFor(cmd))
+		return
+	}
 	versionQuiet = quietVersion[cmd]
 	if cmd != "hook" && cmd != "statusline" { // they never touch tmux, and run on every Claude event
 		cfg := startConfig()
@@ -300,9 +304,13 @@ func main() {
 	case "flash":
 		err = flashCmd(args)
 	case "install":
-		err = install()
+		if err = noArgs(cmd, args); err == nil {
+			err = install()
+		}
 	case "uninstall":
-		err = uninstall()
+		if err = noArgs(cmd, args); err == nil {
+			err = uninstall()
+		}
 	case "status":
 		err = status(args)
 	case "doctor":
@@ -329,7 +337,7 @@ func main() {
 		err = cpuCmd(args)
 	case "version", "--version":
 		fmt.Println(version)
-	case "help", "-h", "--help":
+	case "help", "-h", "-help", "--help":
 		fmt.Print(usage)
 	default:
 		fmt.Fprintf(os.Stderr, "unknown command %q\n\n%s", cmd, usage)
@@ -1358,7 +1366,7 @@ func startConfig() fileConfig {
 // runs: they only say how things are (status and doctor print the problem
 // line), or never touch tmux. serve refuses by itself, and logs why.
 var reportsOnly = map[string]bool{"status": true, "doctor": true, "serve": true,
-	"version": true, "--version": true, "help": true, "-h": true, "--help": true}
+	"version": true, "--version": true, "help": true, "-h": true, "-help": true, "--help": true}
 
 // loadConfig reads config.json. A missing file is the first run: the
 // defaults. A file that is there but can't be read, doesn't parse or isn't

@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"log"
 	"strings"
 	"sync"
@@ -78,7 +79,10 @@ func (t *trust) load() {
 	}
 	m, err := t.file.Load()
 	if err != nil {
+		// None is trusted for now; read again next time, and not saved
+		// over meanwhile (change).
 		log.Printf("settings: the placement rules this machine trusts can't be read, so none is trusted: %v", err)
+		t.loaded = false
 		return
 	}
 	for k, v := range m {
@@ -86,16 +90,29 @@ func (t *trust) load() {
 	}
 }
 
-// change applies fn to the trusted rules and keeps them.
+// change applies fn to the trusted rules and keeps them. A save that
+// fails changes nothing, in memory either: what this machine trusts is
+// what its file says, so a restart never trusts less (or more) than it
+// showed.
 func (t *trust) change(fn func(m map[string]Trusted)) error {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	t.load()
-	fn(t.m)
-	if t.file == nil {
-		return nil
+	if !t.loaded {
+		return errors.New("the placement rules this machine trusts can't be read now, so they are left as they are")
 	}
-	return t.file.Save(t.m)
+	next := make(map[string]Trusted, len(t.m))
+	for k, v := range t.m {
+		next[k] = v
+	}
+	fn(next)
+	if t.file != nil {
+		if err := t.file.Save(next); err != nil {
+			return err
+		}
+	}
+	t.m = next
+	return nil
 }
 
 func hashOf(raw []byte) string {

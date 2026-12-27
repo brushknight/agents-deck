@@ -29,6 +29,7 @@ import (
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/machines"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/notifier"
 	"github.com/brushknight/agents-deck/backend/internal/domain/clock"
+	"github.com/brushknight/agents-deck/backend/internal/domain/throttle"
 )
 
 // Timing, all tunable (tests shorten them).
@@ -330,7 +331,7 @@ func (m *Manager) dial(ctx context.Context, name string) {
 		}
 		// Try again, sooner than the next heartbeat at first, then less
 		// often while it keeps failing; never while the heartbeat fails.
-		wait = min(max(2*wait, tm.backoffMin), tm.backoffMax)
+		wait = throttle.Double(wait, tm.backoffMin, tm.backoffMax)
 		retry = time.After(wait)
 	}
 }
@@ -344,7 +345,7 @@ func (m *Manager) beatLoop(ctx context.Context, name string, tm timings, ok chan
 		err := m.beat(ctx, name)
 		failing.Store(err != nil)
 		if err != nil {
-			backoff = min(max(backoff*2, tm.backoffMin), tm.backoffMax)
+			backoff = throttle.Double(backoff, tm.backoffMin, tm.backoffMax)
 			wait = backoff
 			if certRefused(err) {
 				m.askRemoved(ctx, name) // removal.go
