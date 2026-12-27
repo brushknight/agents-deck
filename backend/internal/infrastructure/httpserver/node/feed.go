@@ -141,6 +141,7 @@ func (m *Manager) pushFeed(ctx context.Context, name string) (int, error) {
 		var ans feedAnswer
 		resp, err := post(cctx, c, "https://"+x.Address+"/node/v1/feed", b, &ans)
 		cancel()
+		m.answered(name, resp)
 		if err != nil {
 			switch code := statusOf(resp); {
 			case code == http.StatusConflict:

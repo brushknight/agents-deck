@@ -286,7 +286,8 @@ func (m *Manager) send(ctx context.Context, name string, calls []machines.Call) 
 	cctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
 	defer cancel()
 	var out struct{ Answers []machines.Answer }
-	_, err = post(cctx, c, "https://"+x.Address+"/node/v1/outbox", map[string]any{"calls": calls}, &out)
+	resp, err := post(cctx, c, "https://"+x.Address+"/node/v1/outbox", map[string]any{"calls": calls}, &out)
+	m.answered(name, resp)
 	return out.Answers, err
 }
 

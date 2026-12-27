@@ -77,10 +77,12 @@ type workspaceState struct {
 	// OnLeft runs when this machine leaves the workspace or is removed
 	// (removal.go, onLeft); nil: nothing.
 	OnLeft func(why string)
-	// left: the CAs of the machines this one was linked with when it left
-	// (removal.go, left.json); nil: not read yet.
-	left     []string
+	// leftSt is left.json (removal.go), read once (leftRead).
+	leftSt   leftState
+	leftRead bool
 	leftDone bool // it left since it started (left.json may not be written)
+	// leaveStop: a test stops leaving at a step, as a crash would (stopAt).
+	leaveStop func(step string) bool
 }
 
 // membersSent: the digest last sent to a machine, when, and the digest it
