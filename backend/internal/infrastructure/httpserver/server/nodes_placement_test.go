@@ -126,6 +126,9 @@ func TestPlacementFewestAgents(t *testing.T) {
 	fast(t)
 	a, b := newDeck(t, "studio"), newDeck(t, "attic")
 	c := newDeck(t, "cellar")
+	for _, d := range []*deck{a, b, c} {
+		d.s.Node.Dir = d.dir // before the joins: an introduction waits in its outbox
+	}
 	for _, d := range []*deck{b, c} {
 		code, _, _ := a.s.Node.Invite()
 		if _, err := d.s.Node.Join(context.Background(), a.addr, code); err != nil {
@@ -139,7 +142,6 @@ func TestPlacementFewestAgents(t *testing.T) {
 		b.s.Store.Add(&sessions.Entry{A: model.Agent{ID: id, Title: "busy", Tool: "claude", Status: model.Running}})
 	}
 	for _, d := range []*deck{a, b, c} {
-		d.s.Node.Dir = d.dir
 		runNode(t, d)
 	}
 	waitFor(t, "all online", 3*time.Second, func() bool { return reachable(a, "attic") && reachable(a, "cellar") })
