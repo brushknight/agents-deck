@@ -29,6 +29,7 @@ import (
 	"errors"
 	"fmt"
 	"sort"
+	"strings"
 	"time"
 	"unicode/utf8"
 
@@ -324,4 +325,20 @@ func Remove(adds []Entry, elem string, stamp clock.Timestamp) []Entry {
 // Live entries never go.
 func Collectable(e Entry, seenByAll bool, now time.Time, ttl time.Duration) bool {
 	return e.Deleted && seenByAll && now.Sub(e.DeletedAt()) >= ttl
+}
+
+// WriterMatters says whether what an entry means depends on which machine
+// wrote it, so only that machine may vouch for it: a project folder add
+// ("project", key ".../folders", elem "machine:folder": the folder is
+// that machine's) and a map tile ("map", key "spot/<id>@machine": the
+// owner's tile outranks the others'). Any other entry means the same
+// whoever wrote it.
+func WriterMatters(e Entry) bool {
+	switch {
+	case e.Collection == "project" && e.Kind == SetAdd && strings.HasSuffix(e.Key, "/folders"):
+		return true
+	case e.Collection == "map" && e.Kind == Register && strings.HasPrefix(e.Key, "spot/"):
+		return true
+	}
+	return false
 }

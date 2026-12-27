@@ -867,14 +867,18 @@ seals only those with its key: entries it wrote before it had a feed key (before
 workspace) are sealed when it gets one, and entries it sealed under a CA or key it no longer has
 (after `agentctl devices reset`) are sealed again; either way they go to every machine again, and a
 sealed copy of a write replaces an unsealed one. Entries kept from before an upgrade to this version
-have no such mark, whatever machine they name: one may have been forged in this machine's name by
-another member while no one checked. They are never sealed. On its first start with a key, a machine
-writes again, fresh and sealed, what it can tell is its own: its project folders that are folders on
-this computer, and its map tiles that its own `positions.json` still has at the same place. The rest
-of what it wrote before the upgrade stays unsealed; the other machines keep the copies they already
-have but count none of it as that machine's, and the next change supersedes it. What is left: a folder
-forged in this machine's name before the upgrade, naming a folder that does exist on it, is written
-again as its own. In a workspace
+(or changed by an older version since) have no such mark, whatever machine they name: one may have been
+forged in this machine's name by another member while no one checked. Of those in its own name, the
+ones that mean the same whoever wrote them (a project's name, a link, a setting) are sealed as they
+are, with their stamps, and count as made here from then on: any member could have written them in
+its own name anyway. Its project folders and its map tiles are never sealed so. Instead, at every
+start while there are any, the machine writes again, fresh and sealed, those it can tell are its own:
+a project folder that is a folder on this computer, under its home folder or in its own
+`projects.json` from before the shared feed, and never `/`; a map tile that its own `positions.json`
+still has at the same place. The rest stays unsealed; the other machines keep the copies they already
+have but count none of it as that machine's. What is left: a folder forged in this machine's name
+before the upgrade, naming a folder of its own that does exist on it, is written again as its own, and
+a forged project name, link or setting is sealed as this machine's. In a workspace
 with an older version, the older machine still takes in what the others write; the others leave out
 what it writes until it is updated. A record only one machine may write (its own folders in a project)
 and the agent map's "placed by the agent's own machine" rank count a write as that machine's only
