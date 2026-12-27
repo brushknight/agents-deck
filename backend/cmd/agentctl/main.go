@@ -1321,12 +1321,20 @@ type fileConfig struct {
 	Broken error `json:"-"`
 }
 
-// lanIPs are this computer's non-loopback IPv4 addresses.
+// lanIPs are this computer's IPv4 addresses another machine can use: not
+// loopback, and not link-local (169.254.x.x, which a computer gives itself
+// when no network hands it an address). They go into invite's join lines,
+// the hellos and the certificate's names.
 func lanIPs() []string {
-	var ips []string
 	addrs, _ := net.InterfaceAddrs()
+	return usableIPs(addrs)
+}
+
+// usableIPs is lanIPs over the given interface addresses.
+func usableIPs(addrs []net.Addr) []string {
+	var ips []string
 	for _, a := range addrs {
-		if ipn, ok := a.(*net.IPNet); ok && !ipn.IP.IsLoopback() && ipn.IP.To4() != nil {
+		if ipn, ok := a.(*net.IPNet); ok && !ipn.IP.IsLoopback() && !ipn.IP.IsLinkLocalUnicast() && ipn.IP.To4() != nil {
 			ips = append(ips, ipn.IP.String())
 		}
 	}

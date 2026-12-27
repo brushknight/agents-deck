@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"net"
 	"strings"
 	"testing"
 	"time"
@@ -47,5 +48,19 @@ func TestPrintInvite(t *testing.T) {
 	printInvite(&b, r)
 	if !strings.Contains(b.String(), "agentctl machines join <this machine's address>:7341 ABCDE") {
 		t.Errorf("no placeholder line without addresses:\n%s", b.String())
+	}
+}
+
+// Only addresses another machine can use: no loopback, no link-local
+// (169.254.x.x, fe80::), no IPv6.
+func TestUsableIPs(t *testing.T) {
+	addr := func(s string) net.Addr {
+		_, n, _ := net.ParseCIDR(s)
+		n.IP = net.ParseIP(strings.Split(s, "/")[0])
+		return n
+	}
+	got := usableIPs([]net.Addr{addr("127.0.0.1/8"), addr("192.0.2.4/24"), addr("169.254.10.3/16"), addr("fe80::1/64"), addr("2001:db8::4/64"), addr("198.51.100.7/24")})
+	if strings.Join(got, " ") != "192.0.2.4 198.51.100.7" {
+		t.Errorf("got %v", got)
 	}
 }
