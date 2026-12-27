@@ -218,6 +218,39 @@ func (m *Manager) ServeJoin(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, joinAnswer{Name: m.Name, Cert: string(certPEM), CSR: string(csrPEM)})
 }
 
+// dropStaleJoins drops the machines whose join here never finished (no
+// certificate came back with join/finish) once JoinCodeTTL is over: the
+// joining machine stopped, or this one restarted and lost the key it was
+// waiting with. Kept, such an entry fails at every dial, shows out of
+// reach with no reason, and holds back the feed's tombstones. Its device
+// and its machines.json entry go; a join again starts afresh.
+func (m *Manager) dropStaleJoins() {
+	now := m.clock()
+	for _, x := range m.List() {
+		if x.Cert != "" {
+			continue
+		}
+		m.mu.Lock()
+		p, waiting := m.pending[x.Name]
+		m.mu.Unlock()
+		if waiting && now.Before(p.expires) || !waiting && now.Sub(x.Joined) < JoinCodeTTL {
+			continue
+		}
+		m.mu.Lock()
+		delete(m.pending, x.Name)
+		m.mu.Unlock()
+		if m.Devices != nil {
+			_ = m.Devices.Remove(x.Name)
+		}
+		if err := m.drop(x.Name); err != nil {
+			continue // machines.json can't be read now: next turn
+		}
+		m.dropClient(x.Name)
+		m.audit(x.Name, "join", http.StatusGatewayTimeout, "its join didn't finish within "+JoinCodeTTL.String()+": dropped")
+		log.Printf("node: %s's join didn't finish within %s: dropped (a join again starts afresh)", x.Name, JoinCodeTTL)
+	}
+}
+
 // ServeJoinFinish: POST /node/v1/join/finish from a node that just joined:
 // this machine's certificate there, for the request ServeJoin sent.
 func (m *Manager) ServeJoinFinish(w http.ResponseWriter, r *http.Request, d devices.Device) {
@@ -366,11 +399,6 @@ func (m *Manager) Join(ctx context.Context, address, code string) (Machine, erro
 		}
 		return Machine{}, errorf("this machine is in a workspace already (with %s): run `agentctl machines leave` first; a member's code joins this machine to every member", strings.Join(names, ", "))
 	}
-	// Linked with nobody: what is left of an earlier workspace (its own
-	// removal, introductions) goes; the new one's list comes with the link.
-	m.wipeMembers()
-	m.clearIntros()
-
 	// 1. Its CA, checked against the code; its listener must be signed by it.
 	var ca caAnswer
 	probe := &http.Client{Timeout: 10 * time.Second, Transport: &http.Transport{TLSClientConfig: &tls.Config{
@@ -396,6 +424,13 @@ func (m *Manager) Join(ctx context.Context, address, code string) (Machine, erro
 	if ca.Name == m.Name {
 		return Machine{}, errorf("%s has this machine's name, %q: give one of them another name (machineName in config.json, then restart it: its folders, links and map tiles move to the new name)", addr, m.Name)
 	}
+	// Linked with nobody, and the machine at the address is the one that
+	// made the code: what is left of an earlier workspace (its own
+	// removal, introductions) goes; the new one's list comes with the
+	// link. Not before: a typo in the address keeps the removal this
+	// machine answers its old members with.
+	m.wipeMembers()
+	m.clearIntros()
 
 	// 2 to 4: join with the code.
 	keyPEM, csrPEM, err := newKeyAndCSR(m.Name)

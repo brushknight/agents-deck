@@ -279,14 +279,16 @@ func (d *DB) NewEpoch() error {
 	return d.renew(`UPDATE peers SET acked = 0`)
 }
 
-// Reset drops every entry and everything known of other machines, and
-// names the copy anew. The change numbers go on from where they were.
-func (d *DB) Reset() error {
-	return d.renew(`DELETE FROM entries; DELETE FROM peers; DELETE FROM retired`)
+// Reset drops every entry and everything known of other machines, names
+// the copy anew and keeps the entries given (as written here), in one
+// transaction. The change numbers go on from where they were.
+func (d *DB) Reset(keep []replica.Entry) error {
+	return d.renew(`DELETE FROM entries; DELETE FROM peers; DELETE FROM retired`, keep)
 }
 
-// renew runs stmt and sets a new epoch, in one transaction.
-func (d *DB) renew(stmt string) error {
+// renew runs stmt, merges keep (as written here) and sets a new epoch, in
+// one transaction.
+func (d *DB) renew(stmt string, keep ...[]replica.Entry) error {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	tx, err := d.db.Begin()
@@ -296,6 +298,11 @@ func (d *DB) renew(stmt string) error {
 	defer tx.Rollback()
 	if _, err := tx.Exec(stmt); err != nil {
 		return err
+	}
+	for _, es := range keep {
+		if _, err := mergeTx(tx, es, nil); err != nil {
+			return err
+		}
 	}
 	epoch := newEpoch()
 	if err := setMeta(tx, "epoch", epoch); err != nil {
@@ -426,6 +433,15 @@ func (d *DB) Merge(entries []replica.Entry, from *repository.FeedSource) (int, e
 		return 0, err
 	}
 	defer tx.Rollback()
+	changed, err := mergeTx(tx, entries, from)
+	if err != nil {
+		return 0, err
+	}
+	return changed, tx.Commit()
+}
+
+// mergeTx is Merge within tx, not committed.
+func mergeTx(tx *sql.Tx, entries []replica.Entry, from *repository.FeedSource) (int, error) {
 	seq, err := seqOf(tx)
 	if err != nil {
 		return 0, err
@@ -495,7 +511,7 @@ func (d *DB) Merge(entries []replica.Entry, from *repository.FeedSource) (int, e
 			return 0, err
 		}
 	}
-	return changed, tx.Commit()
+	return changed, nil
 }
 
 // originOf is where the row's write and removal were made once out is

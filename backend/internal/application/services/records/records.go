@@ -46,6 +46,7 @@ type Feed interface {
 	MembersBy(collection, key string) ([]feed.Member, error)
 	OnChange(fn func(collections []string))
 	OnBeforeReset(fn func(why feed.ResetReason))
+	OnResetKeep(fn func(why feed.ResetReason) []feed.Op)
 	OnReset(fn func(why feed.ResetReason))
 }
 
@@ -143,14 +144,14 @@ type Watch struct {
 	mu    sync.Mutex
 	dirty map[string]bool
 	wake  chan struct{}
-	carry []feed.Op // what a reset writes back (keep, then putBack)
+	kept  int // how many writes the last reset kept (keep), for putBack's log
 }
 
 // NewWatch watches f for the records given (any may be nil).
 func NewWatch(f Feed, p *Projects, l *Links, pos *Positions) *Watch {
 	w := &Watch{feed: f, projects: p, links: l, positions: pos, dirty: map[string]bool{}, wake: make(chan struct{}, 1)}
 	f.OnChange(w.changed)
-	f.OnBeforeReset(w.keep)
+	f.OnResetKeep(w.keep)
 	f.OnReset(w.putBack)
 	return w
 }
@@ -189,9 +190,11 @@ func (w *Watch) changed(collections []string) {
 // tool, account, hat, tags, when it was made and the ids that became the
 // project, so agents set to them keep it), and the links and map tiles
 // between its own agents. keep runs before the feed is emptied
-// (feed.Service.OnBeforeReset, writes waiting) and reads them from the
-// feed as it is; putBack runs once it is empty (OnReset, readers waiting,
-// so none sees it empty) and writes them, without reading. In a workspace
+// (feed.Service.OnResetKeep, writes waiting), reads them from the feed as
+// it is and hands them to the reset, which writes them in the same
+// transaction that empties the feed: a stop part way loses none of them.
+// putBack runs once that is done (OnReset, readers waiting, so none sees
+// the feed half done). In a workspace
 // joined later they meet its records, and a project with the same name
 // joins the one there (Settle). The rest (other machines' folders,
 // workspace settings, the view) belongs to the workspace left, and goes
@@ -205,15 +208,15 @@ func (w *Watch) changed(collections []string) {
 // keep runs under the feed's write lock: it reads the feed only, never a
 // book or the project list's edit lock, which a save waiting on that lock
 // may hold.
-func (w *Watch) keep(why feed.ResetReason) {
+func (w *Watch) keep(why feed.ResetReason) []feed.Op {
 	if w.projects != nil {
 		w.projects.resetting()
 	}
 	w.mu.Lock()
-	w.carry = nil
+	w.kept = 0
 	w.mu.Unlock()
 	if why != feed.ResetLeft && why != feed.ResetRemoved {
-		return
+		return nil
 	}
 	var ops []feed.Op
 	var me string
@@ -272,27 +275,23 @@ func (w *Watch) keep(why feed.ResetReason) {
 		}
 	}
 	w.mu.Lock()
-	w.carry = ops
+	w.kept = len(ops)
 	w.mu.Unlock()
+	return ops
 }
 
-// putBack writes what keep took onto the emptied feed (see keep).
+// putBack runs once the reset kept what keep took (see keep).
 func (w *Watch) putBack(why feed.ResetReason) {
 	w.mu.Lock()
-	ops := w.carry
-	w.carry = nil
+	n := w.kept
+	w.kept = 0
 	w.mu.Unlock()
 	if w.projects != nil {
-		defer w.projects.resetDone() // readers still wait on the feed's gate until this returns
+		w.projects.resetDone() // readers still wait on the feed's gate until this returns
 	}
-	if len(ops) == 0 {
-		return
+	if n > 0 {
+		log.Printf("the shared feed started empty (%s): this machine's own projects, links and map tiles are on it again", why)
 	}
-	if err := w.feed.Do(ops...); err != nil {
-		log.Printf("the shared feed started empty (%s), and this machine's projects, links and map tiles weren't put back: %v", why, err)
-		return
-	}
-	log.Printf("the shared feed started empty (%s): this machine's own projects, links and map tiles are on it again", why)
 }
 
 // Machines is told that the machines of the workspace changed: the tags of

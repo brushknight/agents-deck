@@ -116,16 +116,35 @@ type linkState struct {
 	tm      timings // set by Run before anything starts
 	lmu     sync.Mutex
 	peers   map[string]*peer
+	gone    map[string]bool   // machines Run dropped the loop of (peer)
 	events  notifier.Notifier // the deck's (SetNotifier); nil: nobody hears
 	OnAway  func() string     // config.json "onAway"; nil: DefaultOnAway
 	hlc     *clock.HLC        // this machine's clock (clock.go); lmu guards the pointer, not the clock
 	started time.Time         // when this machine's link started (Hello.Started)
 }
 
+// peer is the link's state for a machine, made if need be. A machine Run
+// dropped (gone) gets a state of its own that nothing keeps: a loop that
+// ends after its machine was dropped, or a call about a machine just
+// removed, never brings it back as a ghost that watch would call out of
+// reach (and ask about). lmu held.
 func (m *Manager) peer(name string) *peer {
+	if p := m.peers[name]; p != nil {
+		return p
+	}
+	if m.gone[name] {
+		return &peer{}
+	}
+	return m.addPeer(name)
+}
+
+// addPeer is the link's state for a machine, made if need be (no longer
+// gone): Run, for a machine it starts a loop for. lmu held.
+func (m *Manager) addPeer(name string) *peer {
 	if m.peers == nil {
 		m.peers = map[string]*peer{}
 	}
+	delete(m.gone, name)
 	p := m.peers[name]
 	if p == nil {
 		p = &peer{wake: make(chan struct{}, 1)}
@@ -158,6 +177,10 @@ func (m *Manager) publish(e notifier.Machine) {
 // States is every machine's state, by name.
 func (m *Manager) States() []machines.State {
 	names := m.List()
+	waiting := make(map[string]int, len(names)) // before lmu: the outbox has its own lock
+	for _, x := range names {
+		waiting[x.Name] = m.Pending(x.Name)
+	}
 	m.lmu.Lock()
 	defer m.lmu.Unlock()
 	if m.tm == (timings{}) {
@@ -167,7 +190,7 @@ func (m *Manager) States() []machines.State {
 	colors := colorsOf(m.Name, names)
 	for _, x := range names {
 		p := m.peer(x.Name)
-		s := machines.State{Name: x.Name, Reachable: p.reachable, Version: p.version, Waiting: m.Pending(x.Name), Color: colors[x.Name]}
+		s := machines.State{Name: x.Name, Reachable: p.reachable, Version: p.version, Waiting: waiting[x.Name], Color: colors[x.Name]}
 		if p.reachable {
 			s.RTTMs = int(p.rtt.Milliseconds())
 		} else {
@@ -212,6 +235,9 @@ func (m *Manager) Run(ctx context.Context) {
 			if running[x.Name] == nil {
 				c, cancel := context.WithCancel(ctx)
 				running[x.Name] = cancel
+				m.lmu.Lock()
+				m.addPeer(x.Name)
+				m.lmu.Unlock()
 				loops.Add(1)
 				go func(name string) { defer loops.Done(); m.dial(c, name) }(x.Name)
 			}
@@ -222,10 +248,16 @@ func (m *Manager) Run(ctx context.Context) {
 				delete(running, name)
 				m.lmu.Lock()
 				delete(m.peers, name)
+				if m.gone == nil {
+					m.gone = map[string]bool{}
+				}
+				m.gone[name] = true
+				m.clearAwaySince(name) // since when it was away: nothing to say of a machine gone
 				m.lmu.Unlock()
 			}
 		}
 		m.applyRemovals(ctx) // removal.go
+		m.dropStaleJoins()   // join.go
 		m.watch()
 		select {
 		case <-ctx.Done():
@@ -313,7 +345,9 @@ func (m *Manager) syncWith(ctx context.Context, name string) bool {
 	if _, err := m.pushIndex(ctx, name); err != nil {
 		done = false
 	}
-	m.pushMembers(ctx, name) // members.go
+	if !m.pushMembers(ctx, name) { // members.go
+		done = false
+	}
 	if _, err := m.pushFeed(ctx, name); err != nil {
 		done = false
 	}

@@ -806,6 +806,12 @@ on `127.0.0.1`, and `/admin/v1` and MCP are never on the network.
 3. signs the member's request with its own CA and adds the member as a node;
 4. hands it that certificate: `POST /node/v1/join/finish {"cert"}`, now with its own certificate.
 
+A join that never gets to step 4 (the member stopped, or this machine restarted and lost the key it
+was waiting with) is dropped after 5 minutes: its device and its entry go, with a line in the audit
+log, and a join again starts afresh. Until then the member shows as out of reach. A machine that
+joins forgets what is left of an earlier workspace (its own removal, its introductions) only once
+the machine at the address has shown the CA the code names.
+
 A machine that is in a workspace already can't join with a code (it is told to run `agentctl machines
 leave` first): a code from any member joins it to every member (see "Members and introductions"), and
 two workspaces never merge.
@@ -1218,7 +1224,8 @@ members hold tombstones back while any of them hasn't confirmed them. The one ca
 removed while out of reach that then joins another workspace with its old feed, is refused by the
 join itself: it still lists its old members and is told to leave first. While a machine's clock
 readings are more than 5 minutes ahead of this machine's clock, the feed pauses both ways for it
-(`409`, a line in the log once), so its clock can't drag this one along. A machine that answers
+(`409`, a line in the log once), so its clock can't drag this one along; a machine that refuses this
+one's batches so is not sent the feed again for a minute. A machine that answers
 `404` keeps no feed (an older version, or one still starting): it is asked again after 30 seconds,
 the wait doubling up to 5 minutes; any other refusal holds the feed for that machine for a minute.
 Either hold ends at once when the machine's hello says it restarted or changed version (`started`,
@@ -1227,7 +1234,10 @@ call between machines. Every deck keeps
 one, in a workspace or not (a demo deck doesn't). When its feed starts empty because it left a
 workspace or was removed, a machine keeps its own part: its projects with a folder on it (with those
 folders, name, tool, account, hat, tags and aliases) and the links and map spots between its own
-agents go onto the new feed, where a project with the name of one already there joins it. A copy
+agents go onto the new feed, where a project with the name of one already there joins it. Emptying
+the feed and writing that part back are one transaction in the feed's file, so a stop in between
+can't leave the feed without them. Leaving is kept in `left.json` before it starts, so a machine
+that stops part way finishes leaving when it starts again, and its feed starts empty once. A copy
 that went stale (`410`) carries nothing: it may hold what the
 others deleted since, and the workspace's records come back from them. On the first start with a feed, `projects.json`, `links.json`, `positions.json` (or the older
 `map-views.json`) and `config.json`'s `onAway` come onto it once, adding only what isn't there yet: a project with the
@@ -1293,7 +1303,9 @@ they reach it in the order they were made. They go out in order when the machine
 answer is kept under its key (`agentctl machines waiting` lists waiting calls and recent answers;
 `agentctl machines cancel <key>` takes one back before it goes). A call waits 24 hours at most, by
 this machine's clock: after that it is taken out unsent, and its answer is `504` `"<machine> was out
-of reach for 24 h, so this call was not sent"`. Reading (`GET`) never waits: `503` while the machine
+of reach for 24 h, so this call was not sent"`. At most 500 calls wait for one machine: one more is
+refused with `"500 calls already wait for attic: cancel some with agentctl machines cancel, or wait
+until it is back"`. Reading (`GET`) never waits: `503` while the machine
 is out of reach. Both machines' audit logs record the call and who asked (`<caller>@<machine>`); a refused
 call is recorded here only (`"status": 503`).
 Only an id the deck makes and one of the API's calls for an agent are sent, without a query (no call

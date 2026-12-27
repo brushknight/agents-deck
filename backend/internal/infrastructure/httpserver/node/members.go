@@ -98,9 +98,15 @@ func (m *Manager) stateDir() string { return filepath.Dir(m.Path) }
 // files), so nothing is written: never into the working folder.
 var errNoDir = errors.New("no data folder for the machines' files")
 
+// errNotRead: a state file couldn't be read now, so it isn't saved over.
+var errNotRead = errors.New("the file can't be read now, so it is left as it is")
+
 // loadMembers reads members.json once. A file that doesn't parse is set
 // aside and the list starts empty (the other machines send theirs again).
-// wmu held.
+// One that can't be read now (too many open files) is not a broken file:
+// the list is empty for this call only, nothing is kept in memory, the
+// file is never saved over (saveMembers refuses), and the next call reads
+// it again; as machines.json. wmu held.
 func (m *Manager) loadMembers() map[string]workspace.Member {
 	if m.members != nil {
 		return m.members
@@ -110,6 +116,14 @@ func (m *Manager) loadMembers() map[string]workspace.Member {
 		Notes   map[string]MemberNote       `json:"notes"`
 	}
 	err := filestore.ReadJSONKeep(filepath.Join(m.stateDir(), membersFile), &f)
+	var bad *filestore.BadError
+	if err != nil && !errors.Is(err, fs.ErrNotExist) && !errors.As(err, &bad) {
+		log.Printf("node: %s can't be read now, so it is left as it is: %v", membersFile, briefErr(err))
+		if m.notes == nil {
+			m.notes = map[string]MemberNote{}
+		}
+		return map[string]workspace.Member{}
+	}
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
 		log.Printf("node: %s: %v", membersFile, briefErr(err))
 	}
@@ -126,7 +140,9 @@ func (m *Manager) loadMembers() map[string]workspace.Member {
 // saveMembers writes members.json whole, with the notes of the names it
 // lists (a note for a name no longer listed goes). wmu held.
 func (m *Manager) saveMembers() error {
-	m.loadMembers()
+	if m.loadMembers(); m.members == nil {
+		return errNotRead
+	}
 	for name, n := range m.notes {
 		if _, ok := m.members[name]; !ok || n.empty() {
 			delete(m.notes, name)
@@ -727,6 +743,9 @@ func (m *Manager) clearMembers() {
 	m.wmu.Lock()
 	defer m.wmu.Unlock()
 	self, removed := m.loadMembers()[m.Name]
+	if m.members == nil {
+		return // can't be read now: left as it is (leaving tries again)
+	}
 	m.members, m.sent, m.notes = map[string]workspace.Member{}, nil, map[string]MemberNote{}
 	if removed && self.Removed {
 		m.members[m.Name] = self
@@ -806,7 +825,7 @@ func (m *Manager) ServeMembers(w http.ResponseWriter, r *http.Request, from devi
 // went there, or now and then while the machine's copy differs. A machine
 // from before (404) gets it again after MembersResendEvery, like any
 // failure: the link doesn't hurry for it.
-func (m *Manager) pushMembers(ctx context.Context, name string) {
+func (m *Manager) pushMembers(ctx context.Context, name string) (ok bool) {
 	now := m.clock()
 	m.wmu.Lock()
 	list := workspace.Sorted(m.loadMembers())
@@ -814,11 +833,11 @@ func (m *Manager) pushMembers(ctx context.Context, name string) {
 	s := m.sent[name]
 	m.wmu.Unlock()
 	if len(list) == 0 || s.answered == d || (s.digest == d && now.Sub(s.at) < MembersResendEvery) {
-		return
+		return true
 	}
 	c, x, err := m.linkClient(name)
 	if err != nil {
-		return
+		return true
 	}
 	m.lmu.Lock()
 	timeout := m.tm.away / 2 // as long as a heartbeat may take: a small body
@@ -828,12 +847,19 @@ func (m *Manager) pushMembers(ctx context.Context, name string) {
 	var ans struct {
 		Digest string `json:"digest"`
 	}
-	_, err = post(cctx, c, "https://"+x.Address+"/node/v1/members", membersPush{Members: list, Digest: d}, &ans)
+	resp, err := post(cctx, c, "https://"+x.Address+"/node/v1/members", membersPush{Members: list, Digest: d}, &ans)
+	if resp == nil {
+		// No answer (the machine went, and the link may still count it
+		// reachable for a moment): nothing is noted, so the next sync,
+		// after the next heartbeat that gets through, sends it again. An
+		// answer, a refusal too, waits MembersResendEvery as before.
+		return false
+	}
 	m.wmu.Lock()
 	if m.sent == nil {
 		m.sent = map[string]membersSent{}
 	}
 	m.sent[name] = membersSent{digest: d, answered: ans.Digest, at: now}
 	m.wmu.Unlock()
-	_ = err // a failure tries again after MembersResendEvery, or when the list changes
+	return err == nil
 }

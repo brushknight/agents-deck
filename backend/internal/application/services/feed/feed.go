@@ -139,6 +139,7 @@ type Service struct {
 	reported     map[string]int64 // what each machine last said it has of this copy (Batch.Have)
 	resets       []func(why ResetReason)
 	beforeResets []func(why ResetReason)
+	keeps        []func(why ResetReason) []Op // OnResetKeep
 	// gate keeps readers out while Reset empties the feed and its OnReset
 	// hooks write back what they carry. Lock order: mu, then gate.
 	gate sync.RWMutex
@@ -399,6 +400,17 @@ func (s *Service) OnBeforeReset(fn func(why ResetReason)) {
 	s.mu.Unlock()
 }
 
+// OnResetKeep adds a hook asked, before Reset empties the feed, what to
+// keep on it: puts and adds only, written as new writes of this machine
+// in the same transaction that empties the feed, so a stop part way never
+// leaves it empty of them. It runs as an OnBeforeReset hook does (after
+// those), with the same rules: it may read the feed, not change it.
+func (s *Service) OnResetKeep(fn func(why ResetReason) []Op) {
+	s.mu.Lock()
+	s.keeps = append(s.keeps, fn)
+	s.mu.Unlock()
+}
+
 // OnReset adds a hook told, after Reset emptied the feed, why. It runs
 // while readers (Get, List, Members) wait, so none sees the empty feed
 // before every OnReset hook has written back what it carries (Put, Add);
@@ -448,14 +460,22 @@ func (s *Service) reset(epoch string, why ResetReason) (bool, error) {
 	}
 	s.mu.Lock()
 	before := append([]func(ResetReason){}, s.beforeResets...)
+	keeps := append([]func(ResetReason) []Op{}, s.keeps...)
 	after := append([]func(ResetReason){}, s.resets...)
 	fns := s.changed
 	s.setPhase(beforeReset)
 	for _, h := range before {
 		h(why)
 	}
+	var keep []Op
+	for _, h := range keeps {
+		keep = append(keep, h(why)...)
+	}
 	s.gate.Lock()
-	err := s.repo.Reset()
+	es, err := s.keepEntries(keep)
+	if err == nil {
+		err = s.repo.Reset(es)
+	}
 	if err == nil {
 		s.reported = nil
 	}
@@ -475,6 +495,39 @@ func (s *Service) reset(epoch string, why ResetReason) (bool, error) {
 		fn(nil)
 	}
 	return err == nil, err
+}
+
+// keepEntries is what Reset keeps, as entries written here now, sealed
+// and checked as a write is. Puts and adds only. s.mu held.
+func (s *Service) keepEntries(ops []Op) ([]replica.Entry, error) {
+	sealer := s.sealsNow().sealer
+	var es []replica.Entry
+	for _, op := range ops {
+		var e replica.Entry
+		switch op.kind {
+		case opPut:
+			b, err := marshal(op.value)
+			if err != nil {
+				return nil, err
+			}
+			e = replica.Entry{Kind: replica.Register, Collection: op.collection, Key: op.key, Stamp: s.clk.Now(), Value: b}
+		case opAdd:
+			e = replica.Entry{Kind: replica.SetAdd, Collection: op.collection, Key: op.key, Elem: op.elem, Stamp: s.clk.Now()}
+		default:
+			return nil, errors.New("feed: a reset keeps puts and adds only")
+		}
+		if sealer != nil {
+			sealer.Seal(&e)
+		}
+		if err := replica.Check(e); err != nil {
+			return nil, err
+		}
+		if err := checkClassified(e); err != nil {
+			return nil, err
+		}
+		es = append(es, e)
+	}
+	return es, nil
 }
 
 // Close closes the feed's file.

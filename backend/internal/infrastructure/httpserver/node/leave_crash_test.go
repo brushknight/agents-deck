@@ -4,6 +4,7 @@ import (
 	"context"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/brushknight/agents-deck/backend/internal/application/devices"
 	"github.com/brushknight/agents-deck/backend/internal/domain/access"
@@ -152,5 +153,33 @@ func TestRemovedFinishedAfterAStop(t *testing.T) {
 	again.applyRemovals(context.Background())
 	if again.Feed.Epoch() != emptied {
 		t.Error("emptied again")
+	}
+}
+
+// A join that never finished (no certificate came back) is dropped once
+// its 5 minutes are over, also after a restart lost the key it waited with.
+func TestStaleJoinDropped(t *testing.T) {
+	m := sealedNamed(t, "studio")
+	m.Devices = &devices.Registry{Path: filepath.Join(m.Dir, "devices.json"), Files: filestore.JSON{}}
+	garage := sealedNamed(t, "garage")
+	base := time.Now()
+	m.SetClock(func() time.Time { return base })
+	if err := m.put(Machine{Name: "garage", CA: string(garage.CA.PEM), CAFingerprint: garage.CA.Fingerprint(), Joined: base}); err != nil {
+		t.Fatal(err)
+	}
+	if err := m.Devices.AddNode("garage", access.Admin, "0garage", garage.CA.Fingerprint(), garage.CA.Fingerprint()); err != nil {
+		t.Fatal(err)
+	}
+	m.dropStaleJoins()
+	if _, ok := m.Get("garage"); !ok {
+		t.Fatal("dropped within its 5 minutes")
+	}
+	m.SetClock(func() time.Time { return base.Add(JoinCodeTTL + time.Second) })
+	m.dropStaleJoins()
+	if _, ok := m.Get("garage"); ok {
+		t.Error("still listed after its 5 minutes")
+	}
+	if _, ok := m.Devices.Get("garage"); ok {
+		t.Error("its device stays")
 	}
 }
