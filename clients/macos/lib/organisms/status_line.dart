@@ -26,9 +26,15 @@ class StatusLine extends StatelessWidget {
     this.onPin,
     this.onDrag,
     this.usage,
+    this.away = const [],
   });
 
   final ServiceStatus status;
+
+  /// The machines out of reach ([MachinesOf.awayMachines]): "home-1 out of
+  /// reach" after "running", in the accent, while it lasts; it opens the
+  /// Machines page.
+  final List<String> away;
 
   /// The account closest to running out of its week ([usageStatus]): after
   /// the boards, in the accent from 80%.
@@ -52,6 +58,13 @@ class StatusLine extends StatelessWidget {
     final parts = statusParts(status);
     if (usage case final u? when running && parts.length >= 2) {
       parts.insert(2, (text: u.text, page: 'general', attention: u.attention));
+    }
+    if (running && away.isNotEmpty && parts.isNotEmpty) {
+      parts.insert(1, (
+        text: '${away.join(', ')} $machineAwayWord',
+        page: 'machines',
+        attention: true,
+      ));
     }
     final onPin = this.onPin;
     final onDrag = this.onDrag;

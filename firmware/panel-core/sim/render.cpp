@@ -162,6 +162,7 @@ static int renderSquare(const std::string& dir, const SquareSpec& S, const char*
   Canvas c{buf.data(), S.w, S.h};
   const Fleet& f = deck.fleet;
   PanelUi ui;
+  ui.machines = multiMachine(f);                   // a fleet on more than one machine: the letters' corner
   PanelInput in{&f, LinkState::Live, device, DeckScope::Admin, ms, now, &ui, 0};
   auto shot = [&](const char* name) {
     P.draw(c, in);
@@ -264,6 +265,7 @@ static int renderBig(const std::string& dir, const BigSpec& S, const char* devic
   Canvas c{buf.data(), S.w, S.h};
   const Fleet& f = deck.fleet;
   PanelUi ui;
+  ui.machines = multiMachine(f);                   // a fleet on more than one machine: the letters' corner
   PanelInput in{&f, LinkState::Live, device, DeckScope::Admin, ms, now, &ui, 0};
   auto shot = [&](const char* name) {
     P.draw(c, in);

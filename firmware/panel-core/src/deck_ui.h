@@ -45,26 +45,63 @@ static inline uint16_t toolColor(const Theme& t, ToolKind k) {
   }
 }
 
+// ---------------------------------------------------------------- machines
+
+// A machine's colour by the number the service gives it (Agent.machine_color;
+// docs/protocol.md, Machines): the same palette as every other screen
+// (deck_machine_rgb in the kit, art/machine_colors.dart, art/colors.js).
+static inline uint16_t machineRgb(uint8_t n) {
+  static const uint8_t rgb[8][3] = {
+      {0x4F, 0xB3, 0xA6}, {0xE8, 0xB9, 0x4A}, {0x8F, 0xA8, 0xE8}, {0xD9, 0x7B, 0xA6},
+      {0x9B, 0xC4, 0x6B}, {0xC9, 0x8B, 0x6B}, {0xB4, 0x8F, 0xE0}, {0xE0, 0x7A, 0x5F},
+  };
+  const uint8_t* c = rgb[n < 8 ? n : 0];
+  return rgb565(c[0], c[1], c[2]);
+}
+
+// A machine out of reach: its letter on the rule colour in muted ink; its
+// tiles' dashed edge.
+constexpr uint16_t kMachineOffFill = rgb565(0x3B, 0x3A, 0x36);
+constexpr uint16_t kMachineOffInk = rgb565(0x9A, 0x96, 0x8C);
+constexpr uint16_t kMachineGoneEdge = rgb565(0x55, 0x52, 0x4B);
+
+// What every screen says for a machine that can't be reached: the service's
+// word (node.AwayWord; testdata/ui/machines.json, checked by tests/test_words.cpp).
+#define DECK_AWAY_WORD "out of reach"
+
+// A machine's letter: `side` px square in its colour (grey when off), the
+// letter in ink centred on it.
+static inline void machineLetter(Canvas& c, const Font& f, int x, int y, int side, char letter, uint8_t color,
+                                 bool off) {
+  c.rect(x, y, side, side, off ? kMachineOffFill : machineRgb(color));
+  const char s[2] = {letter ? letter : '?', 0};
+  // The glyph's cap height is about half the cell, from a third of the way down.
+  c.text(f, x + (side - f.cellW) / 2 + (f.cellW > 7 ? 1 : 0), y + side / 2 - f.cellH / 2, s,
+         off ? kMachineOffInk : rgb565(0x0A, 0x0A, 0x0A), side);
+}
+
 // How a status paints its tile (AgentLook.of in rules/agent_look.dart).
 struct Look {
   uint16_t fill, body, label, meta, chip, ring, ringTrack;
   bool stripes;
+  bool gone;   // its machine is out of reach: grey, a dashed edge, no ring
 };
 
 static inline bool hungry(const Agent& a) { return a.status == Status::Idle && a.unseen; }
 
 static inline Look lookOf(const Theme& t, const Agent& a) {
   const uint16_t chip = toolColor(t, a.tool);
-  Look l{t.panel, t.dim, t.dim, t.dim, chip, t.accent, t.ringTrack, false};
+  if (a.gone) return Look{t.panel, kMachineGoneEdge, t.dim, t.dim, kMachineOffFill, t.panel, t.panel, false, true};
+  Look l{t.panel, t.dim, t.dim, t.dim, chip, t.accent, t.ringTrack, false, false};
   switch (a.status) {
     case Status::Waiting:
-      l = Look{t.accent, t.bg, t.bg, t.bg, t.bg, t.bg, t.ringTrackOnAccent, false};
+      l = Look{t.accent, t.bg, t.bg, t.bg, t.bg, t.bg, t.ringTrackOnAccent, false, false};
       break;
-    case Status::Error:    l = Look{t.panel, t.ink, t.ink, t.accent, chip, t.accent, t.ringTrack, false}; break;
-    case Status::Running:  l = Look{t.panel, t.accent, t.ink, t.dim, chip, t.accent, t.ringTrack, false}; break;
-    case Status::Starting: l = Look{t.panel, t.dim, t.ink, t.dim, chip, t.accent, t.ringTrack, false}; break;
+    case Status::Error:    l = Look{t.panel, t.ink, t.ink, t.accent, chip, t.accent, t.ringTrack, false, false}; break;
+    case Status::Running:  l = Look{t.panel, t.accent, t.ink, t.dim, chip, t.accent, t.ringTrack, false, false}; break;
+    case Status::Starting: l = Look{t.panel, t.dim, t.ink, t.dim, chip, t.accent, t.ringTrack, false, false}; break;
     case Status::Idle:
-      if (a.unseen) l = Look{t.panel, t.accent, t.ink, t.accent, chip, t.accent, t.ringTrack, true};
+      if (a.unseen) l = Look{t.panel, t.accent, t.ink, t.accent, chip, t.accent, t.ringTrack, true, false};
       break;
     default: break;
   }
@@ -155,6 +192,46 @@ static inline void metaLine(const Agent& a, int64_t nowEpoch, char* out, size_t 
       return;
   }
   out[0] = '\0';
+}
+
+// The tile's second line as a board draws it: the away word while its
+// machine is out of reach (the rest of the tile keeps its last state), else
+// metaLine.
+static inline void tileLine(const Agent& a, int64_t nowEpoch, char* out, size_t cap) {
+  if (a.gone) { snprintf(out, cap, DECK_AWAY_WORD); return; }
+  metaLine(a, nowEpoch, out, cap);
+}
+
+// Turns the pixels of a rectangle into greys at about half their light, on
+// `bg` (a pet on a tile whose machine is out of reach: it keeps its shape,
+// not its colours). Only the rows this strip of the canvas holds.
+static inline void greyOut(Canvas& c, int x, int y, int w, int h, uint16_t bg) {
+  const int x0 = x < 0 ? 0 : x, x1 = x + w > c.w ? c.w : x + w;
+  const int y0 = y < c.top ? c.top : y, y1 = y + h > c.h ? c.h : y + h;
+  const uint16_t back = c.enc(bg);
+  for (int row = y0; row < y1; row++)
+    for (int col = x0; col < x1; col++) {
+      uint16_t& p = c.px[(size_t)row * c.w + col];
+      if (p == back) continue;
+      const uint16_t v = c.dec(p);
+      const int r = (v >> 11) * 255 / 31, g = ((v >> 5) & 63) * 255 / 63, b = (v & 31) * 255 / 31;
+      const uint8_t l = (uint8_t)((r * 54 + g * 183 + b * 19) >> 8);
+      p = c.enc(blend565(bg, rgb565(l, l, l), 7));
+    }
+}
+
+// A 1 px dashed edge inside r (a tile whose machine is out of reach).
+static inline void dashedFrame(Canvas& c, int x, int y, int w, int h, uint16_t col, int dash = 4, int gap = 3) {
+  for (int t = 0; t < w; t += dash + gap) {
+    const int n = t + dash > w ? w - t : dash;
+    c.rect(x + t, y, n, 1, col);
+    c.rect(x + t, y + h - 1, n, 1, col);
+  }
+  for (int t = 0; t < h; t += dash + gap) {
+    const int n = t + dash > h ? h - t : dash;
+    c.rect(x, y + t, 1, n, col);
+    c.rect(x + w - 1, y + t, 1, n, col);
+  }
 }
 
 static inline int textW(const Font& f, const char* s) { return utf8Len(s) * f.cellW; }

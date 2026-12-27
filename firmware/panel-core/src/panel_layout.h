@@ -178,6 +178,11 @@ struct PanelUi {
   // readout in its corner (layout_big.h).
   bool usage = false;
 
+  // The deck has more than one machine (multiMachine in model.h): tiles
+  // carry their machine's letter, and big homes keep the bottom row for the
+  // machines' letters in its right corner.
+  bool machines = false;
+
   // List homes: the scroll offset in pixels, and its settle animation.
   float scroll = 0;
   float scrollFrom = 0, scrollTo = 0;

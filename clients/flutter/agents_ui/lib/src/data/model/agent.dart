@@ -180,6 +180,10 @@ class Agent {
     this.updatedAt,
     this.lastActive,
     this.outUntil,
+    this.machine = '',
+    this.machineTag = '',
+    this.machineColor = 0,
+    this.reachable = true,
   });
 
   final String id;
@@ -299,6 +303,24 @@ class Agent {
   /// until then; null when it isn't.
   final DateTime? outUntil;
 
+  /// Multi-machine: the machine it runs on ("" on a deck of one machine).
+  final String machine;
+
+  /// That machine's tag when it is another machine (its id is
+  /// `<id>@<tag>`); "" for this machine's own agents.
+  final String machineTag;
+
+  /// That machine's colour, 0 to 7, as the service gives it (the same on
+  /// every machine and screen).
+  final int machineColor;
+
+  /// False while its machine is out of reach: what it shows is its last
+  /// known state. Always true for this machine's own agents.
+  final bool reachable;
+
+  /// It runs on another machine.
+  bool get remote => machineTag.isNotEmpty;
+
   static Agent fromJson(Map<String, dynamic> j) {
     final act = jsonMap(j['activity']);
     final wait = jsonMap(j['waiting']);
@@ -359,6 +381,11 @@ class Agent {
       updatedAt: jsonTime(j['updatedAt']),
       lastActive: jsonTime(j['lastActive']),
       outUntil: jsonTime(j['outUntil']),
+      machine: jsonStr(j['machine']),
+      machineTag: jsonStr(j['machineTag']),
+      machineColor: jsonInt(j['machineColor']),
+      // An older service doesn't send it: everything it sends is here.
+      reachable: j['reachable'] != false,
     );
   }
 

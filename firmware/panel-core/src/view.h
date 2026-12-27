@@ -184,3 +184,19 @@ static inline Counts countFleet(const Fleet& f) {
   }
   return c;
 }
+
+// countFleet without the agents of a machine out of reach (a.gone): their
+// status is only the last known one, and the web and the panel draw them
+// grey, neither running nor waiting. The 1.8" list header counts this way.
+static inline Counts countReachable(const Fleet& f) {
+  Counts c{0, 0, 0, 0};
+  for (int i = 0; i < f.count; i++) {
+    const Agent& a = f.agents[i];
+    if (a.gone) continue;
+    if (a.status == Status::Running) c.running++;
+    else if (a.status == Status::Waiting) c.waiting++;
+    else if (a.status == Status::Error) c.error++;
+    else if (a.status == Status::Idle && a.unseen) c.hungry++;
+  }
+  return c;
+}

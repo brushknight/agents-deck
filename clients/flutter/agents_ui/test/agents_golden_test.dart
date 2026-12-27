@@ -121,6 +121,53 @@ void main() {
     );
   });
 
+  // Two machines (made-up "mac" and "home-1") on the panel with usage
+  // limits: a letter on each tile, both machines bottom right; with home-1
+  // out of reach, its tiles grey and dashed, its letter grey, and its
+  // waiting agent still on the "Needs you" screen; an agent of home-1's card.
+  FakeAgentsSource twoMachines({bool away = false}) =>
+      FakeAgentsSource.fromState(
+        FakeAgentsSource.withLimits(
+          FakeAgentsSource.twoMachines(away: away).toJson(),
+          'calm',
+          now: deckNow(),
+        ),
+        attention: true,
+      );
+
+  testWidgets('agents machines golden', (tester) async {
+    await pumpBoard(tester, twoMachines());
+    await expectLater(
+      find.byType(AgentsApp),
+      matchesGoldenFile('goldens/agents-machines.png'),
+    );
+  });
+
+  testWidgets('agents machines away golden', (tester) async {
+    await pumpBoard(tester, twoMachines(away: true));
+    await expectLater(
+      find.byType(AgentsApp),
+      matchesGoldenFile('goldens/agents-machines-away.png'),
+    );
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowLeft);
+    await tester.pumpAndSettle();
+    await expectLater(
+      find.byType(AgentsApp),
+      matchesGoldenFile('goldens/agents-machines-attention.png'),
+    );
+  });
+
+  testWidgets('agents machines detail golden', (tester) async {
+    await pumpBoard(tester, twoMachines(away: true));
+    await tester.tap(find.text('search-index'));
+    await tester.pump(const Duration(milliseconds: 100));
+    await tester.pump(const Duration(milliseconds: 300));
+    await expectLater(
+      find.byType(AgentsApp),
+      matchesGoldenFile('goldens/agents-machines-detail.png'),
+    );
+  });
+
   // The "Needs you" screen, one step left of the first page: the demo
   // fleet's busy agents after api-tests finished and left its spot empty.
   testWidgets('agents attention golden', (tester) async {

@@ -68,12 +68,11 @@ func toPB(a model.Agent, fields uint32) *linkpb.Agent {
 			}
 		}
 		p.OutUntilMs = ms(a.OutUntil)
-		p.MachineTag, p.Reachable, p.MachineColor = a.MachineTag, a.Reachable, uint32(max(a.MachineColor, 0))
+		p.Machine, p.MachineTag, p.Reachable, p.MachineColor = a.Machine, a.MachineTag, a.Reachable, uint32(max(a.MachineColor, 0))
 		p.Stuck = a.Stuck
 		p.Rank = uint32(max(a.Rank, 0))
 	}
 	if has(linkpb.FieldGroup_FIELDS_CARD) {
-		p.Machine = a.Machine
 		p.AiTitle, p.Cwd, p.Branch, p.ProjectFolder = a.AITitle, a.Cwd, a.Branch, a.ProjectFolder
 		p.Model, p.ModelLabel, p.Effort = a.Model, a.ModelLabel, a.Effort
 		if a.Activity != nil {
