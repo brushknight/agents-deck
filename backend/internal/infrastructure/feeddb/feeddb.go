@@ -559,12 +559,14 @@ func (d *DB) Own(node string) ([]repository.OwnEntry, error) {
 	return out, rows.Err()
 }
 
-// Legacy is the live rows that name node and were kept before rows had
-// an origin (neither made here nor known to come from elsewhere), unsealed.
-// An add whose element node has added again since, sealed, is left out:
-// it was written again already.
+// Legacy is the rows that name node and were kept before rows had an
+// origin (neither made here nor known to come from elsewhere), unsealed:
+// the live ones, and the tombstones of registers (a removal kept in node's
+// name, which the other machines drop unsealed). A removed add is left
+// out. An add whose element node has added again since, sealed, is left
+// out too: it was written again already.
 func (d *DB) Legacy(node string) ([]replica.Entry, error) {
-	return d.list(`WHERE node = ? AND local = 0 AND adopted = 0 AND seal IS NULL AND deleted = 0
+	return d.list(`WHERE node = ? AND local = 0 AND adopted = 0 AND seal IS NULL AND (deleted = 0 OR kind = 'register')
 		AND NOT (kind = 'add' AND EXISTS (SELECT 1 FROM entries o WHERE o.kind = 'add' AND o.coll = entries.coll
 			AND o.key = entries.key AND o.elem = entries.elem AND o.node = entries.node AND o.seal IS NOT NULL AND o.deleted = 0))
 		ORDER BY seq`, node)

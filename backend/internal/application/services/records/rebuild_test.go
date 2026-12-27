@@ -124,6 +124,82 @@ func TestRebuildOwnWritesAgainOnlyWhatIsOwn(t *testing.T) {
 	}
 }
 
+// A tile studio deleted before seals (a tombstone in its name) is deleted
+// again, sealed, so the other machines stop dropping it, but only while
+// positions.json has no spot for the agent. A folder that was removed is
+// never added back.
+func TestRebuildOwnResealsOwnTombstones(t *testing.T) {
+	now := func() time.Time { return start }
+	db, err := feeddb.Open(filepath.Join(t.TempDir(), feeddb.File))
+	must(t, err)
+	f, err := feed.New(db, clock.New("studio", now), now)
+	must(t, err)
+	t.Cleanup(func() { _ = f.Close() })
+	home := t.TempDir()
+	real := filepath.Join(home, "shop")
+	must(t, os.Mkdir(real, 0o700))
+	at := func(ms int64) clock.Timestamp { return clock.Timestamp{Wall: start.UnixMilli() - ms, Node: "studio"} }
+	legacy := []replica.Entry{
+		{Kind: replica.Register, Collection: records.CollMap, Key: "spot/wjxapc@studio", Deleted: true, Stamp: at(30)},
+		{Kind: replica.Register, Collection: records.CollMap, Key: "spot/k3f9a2@studio", Deleted: true, Stamp: at(29)},
+		{Kind: replica.Register, Collection: records.CollMap, Key: "spot/zz9@attic", Deleted: true, Stamp: at(28)},
+		{Kind: replica.SetAdd, Collection: records.CollProjects, Key: "p1/folders", Elem: "studio:" + real, Stamp: at(27),
+			Deleted: true, Removed: at(26)},
+	}
+	if _, err := f.Apply("evil", feed.Batch{Epoch: "e1", Upto: 1, Entries: legacy}); err != nil {
+		t.Fatal(err)
+	}
+	f.OnLegacy(hook(records.RebuildOwn(f, "studio", records.OwnFolders{
+		IsDir: func(p string) bool { st, err := os.Stat(p); return err == nil && st.IsDir() },
+		Home:  home,
+	}, map[string]agentmap.Spot{"k3f9a2": {X: 1}}))) // k3f9a2 has a spot here again
+	must(t, f.UseSeals(testSealer("studio"), nil))
+
+	b, err := f.Next("attic")
+	must(t, err)
+	sealed := map[string]replica.Entry{}
+	for _, e := range b.Entries {
+		if e.Seal != nil {
+			sealed[e.Key+" "+e.Elem] = e
+		}
+	}
+	if e, ok := sealed["spot/wjxapc@studio "]; !ok || !e.Deleted || e.Stamp.Wall <= at(30).Wall {
+		t.Errorf("studio's own tombstone wasn't deleted again, sealed: %+v (%v)", e, ok)
+	}
+	if _, ok := sealed["spot/k3f9a2@studio "]; ok {
+		t.Error("a tombstone for an agent with a spot here was written again")
+	}
+	if _, ok := sealed["spot/zz9@attic "]; ok {
+		t.Error("another machine's tombstone was written in studio's name")
+	}
+	if folders, _ := f.Members(records.CollProjects, "p1/folders"); len(folders) != 0 {
+		t.Errorf("a removed folder came back: %v", folders)
+	}
+}
+
+// The tombstone is checked against the feed as it is when the ops are made:
+// a tile placed meanwhile is never deleted.
+func TestRebuildOwnKeepsATilePlacedSince(t *testing.T) {
+	f := &tileFeed{has: true}
+	records.RebuildOwn(f, "studio", records.OwnFolders{}, nil)([]replica.Entry{
+		{Kind: replica.Register, Collection: records.CollMap, Key: "spot/wjxapc@studio", Deleted: true, Stamp: clock.Timestamp{Wall: 1, Node: "studio"}},
+	})
+	if len(f.ops) != 0 {
+		t.Fatalf("deleted a tile placed since: %v", f.ops)
+	}
+}
+
+// tileFeed is a feed whose map has a tile at every key (has), and that
+// keeps the ops it is asked to make.
+type tileFeed struct {
+	records.Feed
+	has bool
+	ops []feed.Op
+}
+
+func (f *tileFeed) Get(string, string, any) (bool, error) { return f.has, nil }
+func (f *tileFeed) Do(ops ...feed.Op) error               { f.ops = append(f.ops, ops...); return nil }
+
 // flakyFeed fails its first writes, as a busy disk would.
 type flakyFeed struct {
 	records.Feed

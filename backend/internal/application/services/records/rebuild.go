@@ -50,7 +50,14 @@ func (o OwnFolders) own(folder string) bool {
 //
 //   - a project folder me:<folder> that folders says is its own;
 //   - a map tile of one of its agents that its own positions.json (spots,
-//     by local id) still has at the same place.
+//     by local id) still has at the same place;
+//   - a map tile of one of its agents that was deleted (a tombstone), when
+//     positions.json has no spot for the agent and the feed, read now,
+//     still has no tile for it: deleted again, sealed. A removal means the
+//     same whoever wrote it, but unsealed the other machines drop it on
+//     every full resend.
+//
+// A folder that was removed (a removed add) is never added back.
 //
 // The rest stays unsealed, and is told again at the next start. A write
 // that fails is the error; RetryRebuild tries again.
@@ -59,7 +66,7 @@ func RebuildOwn(f Feed, me string, folders OwnFolders, spots map[string]agentmap
 		var ops []feed.Op
 		for _, e := range legacy {
 			switch {
-			case e.Collection == CollProjects && e.Kind == replica.SetAdd && strings.HasSuffix(e.Key, "/folders"):
+			case e.Collection == CollProjects && e.Kind == replica.SetAdd && !e.Deleted && strings.HasSuffix(e.Key, "/folders"):
 				m, folder, ok := strings.Cut(e.Elem, ":")
 				if ok && m == me && folders.own(folder) {
 					ops = append(ops, feed.AddOp(CollProjects, e.Key, e.Elem))
@@ -68,6 +75,12 @@ func RebuildOwn(f Feed, me string, folders OwnFolders, spots map[string]agentmap
 				g, ok := strings.CutPrefix(e.Key, spotPrefix)
 				id, m, own := strings.Cut(g, "@")
 				if !ok || !own || m != me {
+					continue
+				}
+				if e.Deleted {
+					if _, there := spots[id]; !there && !tileNow(f, e.Key) {
+						ops = append(ops, feed.DeleteOp(CollMap, e.Key))
+					}
 					continue
 				}
 				var s agentmap.Spot
@@ -123,4 +136,14 @@ func RetryRebuild(ctx context.Context, legacy func() ([]replica.Entry, error), r
 			log.Printf("records: this machine's own records were not written again sealed after %d tries (the next start tries again): %v", try, err)
 		}
 	}
+}
+
+// tileNow says whether the feed has a tile at key now (read again, not
+// taken from the legacy list): a tile placed since a tombstone was kept is
+// never deleted by writing the tombstone again. A read that fails counts
+// as a tile, so nothing is deleted on a guess.
+func tileNow(f Feed, key string) bool {
+	var v json.RawMessage
+	ok, err := f.Get(CollMap, key, &v)
+	return ok || err != nil
 }

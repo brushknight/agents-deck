@@ -76,10 +76,11 @@ type FeedRepository interface {
 	// Own is the entries whose write (Wrote) or add's removal (Removed)
 	// was made on this machine in node's name: the only ones it seals.
 	Own(node string) ([]OwnEntry, error)
-	// Legacy is the live entries that name node, unsealed, kept from
-	// before entries had an origin: maybe written here, maybe forged in
-	// node's name by another machine. An add of an element node has
-	// added again since, sealed, isn't one.
+	// Legacy is the entries that name node, unsealed, kept from before
+	// entries had an origin: maybe written here, maybe forged in node's
+	// name by another machine. The live ones and the tombstones of
+	// registers; a removed add isn't one, nor an add of an element node
+	// has added again since, sealed.
 	Legacy(node string) ([]replica.Entry, error)
 	// Reseal keeps the seals of entries already kept (same identity,
 	// stamp and removal), each with the next Seq, so they go out again.
