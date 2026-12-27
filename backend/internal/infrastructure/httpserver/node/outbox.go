@@ -180,9 +180,20 @@ func (m *Manager) waiting(dir string) []machines.Call {
 			continue
 		}
 		var c machines.Call
-		if b, err := os.ReadFile(filepath.Join(dir, e.Name())); err == nil && json.Unmarshal(b, &c) == nil {
-			out = append(out, c)
+		path := filepath.Join(dir, e.Name())
+		b, err := os.ReadFile(path)
+		if err != nil {
+			continue // can't be read now: it stays, and is read again next time
 		}
+		if err := json.Unmarshal(b, &c); err != nil {
+			// A call that doesn't parse would wait for ever, never sent,
+			// never reported and never cleared: set aside and said, once.
+			bad := filestore.SetAside(path, err)
+			log.Printf("node: a waiting call for %s can't be read, so it won't be sent: %v (kept as %s)", filepath.Base(dir), bad.Err, bad.Aside)
+			m.queued = nil // counted again from the files
+			continue
+		}
+		out = append(out, c)
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].Seq < out[j].Seq })
 	return out
@@ -587,9 +598,7 @@ func (m *Manager) seenPath(from string) string {
 // runs until it reads again, since a call that ran must not run twice.
 func (m *Manager) loadSeen(from string) (map[string]machines.Answer, error) {
 	seen := map[string]machines.Answer{}
-	err := filestore.ReadJSONKeep(m.seenPath(from), &seen)
-	var bad *filestore.BadError
-	if err != nil && !errors.Is(err, fs.ErrNotExist) && !errors.As(err, &bad) {
+	if o, err := filestore.Load(m.seenPath(from), &seen); o == filestore.NotNow {
 		log.Printf("node: calls from %s: which ran can't be read now: %v", from, briefErr(err))
 		return nil, errNotKept
 	}

@@ -23,9 +23,9 @@ import (
 const machinesUsage = `usage: agentctl machines                      the machines of this workspace
        agentctl machines invite               a one-time code for a new machine (5 minutes)
        agentctl machines join <address> <code>  join the workspace of the machine at address
-       agentctl machines remove <name>        take a machine out of the workspace, on every member
+       agentctl machines remove <name> [--yes]  take a machine out of the workspace, on every member (asks first)
        agentctl machines resolve <name> --ca <fingerprint>  keep that CA for a name offered with two, drop the other
-       agentctl machines leave                take this machine out of the workspace (every member is told)
+       agentctl machines leave [--yes]        take this machine out of the workspace (every member is told; asks first)
        agentctl machines waiting              calls waiting for a machine out of reach, and recent answers
        agentctl machines cancel <key>         take a waiting call back before it goes
        agentctl machines start-on [<machine> | here]
@@ -72,8 +72,13 @@ func machinesCmd(args []string) error {
 		fmt.Printf("%s keeps CA %s here; records with the other CA are dropped\n", args[1], args[3])
 		return nil
 	case "remove", "rm":
-		if len(args) != 2 {
+		rest, yes := withYes(args[1:])
+		if len(rest) != 1 {
 			return errors.New(machinesUsage)
+		}
+		args = []string{args[0], rest[0]}
+		if err := askFirst(yes, fmt.Sprintf("Remove %s from the workspace? Every member stops letting it in, and it leaves when it is told. [y/N] ", args[1]), "not removed"); err != nil {
+			return err
 		}
 		var r struct {
 			Name string
@@ -123,6 +128,13 @@ func machinesCmd(args []string) error {
 	case "start-on":
 		return startOnCmd(args[1:])
 	case "leave":
+		rest, yes := withYes(args[1:])
+		if len(rest) != 0 {
+			return errors.New(machinesUsage)
+		}
+		if err := askFirst(yes, "Leave the workspace? Every member is told and forgets this machine; projects, links and the map here start empty again. [y/N] ", "not left"); err != nil {
+			return err
+		}
 		var r struct{ Left []string }
 		if err := callTimeout("POST", "/local/machines/leave", nil, &r, 60*time.Second); err != nil {
 			return err
@@ -180,6 +192,33 @@ type machinesReply struct {
 	Machines    []local.MachineRow
 	Members     []local.MemberRow
 	Seen        []node.SeenDeck
+}
+
+// withYes takes --yes (or -y) out of args.
+func withYes(args []string) (rest []string, yes bool) {
+	for _, a := range args {
+		if a == "--yes" || a == "-yes" || a == "-y" {
+			yes = true
+			continue
+		}
+		rest = append(rest, a)
+	}
+	return rest, yes
+}
+
+// askFirst asks q on the terminal unless yes; no answer, or no terminal to
+// ask on, stops with no (a script passes --yes).
+func askFirst(yes bool, q, no string) error {
+	if yes {
+		return nil
+	}
+	if !stdinIsTerminal() {
+		return errors.New(no + ": confirm with --yes")
+	}
+	if !confirm(q, false) {
+		return errors.New(no)
+	}
+	return nil
 }
 
 // agentsPerMachine counts the agents on each machine, by its name: an
@@ -242,23 +281,34 @@ func printMachines(w io.Writer, r machinesReply, agents map[string]int, now time
 		fmt.Fprintln(w, "* not this machine's version: machines on different versions may not take each other's shared changes; agentctl doctor says when they don't")
 	}
 	for _, m := range r.Machines {
-		printNote(w, m.Name, m.MemberNote)
+		printNote(w, m.Name, m.CAFingerprint, m.MemberNote) // linked, and still disputed after a code join
 	}
 	for _, m := range r.Members {
-		printNote(w, m.Name, m.MemberNote)
+		printNote(w, m.Name, m.CAFingerprint, m.MemberNote)
 	}
 	return nil
 }
 
 // printNote prints what this machine noted about a member's CA: it came
 // back with another one after it was removed, or records naming another
-// one were refused.
-func printNote(w io.Writer, name string, n node.MemberNote) {
+// one were refused. held is the CA in the record this machine holds for it.
+func printNote(w io.Writer, name, held string, n node.MemberNote) {
 	for _, r := range n.Returned {
 		fmt.Fprintf(w, "%s came back with another CA, introduced by %s (%s)\n", name, r.By, noteWhen(r.At))
 	}
 	if n.Disputed != nil {
-		fmt.Fprintf(w, "%s was offered with two CAs (%s): the shared feed leaves out what is written in its name until an admin here keeps one (agentctl machines resolve %s --ca <fingerprint>)\n", name, noteWhen(*n.Disputed), name)
+		fmt.Fprintf(w, "%s was offered with two CAs (%s): the shared feed leaves out what is written in its name until an admin here keeps one\n", name, noteWhen(*n.Disputed))
+		if held != "" {
+			fmt.Fprintf(w, "  CA %s  in the record held here\n", held)
+		}
+		shown := map[string]bool{held: true}
+		for _, c := range n.Conflicts {
+			if !shown[c.CAFingerprint] {
+				shown[c.CAFingerprint] = true
+				fmt.Fprintf(w, "  CA %s  sent by %s\n", c.CAFingerprint, c.By)
+			}
+		}
+		fmt.Fprintf(w, "  to tell the real one, run agentctl machines on %s: its first line shows its CA; then agentctl machines resolve %s --ca <that fingerprint>\n", name, name)
 	}
 	for _, c := range n.Conflicts {
 		fmt.Fprintf(w, "%s: %s sent a record with another CA for it (%s), refused (%s)\n", name, c.By, c.CAFingerprint, noteWhen(c.At))

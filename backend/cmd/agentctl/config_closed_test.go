@@ -369,7 +369,7 @@ func brokenDeck(t *testing.T) (bin, data string, env []string) {
 // and no more: each only reports, or never touches tmux.
 func TestReportsOnlyIsShort(t *testing.T) {
 	want := map[string]bool{"status": true, "doctor": true, "serve": true,
-		"version": true, "--version": true, "help": true, "-h": true, "--help": true}
+		"version": true, "--version": true, "help": true, "-h": true, "-help": true, "--help": true}
 	if len(reportsOnly) != len(want) {
 		t.Errorf("reportsOnly: %v", reportsOnly)
 	}
