@@ -1506,7 +1506,7 @@ never waits for one out of reach:
    rewrites, `protocol.*`) or that has `.git/info/attributes` isn't touched, and neither is one
    whose index has an entry outside the work tree or in its `.git` folder (a path such as
    `web/../../x`, an absolute one, or a `.git` part in any case or spelling a file system takes for
-   it), the same check the results reader makes; reading where the work stands refuses it too. On the machine the agent
+   it), the same check the results reader makes, made again right before git writes files by the index; reading where the work stands refuses it too. On the machine the agent
    leaves, git only reads, through a private git folder with none of the repository's config or
    attributes. git 2.44 or later. Then the conversation resumes here as a new agent.
 4. `POST /v1/agents/<id>/handover/done`: the machine it left takes it off its deck (refused unless

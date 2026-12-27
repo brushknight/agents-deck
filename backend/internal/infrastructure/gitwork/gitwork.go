@@ -411,6 +411,17 @@ func (s *syncer) tree(ctx context.Context, head string, args ...string) (string,
 		s.busy = true
 		return "", errBusy
 	}
+	if len(args) > 0 && args[0] == "read-tree" {
+		// The index may have changed since newSyncer checked it (an agent
+		// or a hand-run git in the folder): checked again right before git
+		// writes files by it. Not watched instead: read-tree itself
+		// rewrites the index, and that would stop every sync.
+		if err := checkIndex(func(max int, a ...string) ([]byte, bool, error) {
+			return s.r.execCut(ctx, s.dir, s.env, max, a...)
+		}); err != nil {
+			return "", err
+		}
+	}
 	ref := head
 	if head == "" {
 		ref = "ref: refs/heads/none"

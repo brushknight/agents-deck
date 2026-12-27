@@ -81,3 +81,32 @@ func TestIndexPathsOutsideRefused(t *testing.T) {
 		t.Errorf("a good index: %v", err)
 	}
 }
+
+// An index that gets a bad entry after the sync checked it (an agent or a
+// hand-run git in the folder) is checked again before read-tree writes
+// files by it.
+func TestIndexCheckedAgainBeforeReadTree(t *testing.T) {
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("no git")
+	}
+	t.Setenv("GIT_CONFIG_GLOBAL", os.DevNull)
+	t.Setenv("GIT_AUTHOR_NAME", "Test")
+	t.Setenv("GIT_AUTHOR_EMAIL", "test@example.com")
+	t.Setenv("GIT_COMMITTER_NAME", "Test")
+	t.Setenv("GIT_COMMITTER_EMAIL", "test@example.com")
+	ctx := context.Background()
+	top := filepath.Join(t.TempDir(), "repo")
+	git(t, filepath.Dir(top), "init", "--quiet", "-b", "main", top)
+	commit(t, top, "a.txt")
+	head := git(t, top, "rev-parse", "HEAD")
+	blob := git(t, top, "rev-parse", "HEAD:a.txt")
+	s, _, err := newSyncer(ctx, top)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.close()
+	craftIndex(t, filepath.Join(top, ".git", "index"), blob, "web/../../outside.txt", "a.txt")
+	if _, err := s.tree(ctx, head, "read-tree", "-m", "-u", head); !errors.Is(err, errPathOutside) {
+		t.Errorf("read-tree after the index changed: %v", err)
+	}
+}
