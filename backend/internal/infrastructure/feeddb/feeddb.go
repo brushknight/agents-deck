@@ -540,13 +540,24 @@ func (d *DB) Own(node string) ([]repository.OwnEntry, error) {
 
 // Legacy is the live rows that name node and were kept before rows had
 // an origin (neither made here nor known to come from elsewhere), unsealed.
+// An add whose element node has added again since, sealed, is left out:
+// it was written again already.
 func (d *DB) Legacy(node string) ([]replica.Entry, error) {
-	return d.list(`WHERE node = ? AND local = 0 AND seal IS NULL AND deleted = 0 ORDER BY seq`, node)
+	return d.list(`WHERE node = ? AND local = 0 AND seal IS NULL AND deleted = 0
+		AND NOT (kind = 'add' AND EXISTS (SELECT 1 FROM entries o WHERE o.kind = 'add' AND o.coll = entries.coll
+			AND o.key = entries.key AND o.elem = entries.elem AND o.node = entries.node AND o.seal IS NOT NULL AND o.deleted = 0))
+		ORDER BY seq`, node)
 }
 
 // Reseal keeps new seals on rows, each the next seq: the row with the
 // entry's identity, stamp and removal gets its Seal and RmSeal.
-func (d *DB) Reseal(es []replica.Entry) (int, error) {
+func (d *DB) Reseal(es []replica.Entry) (int, error) { return d.reseal(es, false) }
+
+// Adopt is Reseal for rows kept with no origin: they count as made here
+// from now on (local), so they are sealed again after a CA change.
+func (d *DB) Adopt(es []replica.Entry) (int, error) { return d.reseal(es, true) }
+
+func (d *DB) reseal(es []replica.Entry, adopt bool) (int, error) {
 	tx, err := d.db.Begin()
 	if err != nil {
 		return 0, err
@@ -560,9 +571,9 @@ func (d *DB) Reseal(es []replica.Entry) (int, error) {
 	for _, e := range es {
 		id, t := e.ID(), e.ID().Tag
 		seq++
-		r, err := tx.Exec(`UPDATE entries SET seal = ?, rm_seal = ?, seq = ? WHERE kind = ? AND coll = ? AND key = ? AND elem = ? AND tag_wall = ? AND tag_logical = ? AND tag_node = ?
+		r, err := tx.Exec(`UPDATE entries SET seal = ?, rm_seal = ?, seq = ?, local = (local OR ?) WHERE kind = ? AND coll = ? AND key = ? AND elem = ? AND tag_wall = ? AND tag_logical = ? AND tag_node = ?
 			AND wall = ? AND logical = ? AND node = ? AND rm_wall = ? AND rm_logical = ? AND rm_node = ?`,
-			sealCol(e.Seal), sealCol(e.RmSeal), seq, id.Kind, id.Collection, id.Key, id.Elem, t.Wall, t.Logical, t.Node,
+			sealCol(e.Seal), sealCol(e.RmSeal), seq, adopt, id.Kind, id.Collection, id.Key, id.Elem, t.Wall, t.Logical, t.Node,
 			e.Stamp.Wall, e.Stamp.Logical, e.Stamp.Node, e.Removed.Wall, e.Removed.Logical, e.Removed.Node)
 		if err != nil {
 			return 0, err
@@ -581,23 +592,6 @@ func (d *DB) Reseal(es []replica.Entry) (int, error) {
 		}
 	}
 	return n, tx.Commit()
-}
-
-// FirstSeal says whether this is the first time the feed seals: true
-// once, the first call on this file.
-func (d *DB) FirstSeal() (bool, error) {
-	tx, err := d.db.Begin()
-	if err != nil {
-		return false, err
-	}
-	defer tx.Rollback()
-	if _, ok, err := getMeta(tx, "first_seal"); err != nil || ok {
-		return false, err
-	}
-	if err := setMeta(tx, "first_seal", "done"); err != nil {
-		return false, err
-	}
-	return true, tx.Commit()
 }
 
 // Refetch: every other machine sends everything again.

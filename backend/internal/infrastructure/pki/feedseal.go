@@ -19,10 +19,12 @@ import (
 	"bytes"
 	"crypto/ed25519"
 	"crypto/rand"
+	"crypto/sha256"
 	"crypto/x509"
 	"encoding/pem"
 	"errors"
 	"fmt"
+	"sort"
 	"sync"
 
 	"github.com/brushknight/agents-deck/backend/internal/domain/replica"
@@ -110,15 +112,17 @@ func (s *FeedSealer) seal(msg []byte) *replica.Seal {
 type FeedVerifier struct {
 	CAs func() map[string]string
 
-	parsed sync.Map // PEM → *x509.Certificate
-	bound  sync.Map // binding checked: CA, name, key and binding → true
-
-	failMu sync.Mutex
-	failed map[string]bool // bindings that didn't check, at most maxFailedBindings
+	// Under mu: what was checked against the CAs as CAs last gave them
+	// (cas, a digest of them); all of it starts over when they change.
+	mu     sync.Mutex
+	cas    [sha256.Size]byte
+	parsed map[string]*x509.Certificate // PEM → CA
+	bound  map[string]bool              // bindings checked good, by bindingKey
+	failed map[string]bool              // bindings that didn't check, at most maxFailedBindings
 }
 
-// maxFailedBindings bounds the bindings remembered as bad: past it, the
-// memory starts over (a sender making new bad bindings costs one CA check
+// maxFailedBindings bounds the bindings remembered, good or bad: past it,
+// that memory starts over (a sender making new bad bindings costs one CA check
 // each, which is what checking them costs anyway).
 const maxFailedBindings = 1024
 
@@ -126,6 +130,11 @@ const maxFailedBindings = 1024
 // names: nil, or replica.ErrUnsealed, ErrUnknownWriter or ErrBadSeal.
 func (v *FeedVerifier) Verify(es []replica.Entry) []error {
 	pems := v.CAs()
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	if d := digestCAs(pems); d != v.cas || v.parsed == nil {
+		v.cas, v.parsed, v.bound, v.failed = d, map[string]*x509.Certificate{}, map[string]bool{}, map[string]bool{}
+	}
 	cas := make(map[string]*x509.Certificate, len(pems))
 	caOf := func(name string) *x509.Certificate {
 		if c, ok := cas[name]; ok {
@@ -133,12 +142,12 @@ func (v *FeedVerifier) Verify(es []replica.Entry) []error {
 		}
 		var c *x509.Certificate
 		if p, ok := pems[name]; ok {
-			if x, ok := v.parsed.Load(p); ok {
-				c = x.(*x509.Certificate)
+			if x, ok := v.parsed[p]; ok {
+				c = x
 			} else if blk, _ := pem.Decode([]byte(p)); blk != nil {
 				if x, err := x509.ParseCertificate(blk.Bytes); err == nil && x.IsCA {
 					c = x
-					v.parsed.Store(p, x)
+					v.parsed[p] = x
 				}
 			}
 		}
@@ -152,6 +161,30 @@ func (v *FeedVerifier) Verify(es []replica.Entry) []error {
 	return out
 }
 
+// digestCAs is a digest of the CAs by name, the same for the same map.
+func digestCAs(pems map[string]string) [sha256.Size]byte {
+	names := make([]string, 0, len(pems))
+	for n := range pems {
+		names = append(names, n)
+	}
+	sort.Strings(names)
+	h := sha256.New()
+	for _, n := range names {
+		fmt.Fprintf(h, "%d:%s%d:%s", len(n), n, len(pems[n]), pems[n])
+	}
+	var d [sha256.Size]byte
+	h.Sum(d[:0])
+	return d
+}
+
+// bindingKey names a binding checked against a CA: the CA's whole
+// certificate (its digest: the signature bytes alone are the holder's to
+// choose), the name, the key and the binding.
+func bindingKey(ca *x509.Certificate, name string, key, bind []byte) string {
+	d := sha256.Sum256(ca.Raw)
+	return string(d[:]) + "\x00" + name + "\x00" + string(key) + "\x00" + string(bind)
+}
+
 func (v *FeedVerifier) verify(e replica.Entry, caOf func(string) *x509.Certificate) error {
 	if err := v.check(caOf(e.Stamp.Node), e.Stamp.Node, e.Seal, replica.Sealed(e)); err != nil {
 		return err
@@ -162,6 +195,7 @@ func (v *FeedVerifier) verify(e replica.Entry, caOf func(string) *x509.Certifica
 	return nil
 }
 
+// check is one seal against its writer's CA. mu held.
 func (v *FeedVerifier) check(ca *x509.Certificate, name string, s *replica.Seal, msg []byte) error {
 	if s == nil {
 		return replica.ErrUnsealed
@@ -173,23 +207,19 @@ func (v *FeedVerifier) check(ca *x509.Certificate, name string, s *replica.Seal,
 		return fmt.Errorf("%w: %s", replica.ErrBadSeal, name)
 	}
 	// The binding is the same in every seal a machine makes: checked once.
-	k := string(ca.Signature) + "\x00" + name + "\x00" + string(s.Key) + "\x00" + string(s.Bind)
-	if _, ok := v.bound.Load(k); !ok {
-		v.failMu.Lock()
-		bad := v.failed[k]
-		v.failMu.Unlock()
-		if bad || Verify(ca, PurposeFeedKey, feedKeyBinding(name, s.Key), s.Bind) != nil {
-			if !bad {
-				v.failMu.Lock()
-				if v.failed == nil || len(v.failed) >= maxFailedBindings {
-					v.failed = map[string]bool{}
-				}
-				v.failed[k] = true
-				v.failMu.Unlock()
+	k := bindingKey(ca, name, s.Key, s.Bind)
+	if !v.bound[k] {
+		if v.failed[k] || Verify(ca, PurposeFeedKey, feedKeyBinding(name, s.Key), s.Bind) != nil {
+			if len(v.failed) >= maxFailedBindings {
+				clear(v.failed)
 			}
+			v.failed[k] = true
 			return fmt.Errorf("%w: %s (its key isn't bound by its CA)", replica.ErrBadSeal, name)
 		}
-		v.bound.Store(k, true)
+		if len(v.bound) >= maxFailedBindings {
+			clear(v.bound)
+		}
+		v.bound[k] = true
 	}
 	if !ed25519.Verify(s.Key, msg, s.Sig) {
 		return fmt.Errorf("%w: %s", replica.ErrBadSeal, name)

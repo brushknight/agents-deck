@@ -3,6 +3,7 @@ package records
 import (
 	"encoding/json"
 	"log"
+	"path/filepath"
 	"strings"
 
 	"github.com/brushknight/agents-deck/backend/internal/application/services/feed"
@@ -10,29 +11,52 @@ import (
 	"github.com/brushknight/agents-deck/backend/internal/domain/replica"
 )
 
-// RebuildOwn is the hook for the first time this machine seals its writes
-// (feed.OnFirstSeal). It is told the live entries in this machine's name
-// (me) kept from before the feed knew where entries were made: maybe this
-// machine's, maybe forged in its name by another machine while no one
-// checked. Those stay unsealed, so the other machines leave them out. What
-// this machine can tell is its own from what it holds itself is written
-// again, fresh and sealed, which supersedes them:
+// OwnFolders says which folders this machine may write again as its own
+// (RebuildOwn): a folder on this computer (IsDir), never "/", and either
+// under the home folder (Home) or one of its projects.json kept before
+// the feed (Listed, in full).
+type OwnFolders struct {
+	IsDir  func(string) bool
+	Home   string
+	Listed map[string]bool
+}
+
+func (o OwnFolders) own(folder string) bool {
+	if !filepath.IsAbs(folder) || filepath.Clean(folder) != folder || folder == string(filepath.Separator) {
+		return false
+	}
+	if o.IsDir == nil || !o.IsDir(folder) {
+		return false
+	}
+	if o.Listed[folder] {
+		return true
+	}
+	home := filepath.Clean(o.Home)
+	return o.Home != "" && home != string(filepath.Separator) &&
+		(folder == home || strings.HasPrefix(folder, home+string(filepath.Separator)))
+}
+
+// RebuildOwn is the hook for the entries in this machine's name (me) kept
+// from before the feed knew where entries were made, whose meaning depends
+// on who wrote them (feed.OnLegacy). Maybe this machine's, maybe forged in
+// its name by another machine while no one checked. Those stay unsealed,
+// so the other machines leave them out. What this machine can tell is its
+// own from what it holds itself is written again, fresh and sealed, which
+// supersedes them:
 //
-//   - a project folder me:<folder> that is a folder on this computer
-//     (isDir);
+//   - a project folder me:<folder> that folders says is its own;
 //   - a map tile of one of its agents that its own positions.json (spots,
 //     by local id) still has at the same place.
 //
-// Anything else in its name from before stays unsealed: workspace settings
-// and the rest are left to the next change.
-func RebuildOwn(f Feed, me string, isDir func(string) bool, spots map[string]agentmap.Spot) func([]replica.Entry) {
+// The rest stays unsealed, and is told again at the next start.
+func RebuildOwn(f Feed, me string, folders OwnFolders, spots map[string]agentmap.Spot) func([]replica.Entry) {
 	return func(legacy []replica.Entry) {
 		var ops []feed.Op
 		for _, e := range legacy {
 			switch {
 			case e.Collection == CollProjects && e.Kind == replica.SetAdd && strings.HasSuffix(e.Key, "/folders"):
 				m, folder, ok := strings.Cut(e.Elem, ":")
-				if ok && m == me && folder != "" && isDir != nil && isDir(folder) {
+				if ok && m == me && folders.own(folder) {
 					ops = append(ops, feed.AddOp(CollProjects, e.Key, e.Elem))
 				}
 			case e.Collection == CollMap && e.Kind == replica.Register:

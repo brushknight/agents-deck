@@ -78,15 +78,16 @@ type FeedRepository interface {
 	Own(node string) ([]OwnEntry, error)
 	// Legacy is the live entries that name node, unsealed, kept from
 	// before entries had an origin: maybe written here, maybe forged in
-	// node's name by another machine.
+	// node's name by another machine. An add of an element node has
+	// added again since, sealed, isn't one.
 	Legacy(node string) ([]replica.Entry, error)
 	// Reseal keeps the seals of entries already kept (same identity,
 	// stamp and removal), each with the next Seq, so they go out again.
 	// It returns how many it changed.
 	Reseal(entries []replica.Entry) (int, error)
-	// FirstSeal is true the first time it is asked on this file, then
-	// false for good.
-	FirstSeal() (bool, error)
+	// Adopt is Reseal for entries kept with no origin (Legacy): they
+	// count as made on this machine from then on (Own).
+	Adopt(entries []replica.Entry) (int, error)
 	// Refetch sets what this machine has of each other machine's copy
 	// (Received) to nothing in that copy: each sends everything again.
 	// Acked and epochs are kept.

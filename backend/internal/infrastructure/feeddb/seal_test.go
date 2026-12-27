@@ -369,9 +369,9 @@ func TestSealMerge10kStaysFast(t *testing.T) {
 // An older build that changes a sealed entry leaves the seal of the
 // version it replaced, and doesn't keep where the change was made: the
 // next start of this build drops the seals and the origin of every entry
-// changed since it last wrote, and asks every machine for theirs. Those
-// entries stay unsealed: one may be another machine's, forged in this
-// machine's name.
+// changed since it last wrote, and asks every machine for theirs. Those in
+// its name whose meaning doesn't depend on who wrote them (a setting) are
+// sealed again as they are; the others' stay unsealed.
 func TestSealsAnOlderBuildLeftStaleAreDropped(t *testing.T) {
 	studio, attic := newSealed(t, "studio"), newSealed(t, "attic")
 	join(studio, attic)
@@ -405,12 +405,14 @@ func TestSealsAnOlderBuildLeftStaleAreDropped(t *testing.T) {
 	}()
 	must(t, err)
 	for _, e := range es {
-		if e.Seal != nil {
-			t.Errorf("%s kept or got a seal after an older build changed it", e.Key)
+		// a, in studio's name, means the same whoever wrote it: sealed
+		// again as it is now. b, in attic's, is never sealed by studio.
+		if sealed := e.Seal != nil; sealed != (e.Key == "a") {
+			t.Errorf("%s after an older build changed it: sealed %v", e.Key, sealed)
 		}
 	}
 	send(t, studio.machine, attic.machine)
-	if got := list(t, attic.machine, "setting"); got["a"] != "1" || got["b"] != "2" {
-		t.Errorf("attic took in an entry an older build changed: %v", got)
+	if got := list(t, attic.machine, "setting"); got["a"] != "9" || got["b"] != "2" {
+		t.Errorf("attic after the older build's changes: %v, want a=9 (studio's, sealed again) b=2 (its own)", got)
 	}
 }

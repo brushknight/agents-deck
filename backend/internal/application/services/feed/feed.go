@@ -132,7 +132,7 @@ type Service struct {
 	mu           sync.Mutex            // one change at a time: a write here, or a batch in
 	seals        atomic.Pointer[seals] // nil: none set (UseSeals); readers look without the lock
 	dropped      func(peer string, why error, e replica.Entry)
-	firstSeal    []func(legacy []replica.Entry)
+	onLegacy     []func(legacy []replica.Entry)
 	changed      []func(collections []string)
 	peerReset    func(peer string)
 	reported     map[string]int64 // what each machine last said it has of this copy (Batch.Have)
@@ -199,12 +199,18 @@ func (s *Service) Resend(peer string) error {
 // Entries this machine made itself (repository.Own: written or removed
 // here, as the feed has kept since entries were sealed) that have no seal,
 // or one it no longer makes (its CA or key changed since), are sealed now
-// and go to every machine again. Nothing else is ever sealed with its key:
-// an entry kept from before the feed knew where entries were made may have
-// been forged in this machine's name. The first time, the OnFirstSeal hooks
-// are told the live ones of those (repository.Legacy): they write again,
-// fresh and sealed, what this machine can tell is its own. Call it once,
-// before the feed is used between machines.
+// and go to every machine again.
+//
+// Entries in its name kept from before the feed knew where entries were
+// made (repository.Legacy: before the upgrade, or changed by an older
+// build since) may have been forged in its name. Those whose meaning
+// doesn't depend on who wrote them (not replica.WriterMatters: a
+// project's name, a link, a setting) are sealed as they are, stamps kept,
+// and count as made here from then on: any machine could have written
+// them in its own name. The others never are: the OnLegacy hooks are told
+// them, on every call while there are any, and write again, fresh, those
+// this machine can tell are its own. Call it once, before the feed is
+// used between machines.
 func (s *Service) UseSeals(sealer Sealer, verifier Verifier) error {
 	s.mu.Lock()
 	s.seals.Store(&seals{sealer: sealer, verifier: verifier})
@@ -213,23 +219,38 @@ func (s *Service) UseSeals(sealer Sealer, verifier Verifier) error {
 		return nil
 	}
 	n, err := s.resealOwn(sealer)
-	var legacy []replica.Entry
-	first := false
+	var legacy, owned []replica.Entry
+	adopted := 0
 	if err == nil {
-		if first, err = s.repo.FirstSeal(); first && err == nil {
-			legacy, err = s.repo.Legacy(sealer.Name())
+		legacy, err = s.repo.Legacy(sealer.Name())
+	}
+	if err == nil {
+		var free []replica.Entry
+		for _, e := range legacy {
+			if replica.WriterMatters(e) {
+				owned = append(owned, e)
+				continue
+			}
+			sealer.Seal(&e)
+			free = append(free, e)
+		}
+		if len(free) > 0 {
+			adopted, err = s.repo.Adopt(free)
 		}
 	}
-	hooks := s.firstSeal
+	hooks := s.onLegacy
 	s.mu.Unlock()
 	if n > 0 {
 		log.Printf("feed: %d entries this machine made are sealed now (written before it sealed them, or under another key)", n)
 	}
-	if err != nil || !first {
+	if adopted > 0 {
+		log.Printf("feed: %d entries in this machine's name from before the upgrade are sealed now (ones any machine could write)", adopted)
+	}
+	if err != nil || len(owned) == 0 {
 		return err
 	}
 	for _, fn := range hooks {
-		fn(legacy)
+		fn(owned)
 	}
 	return nil
 }
@@ -262,15 +283,16 @@ func (s *Service) resealOwn(sealer Sealer) (int, error) {
 	return s.repo.Reseal(fix)
 }
 
-// OnFirstSeal adds a hook told, the first time this machine seals
-// (UseSeals), the live entries in its name kept from before the feed knew
-// where entries were made. They stay unsealed (the other machines leave
-// them out); the hook writes again, fresh, those this machine can tell
-// are its own from what it holds itself. It runs after the feed's lock is
-// let go, and may write. Add hooks before UseSeals.
-func (s *Service) OnFirstSeal(fn func(legacy []replica.Entry)) {
+// OnLegacy adds a hook told, by UseSeals, the live entries in this
+// machine's name kept from before the feed knew where entries were made
+// whose meaning depends on who wrote them (replica.WriterMatters). They
+// stay unsealed (the other machines leave them out); the hook writes
+// again, fresh, those this machine can tell are its own from what it
+// holds itself. It runs after the feed's lock is let go, and may write.
+// Add hooks before UseSeals.
+func (s *Service) OnLegacy(fn func(legacy []replica.Entry)) {
 	s.mu.Lock()
-	s.firstSeal = append(s.firstSeal, fn)
+	s.onLegacy = append(s.onLegacy, fn)
 	s.mu.Unlock()
 }
 

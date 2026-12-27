@@ -14,11 +14,13 @@ import (
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/feeddb"
 )
 
-// The first time studio seals, the records kept in its name from before
+// When studio seals, the folders and tiles kept in its name from before
 // are written again sealed only where studio can tell they are its own: a
-// folder that is on this computer, a tile its positions.json has at the
-// same place. A folder or tile another machine forged in its name stays
-// unsealed.
+// folder on this computer, under its home folder or in its projects.json
+// (never "/"), a tile its positions.json has at the same place. A folder
+// or tile another machine forged in its name stays unsealed. Anything
+// else in its name (a project's name) is sealed as it is. A second start
+// writes nothing again.
 func TestRebuildOwnWritesAgainOnlyWhatIsOwn(t *testing.T) {
 	now := func() time.Time { return start }
 	db, err := feeddb.Open(filepath.Join(t.TempDir(), feeddb.File))
@@ -27,12 +29,20 @@ func TestRebuildOwnWritesAgainOnlyWhatIsOwn(t *testing.T) {
 	must(t, err)
 	t.Cleanup(func() { _ = f.Close() })
 
-	real := t.TempDir()
+	home := t.TempDir()
+	real := filepath.Join(home, "shop")
+	must(t, os.Mkdir(real, 0o700))
+	outside := t.TempDir() // a folder, but not under home
+	listed := t.TempDir()  // not under home, but in projects.json
 	here := agentmap.Spot{X: 10, Y: 20, Hand: true}
 	at := func(ms int64) clock.Timestamp { return clock.Timestamp{Wall: start.UnixMilli() - ms, Node: "studio"} }
 	legacy := []replica.Entry{
 		{Kind: replica.SetAdd, Collection: records.CollProjects, Key: "p1/folders", Elem: "studio:" + real, Stamp: at(50)},
 		{Kind: replica.SetAdd, Collection: records.CollProjects, Key: "p1/folders", Elem: "studio:/no/such/folder", Stamp: at(40)},
+		{Kind: replica.SetAdd, Collection: records.CollProjects, Key: "p1/folders", Elem: "studio:/", Stamp: at(39)},
+		{Kind: replica.SetAdd, Collection: records.CollProjects, Key: "p1/folders", Elem: "studio:" + outside, Stamp: at(38)},
+		{Kind: replica.SetAdd, Collection: records.CollProjects, Key: "p1/folders", Elem: "studio:" + listed, Stamp: at(37)},
+		{Kind: replica.Register, Collection: records.CollProjects, Key: "p1/name", Value: []byte(`"web"`), Stamp: at(35)},
 		{Kind: replica.Register, Collection: records.CollMap, Key: "spot/k3f9a2@studio", Value: []byte(`{"x":10,"y":20,"hand":true}`), Stamp: at(30)},
 		{Kind: replica.Register, Collection: records.CollMap, Key: "spot/zz9@studio", Value: []byte(`{"x":1,"y":2,"hand":true}`), Stamp: at(20)},
 	}
@@ -40,17 +50,16 @@ func TestRebuildOwnWritesAgainOnlyWhatIsOwn(t *testing.T) {
 	if _, err := f.Apply("evil", feed.Batch{Epoch: "e1", Upto: 1, Entries: legacy}); err != nil {
 		t.Fatal(err)
 	}
-	f.OnFirstSeal(records.RebuildOwn(f, "studio", func(p string) bool {
-		st, err := os.Stat(p)
-		return err == nil && st.IsDir()
+	f.OnLegacy(records.RebuildOwn(f, "studio", records.OwnFolders{
+		IsDir: func(p string) bool {
+			st, err := os.Stat(p)
+			return err == nil && st.IsDir()
+		},
+		Home:   home,
+		Listed: map[string]bool{listed: true},
 	}, map[string]agentmap.Spot{"k3f9a2": here, "zz9": {X: 5}}))
 	must(t, f.UseSeals(testSealer("studio"), nil))
 
-	adds, err := f.MembersBy(records.CollProjects, "p1/folders")
-	must(t, err)
-	if len(adds) != 2 {
-		t.Fatalf("folders: %+v", adds)
-	}
 	st, err := f.ListStamped(records.CollMap)
 	must(t, err)
 	if s := st["spot/k3f9a2@studio"]; s.Stamp.Wall <= at(30).Wall {
@@ -60,16 +69,22 @@ func TestRebuildOwnWritesAgainOnlyWhatIsOwn(t *testing.T) {
 		t.Errorf("a tile positions.json doesn't have there was written again: %+v", s)
 	}
 
-	// What goes to another machine: only what was written again is sealed.
-	b, err := f.Next("attic")
-	must(t, err)
-	sealed := map[string]bool{}
-	for _, e := range b.Entries {
-		if e.Seal != nil {
-			sealed[e.Key+" "+e.Elem] = true
+	// What goes to another machine: only what was written again, or means
+	// the same whoever wrote it, is sealed.
+	sent := func() map[string]bool {
+		b, err := f.Next("attic")
+		must(t, err)
+		sealed := map[string]bool{}
+		for _, e := range b.Entries {
+			if e.Seal != nil {
+				sealed[e.Key+" "+e.Elem] = true
+			}
 		}
+		return sealed
 	}
-	want := map[string]bool{"p1/folders studio:" + real: true, "spot/k3f9a2@studio ": true}
+	sealed := sent()
+	want := map[string]bool{"p1/folders studio:" + real: true, "p1/folders studio:" + listed: true,
+		"spot/k3f9a2@studio ": true, "p1/name ": true}
 	for k := range sealed {
 		if !want[k] {
 			t.Errorf("sealed though not studio's own for sure: %s", k)
@@ -77,9 +92,30 @@ func TestRebuildOwnWritesAgainOnlyWhatIsOwn(t *testing.T) {
 	}
 	for k := range want {
 		if !sealed[k] {
-			t.Errorf("not written again sealed: %s", k)
+			t.Errorf("not sealed: %s", k)
 		}
 	}
-	// Once only.
+	st, err = f.ListStamped(records.CollProjects)
+	must(t, err)
+	if s := st["p1/name"]; s.Stamp != at(35) {
+		t.Errorf("a project's name was written again instead of sealed as it was: %+v", s)
+	}
+
+	// The next start: nothing is added twice.
+	adds := func() int {
+		n := 0
+		b, err := f.Next("garage")
+		must(t, err)
+		for _, e := range b.Entries {
+			if e.Kind == replica.SetAdd {
+				n++
+			}
+		}
+		return n
+	}
+	before := adds()
 	must(t, f.UseSeals(testSealer("studio"), nil))
+	if after := adds(); after != before {
+		t.Errorf("a second start added folders again: %d adds, then %d", before, after)
+	}
 }

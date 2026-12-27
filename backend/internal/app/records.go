@@ -113,11 +113,12 @@ func NewRecordsModule(d RecordsDeps) *RecordsModule {
 		m.Projects.Home = home // folders written here are kept in full
 	}
 	m.Settings = records.NewSettings(f)
-	// The first time this machine seals its writes (a feed key and a
-	// workspace), what it can tell is its own of the records kept in its
+	// When this machine seals its writes (a feed key and a workspace),
+	// what it can tell is its own of the folders and tiles kept in its
 	// name from before is written again, sealed (records.RebuildOwn).
-	f.OnFirstSeal(func(legacy []replica.Entry) {
-		records.RebuildOwn(f, m.Name, isDir, localSpots())(legacy)
+	f.OnLegacy(func(legacy []replica.Entry) {
+		records.RebuildOwn(f, m.Name, records.OwnFolders{IsDir: isDir, Home: m.Projects.Home,
+			Listed: listedFolders(m.Projects.Home)}, localSpots())(legacy)
 	})
 	return m
 }
@@ -136,6 +137,32 @@ func localSpots() map[string]agentmap.Spot {
 		return nil
 	}
 	return d.Agents
+}
+
+// listedFolders is the folders of this machine's projects.json, kept
+// from before the feed, in full (~ expanded with home); nil: none, or it
+// can't be read.
+func listedFolders(home string) map[string]bool {
+	var file struct {
+		Projects []project.Project `json:"projects"`
+	}
+	raw, err := os.ReadFile(paths.Projects())
+	if err != nil || json.Unmarshal(raw, &file) != nil {
+		return nil
+	}
+	out := map[string]bool{}
+	for _, p := range file.Projects {
+		for _, f := range append(slices.Clone(p.Folders), p.Folder) {
+			f = strings.TrimSpace(f)
+			if home != "" && (f == "~" || strings.HasPrefix(f, "~/")) {
+				f = filepath.Join(home, f[1:])
+			}
+			if filepath.IsAbs(f) {
+				out[filepath.Clean(f)] = true
+			}
+		}
+	}
+	return out
 }
 
 // isDir: path is a folder on this computer.
