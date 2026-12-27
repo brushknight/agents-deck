@@ -5,7 +5,7 @@
 // when it can do so without touching changes of its own.
 //
 // Neither side lets the folder's own git configuration run a program.
-// State only reads, through a private git folder (safegit.go): none of
+// State only reads, through a private git folder (package safegit): none of
 // the repository's config, hooks or attributes is in play. Sync has to
 // write the real repository, so it reads the repository's config once
 // first and refuses one that names a program (filters, drivers, helpers,
@@ -25,6 +25,13 @@ import (
 	"time"
 
 	"github.com/brushknight/agents-deck/backend/internal/domain/handover"
+	"github.com/brushknight/agents-deck/backend/internal/infrastructure/safegit"
+)
+
+// The refusals of safegit, as gitwork returns them.
+var (
+	errUnsafe      = safegit.ErrUnsafe
+	errPathOutside = safegit.ErrPathOutside
 )
 
 const quick = 20 * time.Second
@@ -37,20 +44,20 @@ func State(ctx context.Context, folder string) (handover.Work, error) {
 	if err != nil {
 		return handover.Work{}, err
 	}
-	r := reader{Timeout: quick}
-	g, ok, err := r.safe(ctx, root)
+	r := safegit.Runner{Timeout: quick}
+	g, ok, err := r.Open(ctx, root)
 	if !ok {
 		return handover.Work{}, nil
 	}
 	if err != nil {
 		return handover.Work{}, err
 	}
-	defer g.close()
-	if g.head == "" {
+	defer g.Close()
+	if g.Head == "" {
 		return handover.Work{Unpushed: "the repository has no commit yet"}, nil
 	}
-	w := handover.Work{Commit: g.head, Branch: g.branch}
-	status, _, err := g.run(ctx, 1<<20, "status", "--porcelain", "--untracked-files=normal")
+	w := handover.Work{Commit: g.Head, Branch: g.Branch}
+	status, _, err := g.Run(ctx, 1<<20, "status", "--porcelain", "--untracked-files=normal")
 	if err != nil {
 		return w, err
 	}
@@ -60,13 +67,13 @@ func State(ctx context.Context, folder string) (handover.Work, error) {
 	}
 	if w.Branch == "" {
 		why = append(why, "not on a branch")
-	} else if up, id := g.upstream(ctx, w.Branch); up == "" {
+	} else if up, id := upstream(ctx, g, w.Branch); up == "" {
 		why = append(why, "branch "+w.Branch+" has no upstream")
 	} else {
 		w.Upstream = up
 		if id == "" {
 			why = append(why, "branch "+w.Branch+" isn't on "+up+" yet")
-		} else if n, _, err := g.run(ctx, 64, "rev-list", "--count", id+".."+g.head); err == nil && strings.TrimSpace(string(n)) != "0" {
+		} else if n, _, err := g.Run(ctx, 64, "rev-list", "--count", id+".."+g.Head); err == nil && strings.TrimSpace(string(n)) != "0" {
 			why = append(why, strings.TrimSpace(string(n))+" commits not pushed to "+up)
 		}
 	}
@@ -78,10 +85,10 @@ func State(ctx context.Context, folder string) (handover.Work, error) {
 // (branch.<b>.remote and .merge, read from the snapshot as plain values),
 // "origin/main", and the commit that remote-tracking branch is at ("" when
 // it has none).
-func (g *safeGit) upstream(ctx context.Context, branch string) (name, id string) {
+func upstream(ctx context.Context, g *safegit.Git, branch string) (name, id string) {
 	get := func(key string) string {
-		out, err := g.r.exec(ctx, g.tmp, append(g.r.bareEnv(g.tmp), "GIT_CEILING_DIRECTORIES="+filepath.Dir(g.tmp)), 4096,
-			"config", "--file", filepath.Join(g.tmp, "repo-config"), "--no-includes", "--get", key)
+		out, err := g.R.Exec(ctx, g.Tmp, append(g.R.BareEnv(g.Tmp), "GIT_CEILING_DIRECTORIES="+filepath.Dir(g.Tmp)), 4096,
+			"config", "--file", filepath.Join(g.Tmp, "repo-config"), "--no-includes", "--get", key)
 		if err != nil {
 			return ""
 		}
@@ -93,7 +100,7 @@ func (g *safeGit) upstream(ctx context.Context, branch string) (name, id string)
 		return "", ""
 	}
 	name = remote + "/" + short
-	id, _ = readRef(g.rd, "refs/remotes/"+name, g.format)
+	id, _ = readRef(g.Repo, "refs/remotes/"+name, g.Format)
 	return name, id
 }
 
@@ -105,21 +112,21 @@ func safeName(s string) bool {
 
 // readRef is the commit id ref names, loose or packed ("" when there is
 // no such ref).
-func readRef(rd repoDirs, ref, format string) (string, error) {
-	if b, err := readFile(rd.common, filepath.FromSlash(ref), maxSmall); err == nil {
+func readRef(rd safegit.Repo, ref, format string) (string, error) {
+	if b, err := safegit.ReadFile(rd.Common, filepath.FromSlash(ref), safegit.MaxSmall); err == nil {
 		id := strings.TrimSpace(string(b))
-		if !isHash(id, format) {
+		if !safegit.IsHash(id, format) {
 			return "", errUnsafe
 		}
 		return id, nil
 	}
-	b, err := readFile(rd.common, "packed-refs", maxPacked)
+	b, err := safegit.ReadFile(rd.Common, "packed-refs", safegit.MaxPacked)
 	if err != nil {
 		return "", nil
 	}
 	for _, l := range strings.Split(string(b), "\n") {
 		hash, name, ok := strings.Cut(strings.TrimSpace(l), " ")
-		if ok && name == ref && isHash(hash, format) {
+		if ok && name == ref && safegit.IsHash(hash, format) {
 			return hash, nil
 		}
 	}
@@ -165,7 +172,7 @@ func programKey(key string) bool {
 
 // syncer runs git on the real repository of the folder it syncs.
 type syncer struct {
-	r   reader
+	r   safegit.Runner
 	dir string
 	tmp string // an empty HOME
 	env []string
@@ -178,7 +185,7 @@ type syncer struct {
 	gd      string
 	url     string // origin's URL, read once
 	common  string
-	rd      repoDirs
+	rd      safegit.Repo
 	empty   string // the empty tree's id: every run's --attr-source
 	// seen is what the checked files held (nil: absent): config,
 	// config.worktree, info/attributes. Each git run is checked against
@@ -197,14 +204,14 @@ var errChanged = errors.New("the repository's config changed while the folder wa
 var errBusy = errors.New("an agent here started working in the repository")
 
 // watched are the files whose change stops a sync.
-func watched(rd repoDirs, gd string) [][2]string {
+func watched(rd safegit.Repo, gd string) [][2]string {
 	if gd != "" { // the sync's own git folder too
 		return append(watched(rd, ""), [2]string{gd, "config"}, [2]string{gd, filepath.Join("info", "attributes")})
 	}
-	return [][2]string{{rd.common, "config"}, {rd.gitDir, "config.worktree"}, {rd.gitDir, "commondir"}, {rd.top, ".git"}, {rd.gitDir, filepath.Join("info", "attributes")}, {rd.common, filepath.Join("info", "attributes")}}
+	return [][2]string{{rd.Common, "config"}, {rd.GitDir, "config.worktree"}, {rd.GitDir, "commondir"}, {rd.Top, ".git"}, {rd.GitDir, filepath.Join("info", "attributes")}, {rd.Common, filepath.Join("info", "attributes")}}
 }
 
-func snapshot(rd repoDirs, gd string) map[string][]byte {
+func snapshot(rd safegit.Repo, gd string) map[string][]byte {
 	out := map[string][]byte{}
 	for _, f := range watched(rd, gd) {
 		if f[1] == ".git" {
@@ -213,7 +220,7 @@ func snapshot(rd repoDirs, gd string) map[string][]byte {
 				continue
 			}
 		}
-		b, err := readFile(f[0], f[1], maxConfig)
+		b, err := safegit.ReadFile(f[0], f[1], safegit.MaxConfig)
 		if err != nil && !errors.Is(err, os.ErrNotExist) {
 			b = []byte("\x00unreadable: " + err.Error())
 		}
@@ -229,7 +236,7 @@ func (s *syncer) same() bool {
 	}
 	now := snapshot(s.rd, s.gd)
 	if s.dot != nil {
-		st, err := os.Lstat(filepath.Join(s.rd.top, ".git"))
+		st, err := os.Lstat(filepath.Join(s.rd.Top, ".git"))
 		if err != nil || !os.SameFile(st, s.dot) {
 			s.changed = true
 			return false
@@ -270,18 +277,18 @@ func newSyncer(ctx context.Context, folder string) (*syncer, bool, error) {
 	if err != nil {
 		return nil, false, err
 	}
-	rd, ok, err := repoOf(root)
+	rd, ok, err := safegit.FindRepo(root)
 	if !ok {
 		return nil, false, nil
 	}
 	if err != nil {
 		return nil, true, errUnsafe
 	}
-	r := reader{Timeout: quick}
-	if v, err := r.exec(ctx, "", nil, 256, "version"); err != nil || !gitVersionOK(string(v)) {
+	r := safegit.Runner{Timeout: quick}
+	if v, err := r.Exec(ctx, "", nil, 256, "version"); err != nil || !safegit.VersionOK(string(v)) {
 		return nil, true, errors.New("git here is older than 2.44")
 	}
-	for _, d := range []string{rd.gitDir, rd.common} {
+	for _, d := range []string{rd.GitDir, rd.Common} {
 		if _, err := os.Lstat(filepath.Join(d, "info", "attributes")); !errors.Is(err, os.ErrNotExist) {
 			return nil, true, errors.New("the repository has a .git/info/attributes file, which can name programs for git to run")
 		}
@@ -290,8 +297,8 @@ func newSyncer(ctx context.Context, folder string) (*syncer, bool, error) {
 	if err != nil {
 		return nil, true, err
 	}
-	s := &syncer{r: r, dir: root, tmp: tmp, common: rd.common, rd: rd, seen: snapshot(rd, "")}
-	if st, err := os.Lstat(filepath.Join(rd.top, ".git")); err == nil && st.IsDir() {
+	s := &syncer{r: r, dir: root, tmp: tmp, common: rd.Common, rd: rd, seen: snapshot(rd, "")}
+	if st, err := os.Lstat(filepath.Join(rd.Top, ".git")); err == nil && st.IsDir() {
 		s.dot = st
 	}
 	if err := os.MkdirAll(filepath.Join(tmp, "home"), 0o700); err != nil {
@@ -299,8 +306,8 @@ func newSyncer(ctx context.Context, folder string) (*syncer, bool, error) {
 		return nil, true, err
 	}
 	conf := map[string]string{}
-	for _, f := range [][2]string{{rd.common, "config"}, {rd.gitDir, "config.worktree"}} {
-		b, err := readFile(f[0], f[1], maxConfig)
+	for _, f := range [][2]string{{rd.Common, "config"}, {rd.GitDir, "config.worktree"}} {
+		b, err := safegit.ReadFile(f[0], f[1], safegit.MaxConfig)
 		if errors.Is(err, os.ErrNotExist) && f[1] == "config.worktree" {
 			continue
 		}
@@ -313,7 +320,7 @@ func newSyncer(ctx context.Context, folder string) (*syncer, bool, error) {
 			s.close()
 			return nil, true, err
 		}
-		list, err := r.exec(ctx, tmp, append(r.bareEnv(tmp), "GIT_CEILING_DIRECTORIES="+filepath.Dir(tmp)), maxConfig, "config", "--file", snap, "--no-includes", "--list", "-z")
+		list, err := r.Exec(ctx, tmp, append(r.BareEnv(tmp), "GIT_CEILING_DIRECTORIES="+filepath.Dir(tmp)), safegit.MaxConfig, "config", "--file", snap, "--no-includes", "--list", "-z")
 		if err != nil {
 			s.close()
 			return nil, true, errUnsafe
@@ -352,16 +359,16 @@ func newSyncer(ctx context.Context, folder string) (*syncer, bool, error) {
 	// The repository as checked, pinned: no run finds it again from the
 	// folder, so a .git file or commondir pointed elsewhere later changes
 	// nothing git reads (and stops the sync: both are watched).
-	s.env = append(append(r.bareEnv(tmp), "GIT_DIR="+rd.gitDir, "GIT_COMMON_DIR="+rd.common, "GIT_WORK_TREE="+rd.top), fixed...)
-	s.treeEnv = append(append(r.bareEnv(tmp), "GIT_DIR="+s.gd, "GIT_OBJECT_DIRECTORY="+filepath.Join(rd.common, "objects"),
-		"GIT_INDEX_FILE="+filepath.Join(rd.gitDir, "index"), "GIT_WORK_TREE="+rd.top), fixed...)
-	empty, err := r.exec(ctx, root, s.env, 256, "hash-object", "-t", "tree", os.DevNull)
-	if s.empty = strings.TrimSpace(string(empty)); err != nil || !isHash(s.empty, "sha1") && !isHash(s.empty, "sha256") {
+	s.env = append(append(r.BareEnv(tmp), "GIT_DIR="+rd.GitDir, "GIT_COMMON_DIR="+rd.Common, "GIT_WORK_TREE="+rd.Top), fixed...)
+	s.treeEnv = append(append(r.BareEnv(tmp), "GIT_DIR="+s.gd, "GIT_OBJECT_DIRECTORY="+filepath.Join(rd.Common, "objects"),
+		"GIT_INDEX_FILE="+filepath.Join(rd.GitDir, "index"), "GIT_WORK_TREE="+rd.Top), fixed...)
+	empty, err := r.Exec(ctx, root, s.env, 256, "hash-object", "-t", "tree", os.DevNull)
+	if s.empty = strings.TrimSpace(string(empty)); err != nil || !safegit.IsHash(s.empty, "sha1") && !safegit.IsHash(s.empty, "sha256") {
 		s.close()
 		return nil, true, errUnsafe
 	}
-	if err := checkIndex(func(max int, args ...string) ([]byte, bool, error) {
-		return r.execCut(ctx, root, s.env, max, args...)
+	if err := safegit.CheckIndex(func(max int, args ...string) ([]byte, bool, error) {
+		return r.ExecCut(ctx, root, s.env, max, args...)
 	}); err != nil {
 		s.close()
 		return nil, true, err
@@ -416,8 +423,8 @@ func (s *syncer) tree(ctx context.Context, head string, args ...string) (string,
 		// or a hand-run git in the folder): checked again right before git
 		// writes files by it. Not watched instead: read-tree itself
 		// rewrites the index, and that would stop every sync.
-		if err := checkIndex(func(max int, a ...string) ([]byte, bool, error) {
-			return s.r.execCut(ctx, s.dir, s.env, max, a...)
+		if err := safegit.CheckIndex(func(max int, a ...string) ([]byte, bool, error) {
+			return s.r.ExecCut(ctx, s.dir, s.env, max, a...)
 		}); err != nil {
 			return "", err
 		}
@@ -431,7 +438,7 @@ func (s *syncer) tree(ctx context.Context, head string, args ...string) (string,
 	}
 	r := s.r
 	r.Timeout = quick
-	out, err := r.exec(ctx, s.dir, s.treeEnv, 1<<20, append([]string{"--no-lazy-fetch", "--attr-source=" + s.empty}, args...)...)
+	out, err := r.Exec(ctx, s.dir, s.treeEnv, 1<<20, append([]string{"--no-lazy-fetch", "--attr-source=" + s.empty}, args...)...)
 	if !s.same() {
 		return "", errChanged
 	}
@@ -451,7 +458,7 @@ func (s *syncer) git(ctx context.Context, limit time.Duration, args ...string) (
 	}
 	r := s.r
 	r.Timeout = limit
-	out, err := r.exec(ctx, s.dir, s.env, 1<<20, append([]string{"--no-lazy-fetch", "--attr-source=" + s.empty}, args...)...)
+	out, err := r.Exec(ctx, s.dir, s.env, 1<<20, append([]string{"--no-lazy-fetch", "--attr-source=" + s.empty}, args...)...)
 	if !s.same() {
 		return "", errChanged
 	}
@@ -471,7 +478,7 @@ func (s *syncer) last(ctx context.Context, args ...string) error {
 	}
 	r := s.r
 	r.Timeout = quick
-	_, err := r.exec(ctx, s.dir, s.env, 1<<20, append([]string{"--no-lazy-fetch", "--attr-source=" + s.empty}, args...)...)
+	_, err := r.Exec(ctx, s.dir, s.env, 1<<20, append([]string{"--no-lazy-fetch", "--attr-source=" + s.empty}, args...)...)
 	s.seen = snapshot(s.rd, s.gd)
 	return err
 }
@@ -684,9 +691,9 @@ func CommonDir(folder string) (string, bool) {
 	if err != nil {
 		return "", false
 	}
-	rd, ok, err := repoOf(root)
+	rd, ok, err := safegit.FindRepo(root)
 	if !ok || err != nil {
 		return "", false
 	}
-	return rd.common, true
+	return rd.Common, true
 }
