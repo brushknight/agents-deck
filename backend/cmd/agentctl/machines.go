@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/machines"
+	"github.com/brushknight/agents-deck/backend/internal/domain/model"
 
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/httpserver/local"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/httpserver/node"
@@ -142,42 +143,91 @@ func machinesCmd(args []string) error {
 }
 
 func machinesList() error {
-	var r struct {
-		Name     string
-		Machines []local.MachineRow
-		Members  []local.MemberRow
-		Seen     []node.SeenDeck
-	}
+	var r machinesReply
 	if err := call("GET", "/local/machines", nil, &r); err != nil {
 		return err
 	}
+	var agents map[string]int
+	if s, err := state(); err == nil {
+		agents = agentsPerMachine(s.Agents, r.Name)
+	}
+	return printMachines(os.Stdout, r, agents, time.Now())
+}
+
+// machinesReply is GET /local/machines's answer.
+type machinesReply struct {
+	Name        string
+	Version     string // this machine's
+	Fingerprint string // this machine's CA
+	Machines    []local.MachineRow
+	Members     []local.MemberRow
+	Seen        []node.SeenDeck
+}
+
+// agentsPerMachine counts the agents on each machine, by its name: an
+// agent without a machine runs on this one (self).
+func agentsPerMachine(agents []model.Agent, self string) map[string]int {
+	out := map[string]int{}
+	for _, a := range agents {
+		m := a.Machine
+		if m == "" {
+			m = self
+		}
+		out[m]++
+	}
+	return out
+}
+
+// printMachines prints agentctl machines: this machine and its CA first,
+// then every machine with its status, agents, version (marked when it
+// isn't this machine's), waiting calls and address, then the members not
+// linked yet, the notes, and the decks seen on the LAN.
+func printMachines(w io.Writer, r machinesReply, agents map[string]int, now time.Time) error {
+	if r.Fingerprint != "" {
+		fmt.Fprintf(w, "%s · %s · CA %s\n", r.Name, r.Version, r.Fingerprint)
+	}
 	if len(r.Machines) == 0 && len(r.Members) == 0 {
-		fmt.Printf("%s is on its own: agentctl machines invite makes a code for another machine\n", r.Name)
-		printSeen(os.Stdout, r.Seen)
+		fmt.Fprintf(w, "%s is on its own: agentctl machines invite makes a code for another machine\n", r.Name)
+		printSeen(w, r.Seen)
 		return nil
 	}
-	defer printSeen(os.Stdout, r.Seen)
-	tw := tabwriter.NewWriter(os.Stdout, 0, 2, 3, ' ', 0)
-	fmt.Fprintln(tw, "NAME\tSTATUS\tAGENTS\tWAITING\tADDRESS")
-	fmt.Fprintf(tw, "%s\tthis machine\t\t\t\n", r.Name)
+	defer printSeen(w, r.Seen)
+	count := func(name string) string {
+		if n := agents[name]; n > 0 {
+			return fmt.Sprint(n)
+		}
+		return ""
+	}
+	differs := false
+	tw := tabwriter.NewWriter(w, 0, 2, 3, ' ', 0)
+	fmt.Fprintln(tw, "\nNAME\tSTATUS\tAGENTS\tVERSION\tWAITING\tADDRESS")
+	fmt.Fprintf(tw, "%s\tthis machine\t%s\t%s\t\t\n", r.Name, count(r.Name), r.Version)
 	for _, m := range r.Machines {
 		waiting := ""
 		if m.Waiting > 0 {
 			waiting = fmt.Sprint(m.Waiting)
 		}
-		fmt.Fprintf(tw, "%s\t%s\t\t%s\t%s\n", m.Name, machineStatus(m.State, time.Now()), waiting, m.Address)
+		version := m.Version
+		if version != "" && r.Version != "" && version != r.Version {
+			version += " *"
+			differs = true
+		}
+		fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\t%s\n", m.Name, machineStatus(m.State, now), count(m.Name), version, waiting, m.Address)
 	}
 	for _, m := range r.Members {
-		fmt.Fprintf(tw, "%s\t%s\t\t\t\n", m.Name, memberStatus(m))
+		fmt.Fprintf(tw, "%s\t%s\t\t\t\t\n", m.Name, memberStatus(m))
 	}
 	if err := tw.Flush(); err != nil {
 		return err
 	}
+	if differs {
+		fmt.Fprintln(w, "* not this machine's version: machines on different versions may not take each other's shared changes; agentctl doctor says when they don't")
+	}
 	for _, m := range r.Machines {
-		printNote(m.Name, m.MemberNote)
+		printNote(w, m.Name, m.MemberNote)
 	}
 	for _, m := range r.Members {
-		printNote(m.Name, m.MemberNote)
+		printNote(w, m.Name, m.MemberNote)
 	}
 	return nil
 }
@@ -185,15 +235,15 @@ func machinesList() error {
 // printNote prints what this machine noted about a member's CA: it came
 // back with another one after it was removed, or records naming another
 // one were refused.
-func printNote(name string, n node.MemberNote) {
+func printNote(w io.Writer, name string, n node.MemberNote) {
 	for _, r := range n.Returned {
-		fmt.Printf("%s came back with another CA, introduced by %s (%s)\n", name, r.By, noteWhen(r.At))
+		fmt.Fprintf(w, "%s came back with another CA, introduced by %s (%s)\n", name, r.By, noteWhen(r.At))
 	}
 	if n.Disputed != nil {
-		fmt.Printf("%s was offered with two CAs (%s): the shared feed leaves out what is written in its name until an admin here keeps one (agentctl machines resolve %s --ca <fingerprint>)\n", name, noteWhen(*n.Disputed), name)
+		fmt.Fprintf(w, "%s was offered with two CAs (%s): the shared feed leaves out what is written in its name until an admin here keeps one (agentctl machines resolve %s --ca <fingerprint>)\n", name, noteWhen(*n.Disputed), name)
 	}
 	for _, c := range n.Conflicts {
-		fmt.Printf("%s: %s sent a record with another CA for it (%s), refused (%s)\n", name, c.By, c.CAFingerprint, noteWhen(c.At))
+		fmt.Fprintf(w, "%s: %s sent a record with another CA for it (%s), refused (%s)\n", name, c.By, c.CAFingerprint, noteWhen(c.At))
 	}
 }
 

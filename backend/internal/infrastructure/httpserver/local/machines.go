@@ -93,7 +93,10 @@ func MachinesRoutes(mux *http.ServeMux, deps func() Deps, prefix string) {
 		// its own. seen: decks on the LAN that aren't members (node/lan.go),
 		// to show only. words: what the screens say for a machine that can't
 		// be reached (node.AwayWord), so no screen writes it itself.
+		// version and fingerprint: this machine's, to compare with the rows
+		// and with what another machine pinned for it.
 		httpapi.WriteJSON(w, http.StatusOK, map[string]any{"enabled": true, "name": d.Node.Name, "color": d.Node.Color(), "machines": rows,
+			"version": d.Node.Version, "fingerprint": d.CA.Fingerprint(),
 			"members": memberRows(d.Node), "seen": d.Node.SeenOnLAN(), "words": map[string]string{"away": node.AwayWord}})
 	})
 	mux.HandleFunc("POST "+prefix+"/machines/check", func(w http.ResponseWriter, r *http.Request) {

@@ -44,6 +44,15 @@ type Host struct {
 	// folders can't be used, naming the projects ("": all can, or the
 	// service couldn't be asked). nil: not asked.
 	FolderProblem func() string
+	// WorkspaceProblems: the service says how the machines of its
+	// workspace can be stuck, with a fix each (none: nothing, or the
+	// service couldn't be asked). nil: not asked.
+	WorkspaceProblems func() []Problem
+}
+
+// Problem is something the service says is wrong, and how to fix it.
+type Problem struct {
+	Detail, Fix string
 }
 
 // Machine is another machine, as the service sees it.

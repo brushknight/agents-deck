@@ -98,6 +98,9 @@ type peer struct {
 	feedNoneWait  time.Duration
 	feedHoldUntil time.Time
 	feedRefusedAt time.Time
+	// feedRefusedCode and feedRefusedWhy: its last refusal (WorkspaceFacts).
+	feedRefusedCode int
+	feedRefusedWhy  string
 }
 
 // timings is a copy of the settings above, taken when Run starts, so the
@@ -120,6 +123,19 @@ type linkState struct {
 	OnAway  func() string     // config.json "onAway"; nil: DefaultOnAway
 	hlc     *clock.HLC        // this machine's clock (clock.go); lmu guards the pointer, not the clock
 	started time.Time         // when this machine's link started (Hello.Started)
+	// joinErrs: the last time joining a member introduced here failed,
+	// and why, by its name (introLoop; WorkspaceFacts). Cleared once linked.
+	joinErrs map[string]joinErr
+	// seenUnlinked: when WorkspaceFacts first saw each member not linked
+	// here (lmu): a member's record can be older than this machine's join.
+	seenUnlinked map[string]time.Time
+}
+
+// joinErr is the last failed try to join a member this machine was
+// introduced to.
+type joinErr struct {
+	at  time.Time
+	why string
 }
 
 func (m *Manager) peer(name string) *peer {

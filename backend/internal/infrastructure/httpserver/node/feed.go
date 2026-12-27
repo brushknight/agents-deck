@@ -171,6 +171,7 @@ func (m *Manager) pushFeed(ctx context.Context, name string) (int, error) {
 			p.feedChecked, p.feedNoneWait = true, 0
 			if !p.feedPausedAt.IsZero() || !p.feedRefusedAt.IsZero() {
 				p.feedPausedAt, p.feedRefusedAt = time.Time{}, time.Time{}
+				p.feedRefusedCode, p.feedRefusedWhy = 0, ""
 				log.Printf("node: the shared feed goes to %s again", name)
 			}
 			m.lmu.Unlock()
@@ -189,6 +190,11 @@ func (m *Manager) feedRefused(name string, code int, err error) {
 	first := p.feedRefusedAt.IsZero()
 	if first {
 		p.feedRefusedAt = m.clock()
+	}
+	p.feedRefusedCode = code
+	p.feedRefusedWhy = ""
+	if err != nil {
+		p.feedRefusedWhy = briefErr(err).Error()
 	}
 	if code == http.StatusNotFound {
 		p.feedNoneWait = min(max(2*p.feedNoneWait, m.tm.feedRetryMin), m.tm.feedRetryMax)

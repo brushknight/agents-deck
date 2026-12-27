@@ -44,6 +44,9 @@ func (x statusFacts) Status() deckfacts.Status {
 	if a.Clocks != nil {
 		st.Clocks = a.Clocks()
 	}
+	if a.WorkspaceFacts != nil {
+		st.Workspace = a.WorkspaceFacts()
+	}
 	if a.Guard != nil {
 		if g, ok := a.Guard.State(); ok {
 			st.CPU = &g

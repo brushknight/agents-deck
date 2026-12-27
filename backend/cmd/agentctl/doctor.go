@@ -70,6 +70,9 @@ type doctorEnv struct {
 	// folderProblem: the service's folderProblem (GET /admin/v1/system):
 	// project folders of this machine it leaves out.
 	folderProblem func() string
+	// workspaceProblems: how the workspace can be stuck (workspaceProblems
+	// in GET /admin/v1/system).
+	workspaceProblems func() []hostcheck.Problem
 }
 
 func doctor(args []string) error {
@@ -148,6 +151,15 @@ func doctor(args []string) error {
 			}
 			return r.FolderProblem
 		},
+		workspaceProblems: func() []hostcheck.Problem {
+			var r struct {
+				WorkspaceProblems []hostcheck.Problem `json:"workspaceProblems"`
+			}
+			if callTimeout("GET", "/admin/v1/system", nil, &r, 3*time.Second) != nil {
+				return nil
+			}
+			return r.WorkspaceProblems
+		},
 		login: m.Registration(), cfg: loadConfig(), separate: paths.Separate(),
 	}
 	if sd, ok := m.(*service.Systemd); ok {
@@ -172,6 +184,7 @@ func doctorChecks(e doctorEnv) []check {
 			Problem: e.cfg.problem()},
 		Separate: e.separate, TestKeys: paths.TestDeckKeys(), AwayWord: node.AwayWord, TmuxProblem: e.tmuxProblem,
 		ClockProblem: e.clockProblem, FeedProblem: e.feedProblem, FolderProblem: e.folderProblem,
+		WorkspaceProblems: e.workspaceProblems,
 	}
 	if e.machines != nil {
 		host.Machines = func() []hostcheck.Machine {

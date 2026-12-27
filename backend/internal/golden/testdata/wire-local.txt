@@ -942,7 +942,7 @@ local+ GET /local/machines
   Agents-Deck-Version: 0.0.0-golden
   Content-Length: the body's
   Content-Type: application/json
-  body: {"color":0,"enabled":true,"machines":[],"members":[],"name":"golden-mac","seen":[],"words":{"away":"out of reach"}}
+  body: {"color":0,"enabled":true,"fingerprint":"sha256:<print>","machines":[],"members":[],"name":"golden-mac","seen":[],"version":"0.0.0-golden","words":{"away":"out of reach"}}
 local+ POST /local/machines
   -> 405
   Agents-Deck-Version: 0.0.0-golden
