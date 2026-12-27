@@ -261,17 +261,21 @@ func TestIntroduceAllStopsForARemovedMachine(t *testing.T) {
 // removal from a machine without admin scope here is never taken, so it
 // names no one.
 func TestRemovedMachineKeepsWhoRemovedIt(t *testing.T) {
-	m, studio := testManager(t, "attic"), testManager(t, "studio")
-	linkAs(t, m, studio, access.Admin)
-	m.ensureSelf()
-	r, err := studio.removal("attic", m.CA.Fingerprint())
-	if err != nil {
-		t.Fatal(err)
+	removedByStudio := func() (*Manager, workspace.Member) {
+		m, studio := testManager(t, "attic"), testManager(t, "studio")
+		linkAs(t, m, studio, access.Admin)
+		m.ensureSelf()
+		r, err := studio.removal("attic", m.CA.Fingerprint())
+		if err != nil {
+			t.Fatal(err)
+		}
+		if ch, err := m.takeMember(r); !ch || err != nil {
+			t.Fatalf("removal: %v %v", ch, err)
+		}
+		m.applyRemovals(context.Background())
+		return m, r
 	}
-	if ch, err := m.takeMember(r); !ch || err != nil {
-		t.Fatalf("removal: %v %v", ch, err)
-	}
-	m.applyRemovals(context.Background())
+	m, r := removedByStudio()
 	by, at := m.RemovedBy()
 	if by != "studio" || !at.Equal(time.UnixMilli(r.Added.Wall)) {
 		t.Fatalf("removed by %q at %v, want studio at %v", by, at, time.UnixMilli(r.Added.Wall))
@@ -282,12 +286,19 @@ func TestRemovedMachineKeepsWhoRemovedIt(t *testing.T) {
 	if by, _ := m.RemovedBy(); by != "studio" {
 		t.Errorf("after a restart: removed by %q", by)
 	}
-	if f := m.WorkspaceFacts(); f.RemovedBy != "studio" {
-		t.Errorf("workspace facts: %+v", f)
-	}
 	m.wipeMembers() // it joins a workspace with a code
 	if by, at := m.RemovedBy(); by != "" || !at.IsZero() {
 		t.Errorf("still removed by %q at %v after joining again", by, at)
+	}
+
+	// Leave on its own forgets it too, and keeps the rest of left.json
+	// (the machines it left still get their answer).
+	m, _ = removedByStudio()
+	if _, err := m.Leave(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if by, _ := m.RemovedBy(); by != "" || !m.hasLeft() {
+		t.Errorf("after leave: removed by %q, left.json kept %v", by, m.hasLeft())
 	}
 
 	// Its own leave names no one.

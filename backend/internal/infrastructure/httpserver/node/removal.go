@@ -155,6 +155,7 @@ func (m *Manager) Leave(ctx context.Context) (names []string, err error) {
 	if len(list) == 0 {
 		m.clearMembers()
 		m.clearIntros()
+		m.clearRemovedBy()
 		return nil, nil
 	}
 	r, err := m.removal(m.Name, m.CA.Fingerprint())
@@ -541,6 +542,20 @@ func (m *Manager) RemovedBy() (by string, at time.Time) {
 	defer m.wmu.Unlock()
 	st := m.loadLeft()
 	return st.RemovedBy, st.RemovedAt
+}
+
+// clearRemovedBy forgets who removed this machine (leave on a machine
+// linked with none): left.json keeps the rest, to answer the machines it
+// left.
+func (m *Manager) clearRemovedBy() {
+	m.wmu.Lock()
+	defer m.wmu.Unlock()
+	st := m.loadLeft()
+	if st.RemovedBy == "" {
+		return
+	}
+	st.RemovedBy, st.RemovedAt = "", time.Time{}
+	m.saveLeft(st)
 }
 
 // leaving: a leaving began and hasn't finished (left.json).

@@ -154,11 +154,6 @@ type WorkspaceFacts struct {
 	// Disputed: names offered with two CAs, whose records the shared feed
 	// leaves out until an admin here keeps one.
 	Disputed []string
-	// RemovedBy: the machine that removed this one from its workspace, at
-	// RemovedAt, from the removal record this machine took; "" when it
-	// wasn't removed or joined a workspace since.
-	RemovedBy string
-	RemovedAt time.Time
 }
 
 // PeerWorkspace is one machine linked here, as far as the workspace goes.

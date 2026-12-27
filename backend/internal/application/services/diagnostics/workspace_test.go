@@ -41,7 +41,6 @@ func TestWorkspaceProblemsOf(t *testing.T) {
 		{"wedged leave", deckfacts.WorkspaceFacts{Leaving: true, Peers: []deckfacts.PeerWorkspace{{Machine: "attic"}}},
 			"the leave didn't finish: attic still listed here", "agentctl machines leave again"},
 		{"dispute", deckfacts.WorkspaceFacts{Disputed: []string{"loft"}}, "loft was offered with two CAs", "agentctl machines resolve loft --ca"},
-		{"removed", deckfacts.WorkspaceFacts{RemovedBy: "attic", RemovedAt: since}, "attic removed this machine from the workspace at " + when(since, now), "get a new join code"},
 	}
 	for _, c := range cases {
 		c.f.Now = now
@@ -55,6 +54,21 @@ func TestWorkspaceProblemsOf(t *testing.T) {
 		if len(got) != 1 || !strings.Contains(got[0].Detail, c.detail) || !strings.Contains(got[0].Fix, c.fix) {
 			t.Errorf("%s: got %+v\nwant detail ~%q fix ~%q", c.name, got, c.detail, c.fix)
 		}
+	}
+}
+
+// A removal by another machine is one doctor line, a fact rather than a
+// warning: nothing is wrong unless the machine wants back in.
+func TestDoctorRemoved(t *testing.T) {
+	h := host()
+	h.Removed = func() string { return "attic removed this machine from the workspace at 14:02" }
+	got := check(t, h)
+	if !strings.Contains(got, "0 workspace: attic removed this machine from the workspace at 14:02; to join again, get a new join code") {
+		t.Errorf("got:\n%s", got)
+	}
+	h.Removed = func() string { return "" }
+	if got := check(t, h); strings.Contains(got, "removed this machine") {
+		t.Errorf("a removal line without one:\n%s", got)
 	}
 }
 

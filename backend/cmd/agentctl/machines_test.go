@@ -214,6 +214,11 @@ func TestLeaveQuestion(t *testing.T) {
 	if !ok || !strings.Contains(q, "cancels the introductions with loft and forgets the member list (garage)") {
 		t.Fatalf("both: %q %v", q, ok)
 	}
+	// Removed and on its own: leave forgets who removed it.
+	q, ok = leaveQuestion(machinesReply{Removed: &local.Removed{By: "attic"}})
+	if !ok || !strings.Contains(q, "forgets that attic removed this machine") {
+		t.Fatalf("removed: %q %v", q, ok)
+	}
 	q, ok = leaveQuestion(machinesReply{Machines: []local.MachineRow{{State: machines.State{Name: "attic"}}}})
 	if !ok || !strings.Contains(q, "start empty again") {
 		t.Fatalf("in a workspace: %q %v", q, ok)

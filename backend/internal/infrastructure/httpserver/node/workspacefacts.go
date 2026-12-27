@@ -39,7 +39,6 @@ func (m *Manager) WorkspaceFacts() deckfacts.WorkspaceFacts {
 		linked[x.Name] = true
 	}
 	f.Leaving = len(list) > 0 && m.hasLeft()
-	f.RemovedBy, f.RemovedAt = m.RemovedBy()
 	f.NoFeedKey = len(list) > 0 && m.Feed != nil && m.FeedSealer == nil
 
 	// Members first (wmu), then the link's view (lmu): never both at once.
