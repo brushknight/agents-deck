@@ -52,15 +52,17 @@ var (
 	fwdTime    = regexp.MustCompile(`20\d\d-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d+)?(Z|[+-]\d\d:\d\d)`)
 	fwdRTT     = regexp.MustCompile(`"rttMs":\d+`)
 	fwdPort    = regexp.MustCompile(`127\.0\.0\.1:\d+`)
+	fwdSince   = regexp.MustCompile(`since (\d{1,2} [A-Z][a-z]{2} )?\d\d:\d\d`)
 )
 
 // fwdScrub takes out what changes from run to run: outbox keys, queue ids,
-// times, round trips.
+// times (and the away words' clock time), round trips.
 func fwdScrub(s string) string {
 	s = fwdKey.ReplaceAllString(s, "${1}<key>")
 	s = fwdQueueID.ReplaceAllString(s, "<queued>")
 	s = fwdRTT.ReplaceAllString(s, `"rttMs":<n>`)
 	s = fwdPort.ReplaceAllString(s, "127.0.0.1:<port>")
+	s = fwdSince.ReplaceAllString(s, "since <hh:mm>")
 	return fwdTime.ReplaceAllString(s, "<now>")
 }
 
@@ -200,13 +202,16 @@ func fwdLive() [][3]string {
 	}
 }
 
-// fwdAway are the calls sent while attic can't be reached.
+// fwdAway are the calls sent while attic can't be reached: the away rule
+// refuses some (503, with since when) and keeps the rest in the outbox.
 func fwdAway() [][3]string {
 	agent := func(id, call string) string { return "/v1/agents/" + id + "/" + call }
 	const there = "k3f9a2@a"
 	return [][3]string{
 		{"POST", agent(there, "answer"), `{"promptId":"p1","key":"1"}`},
 		{"POST", agent(there, "interrupt"), ""},
+		{"POST", agent(there, "prompt"), `{"text":"run the tests","mode":"now"}`},
+		{"POST", agent(there, "prompt"), `{"text":"later","mode":"queue"}`},
 		{"GET", agent(there, "queue"), ""},
 		{"PUT", agent(there, "rank"), `{"rank": 25}`},
 		{"POST", agent(there, "dismiss"), ""},

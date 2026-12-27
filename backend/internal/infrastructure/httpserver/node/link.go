@@ -302,12 +302,14 @@ func (m *Manager) watch() {
 			p.reachable = reach
 			if reach {
 				p.awaySince, p.asked = time.Time{}, false
+				m.clearAwaySince(name)
 				log.Printf("node: %s is reachable", name)
 			} else {
 				p.awaySince = last
-				if last.IsZero() {
-					p.awaySince = now
+				if last.IsZero() { // not reached since this deck started
+					p.awaySince = m.savedAwaySince(name, now)
 				}
+				m.saveAwaySince(name, p.awaySince)
 				if flip {
 					log.Printf("node: %s is %s", name, AwayWord)
 				}

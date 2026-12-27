@@ -13,8 +13,11 @@ package machine
 
 import (
 	"context"
+	"encoding/json"
+	"errors"
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/brushknight/agents-deck/backend/internal/application/apperrors"
 	"github.com/brushknight/agents-deck/backend/internal/application/bus"
@@ -32,6 +35,10 @@ type Parts struct {
 	// Commands are the commands a received call may stand for: the bus's,
 	// each named by its route.
 	Commands func() []bus.Message
+	// Now is the clock, and Zone the time zone, the away words are written
+	// in ("out of reach since 14:02"). nil Zone: UTC.
+	Now  func() time.Time
+	Zone *time.Location
 }
 
 // Service lists the machines and moves calls between them.
@@ -65,8 +72,9 @@ type Sent struct {
 	Position int
 }
 
-// AwayError: the call could not go to Machine now, and does not wait for it
-// (a read, or the outbox failed).
+// AwayError: the call could not go to Machine now, and does not wait for it:
+// a read, a call the away rule refuses (its words say since when), or the
+// outbox failed. The API answers 503 with Err's words.
 type AwayError struct {
 	Machine string
 	Err     error
@@ -105,6 +113,11 @@ func (s *Service) Forward(ctx context.Context, by access.Caller, method, urlPath
 	if err != nil {
 		return Sent{}, apperrors.With(apperrors.ErrInvalid, err.Error())
 	}
+	if len(raw) > 0 && !json.Valid(raw) {
+		// It could never go (a call carries its body as JSON), and the away
+		// rule can't read its mode: say so, not that the machine is away.
+		return Sent{}, apperrors.With(apperrors.ErrInvalid, "bad json")
+	}
 	c := machines.Call{
 		By:     by.String() + "@" + p.Machines.Self(), // as written, never read back first
 		Scope:  string(by.Scope),
@@ -112,14 +125,37 @@ func (s *Service) Forward(ctx context.Context, by access.Caller, method, urlPath
 		Path:   "/v1/agents/" + localID + "/" + rest,
 		Body:   raw,
 	}
-	a, waiting, pos, err := p.Machines.Forward(ctx, name, c)
+	// The away rule decides here, before anything is sent, so every way in
+	// (the API, the CLI, MCP, Deck Link) refuses the same calls with the
+	// same words.
+	wait := machine.MayWait(method, rest, raw)
+	a, waiting, pos, err := p.Machines.Forward(ctx, name, c, wait)
+	var away *machines.OutOfReach
 	switch {
+	case errors.As(err, &away) && method != "GET":
+		// Reads keep their short "<machine> is out of reach".
+		words := machine.Refusal(name, rest, away.Why, away.Since.In(p.zone()), p.now())
+		return Sent{Machine: name}, &AwayError{Machine: name, Err: errors.New(words)}
 	case err != nil:
 		return Sent{Machine: name}, &AwayError{Machine: name, Err: err}
 	case waiting != nil:
 		return Sent{Machine: name, Waiting: waiting, Position: pos}, nil
 	}
 	return Sent{Machine: name, Answer: a}, nil
+}
+
+func (p Parts) now() time.Time {
+	if p.Now == nil {
+		return time.Time{}
+	}
+	return p.Now().In(p.zone())
+}
+
+func (p Parts) zone() *time.Location {
+	if p.Zone == nil {
+		return time.UTC
+	}
+	return p.Zone
 }
 
 // Admitted is a call another machine sent, once Admit let it run here:

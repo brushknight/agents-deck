@@ -5014,7 +5014,9 @@ func (*ListAccounts) Descriptor() ([]byte, []int) {
 
 // The outcome of a command, with the web API's status code: 204 done,
 // 400 bad request, 403 beyond the board's scope, 404 no such agent, 409 the
-// prompt changed, 501 not available, 500 failed.
+// prompt changed, 501 not available, 500 failed. For another machine's
+// agent while that machine is out of reach: 202 the call waits for it, 503
+// refused, with error naming the machine and since when.
 type Result struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Code          uint32                 `protobuf:"varint,1,opt,name=code,proto3" json:"code,omitempty"`

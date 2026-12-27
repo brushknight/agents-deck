@@ -49,8 +49,8 @@ func TestMCPOddIDWordsAsTheAPIGaveThem(t *testing.T) {
 }
 
 // A tool call for another machine's agent while that machine is out of
-// reach waits in this machine's outbox: the tool says so, and never that
-// it was done.
+// reach waits in this machine's outbox when the away rule lets it: the
+// tool says so, and never that it was done. The rest are refused.
 func TestMCPToolSaysACallWaits(t *testing.T) {
 	a, _, ra, rb, ctl := actPair(t)
 	a.s.Tokens = &devices.Tokens{Path: filepath.Join(a.dir, "mcp-tokens.json"), Files: filestore.JSON{}}
@@ -63,20 +63,35 @@ func TestMCPToolSaysACallWaits(t *testing.T) {
 	ra.down()
 	rb.down()
 	waitFor(t, "attic out of reach", node.AwayAfter+2*time.Second, func() bool { return !reachable(a, "attic") })
+	// The away rule: a queued prompt and a queue cancel wait; an
+	// interrupt, a prompt for now and an answer are refused, with the
+	// API's words.
 	for i, c := range []struct {
 		tool string
 		args map[string]any
 	}{
-		{"interrupt", map[string]any{"agent_id": "k3f9a2@a"}},
-		{"send_prompt", map[string]any{"agent_id": "k3f9a2@a", "text": "later", "mode": "now"}},
 		{"send_prompt", map[string]any{"agent_id": "k3f9a2@a", "text": "later", "mode": "queue"}},
-		{"answer", map[string]any{"agent_id": "k3f9a2@a", "prompt_id": "p1", "key": "2"}},
 		{"cancel_queued", map[string]any{"agent_id": "k3f9a2@a", "queue_id": "qza1ynl"}},
 	} {
 		_, out := rpc(h, "/mcp", chief, call(c.tool, c.args))
 		text, isErr := toolText(t, out)
-		want := "waiting: attic is out of reach, so this call for k3f9a2@a waits in line (position " + itoa(i+1) + ") and goes when attic is back"
+		want := "waiting: attic is out of reach, so this call for k3f9a2@a waits in line (position " + itoa(i+1) + ") and goes when attic is back, if that is within 24 h"
 		if isErr || !strings.HasPrefix(text, want) || !strings.Contains(text, "agentctl machines cancel ") {
+			t.Errorf("%s: %s", c.tool, text)
+		}
+	}
+	for _, c := range []struct {
+		tool string
+		args map[string]any
+		want string
+	}{
+		{"interrupt", map[string]any{"agent_id": "k3f9a2@a"}, "so the interrupt was not sent. Try again once attic is back"},
+		{"send_prompt", map[string]any{"agent_id": "k3f9a2@a", "text": "later", "mode": "now"}, "so the prompt was not sent. Queue it instead (mode queue)"},
+		{"answer", map[string]any{"agent_id": "k3f9a2@a", "prompt_id": "p1", "key": "2"}, "so the answer was not sent. Answer again once attic is back"},
+	} {
+		_, out := rpc(h, "/mcp", chief, call(c.tool, c.args))
+		text, isErr := toolText(t, out)
+		if !isErr || !strings.HasPrefix(text, "attic is out of reach since ") || !strings.Contains(text, c.want) {
 			t.Errorf("%s: %s", c.tool, text)
 		}
 	}

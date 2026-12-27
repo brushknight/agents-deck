@@ -125,20 +125,28 @@ func TestActForwardedLive(t *testing.T) {
 	}
 }
 
-func TestActWaitsWhileApart(t *testing.T) {
-	a, b, ra, rb, ctl := actPair(t)
+// While apart, the away rule: an answer, a prompt for now and an interrupt
+// are refused (503, nothing kept, nothing runs later); queued prompts wait
+// in the outbox, can be taken back, and the rest go once attic is back.
+func TestActWhileApart(t *testing.T) {
+	a, _, ra, rb, ctl := actPair(t)
 	h := a.s.UnixHandler(nil)
 	ra.down()
 	rb.down()
 	waitFor(t, "attic out of reach", node.AwayAfter+time.Second, func() bool { return !reachable(a, "attic") })
 
-	var keys []string
-	for i, c := range []struct{ path, body string }{
+	for _, c := range []struct{ path, body string }{
 		{"/v1/agents/k3f9a2@a/answer", `{"promptId":"p1","key":"1"}`},
-		{"/v1/agents/k3f9a2@a/prompt", `{"text":"cancel me","mode":"now"}`},
+		{"/v1/agents/k3f9a2@a/prompt", `{"text":"now","mode":"now"}`},
 		{"/v1/agents/k3f9a2@a/interrupt", ``},
 	} {
-		w := post(t, h, c.path, c.body)
+		if w := post(t, h, c.path, c.body); w.Code != http.StatusServiceUnavailable || !strings.Contains(w.Body.String(), "attic is out of reach since ") {
+			t.Fatalf("%s while apart: %d %s", c.path, w.Code, w.Body)
+		}
+	}
+	var keys []string
+	for i, body := range []string{`{"text":"cancel me","mode":"queue"}`, `{"text":"later","mode":"queue"}`} {
+		w := post(t, h, "/v1/agents/k3f9a2@a/prompt", body)
 		var r struct {
 			Waiting  string
 			Position int
@@ -146,33 +154,26 @@ func TestActWaitsWhileApart(t *testing.T) {
 		}
 		_ = json.Unmarshal(w.Body.Bytes(), &r)
 		if w.Code != http.StatusAccepted || r.Waiting != "attic" || r.Position != i+1 || r.Key == "" {
-			t.Fatalf("%s while apart: %d %s", c.path, w.Code, w.Body)
+			t.Fatalf("queued prompt while apart: %d %s", w.Code, w.Body)
 		}
 		keys = append(keys, r.Key)
 	}
-	// The question is answered on attic itself meanwhile: the waiting answer will be stale.
-	_ = ctl.Answer("k3f9a2", "p1", "local")
-	// The prompt is taken back.
-	if w := post(t, h, "/local/outbox/cancel", `{"key":"`+keys[1]+`"}`); w.Code != http.StatusNoContent {
+	if w := post(t, h, "/local/outbox/cancel", `{"key":"`+keys[0]+`"}`); w.Code != http.StatusNoContent {
 		t.Fatalf("cancel: %d %s", w.Code, w.Body)
 	}
 	ra.up(t, ra.addr)
 	rb.up(t, rb.addr)
-	waitFor(t, "delivered", node.BackoffMax+3*time.Second, func() bool { return a.s.Node.Pending("attic") == 0 && len(a.s.Node.Answers("attic")) == 2 })
+	waitFor(t, "delivered", node.BackoffMax+3*time.Second, func() bool { return a.s.Node.Pending("attic") == 0 && len(a.s.Node.Answers("attic")) == 1 })
 
-	answers, prompts, interrupts := ctl.seen()
-	if len(answers) != 1 || answers[0] != "local" || len(prompts) != 0 || interrupts != 1 {
+	// Nothing refused ran on attic, then or later.
+	if answers, prompts, interrupts := ctl.seen(); len(answers)+len(prompts)+interrupts != 0 {
 		t.Fatalf("on attic: answers %v prompts %v interrupts %d", answers, prompts, interrupts)
 	}
-	// The stale answer's 409 is visible on studio, under its key.
-	got := map[string]int{}
-	for _, x := range a.s.Node.Answers("attic") {
-		got[x.Key] = x.Code
+	// The queued prompt went (attic in this test has no queue: its 501 is
+	// kept on studio under the key).
+	if x := a.s.Node.Answers("attic"); x[0].Key != keys[1] || x[0].Code != http.StatusNotImplemented {
+		t.Fatalf("answers on studio: %+v", x)
 	}
-	if got[keys[0]] != http.StatusConflict || got[keys[2]] != http.StatusNoContent {
-		t.Fatalf("answers on studio: %v", got)
-	}
-	_ = b
 }
 
 // A device that may only view can't act on another machine's agent either:
