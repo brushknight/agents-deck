@@ -70,7 +70,7 @@ A value deleted in a workspace doesn't come back after its tombstone is dropped,
 
 The one case left is a machine removed while out of reach that then joins a different workspace
 with its old feed. It still lists its old members, and the code join refuses it ("run agentctl
-machines leave first", in the membership PR, #353), so this branch doesn't check for it.
+machines leave first"), so the feed doesn't check for it.
 
 A machine's feed starts empty when the machine itself leaves a workspace:
 `node.Manager.ResetFeed(why, detail)` calls `Reset(why)`, and every `OnReset` hook gets the reason:
@@ -157,7 +157,8 @@ the project index), so a change made on another machine redraws the screens here
 
 Which placement rules a machine trusts is never on the feed: it is in `placement-trust.json` in its data
 folder (each rule's stamp and the hash of its value when this machine wrote or confirmed it), since a
-stamp's machine name is what the writer says and isn't verified until entries are signed. A machine leaving
+rule from another machine, sealed and proven as it is, moves starts here only with this machine's own
+consent. A machine leaving
 the workspace removes no rule from the feed; a rule naming a machine this machine doesn't know never
 matches here, and only a person removes a rule, naming it as shown (`agentctl machines start-on --drop
 <rule>`).
@@ -191,8 +192,8 @@ matches here, and only a person removes a rule, naming it as shown (`agentctl ma
   can't give this one a folder. This machine's own count only while each is a full path to a folder
   on this computer. At most 20 folders of each machine and 20 valid tags count (two machines adding
   tags at once can add up to more); the rest stays on the feed, unseen, so an edit never fails on
-  what someone else added. The stamp is what the machine that made the add says: a machine of the
-  workspace (it holds a device certificate) is trusted not to forge one.
+  what someone else added. The stamp is proven: every entry is sealed by the machine that wrote it,
+  and one that doesn't check is left out.
 - **The machine's name** is in every folder, link and tile. It is kept in `machine.json` in the data
   folder from the first start with a feed, so a host name that changes by itself (the network
   renaming `studio` to `studio-2`) doesn't leave them on a machine that is gone. `machineName` in

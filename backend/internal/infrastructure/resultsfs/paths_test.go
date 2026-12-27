@@ -8,9 +8,9 @@ import (
 	"testing"
 )
 
-// R4a: a tracked symlink (to a file outside) shows its link text only, and
+// A tracked symlink (to a file outside) shows its link text only, and
 // an index entry under a symlinked folder that leads outside isn't read.
-func TestRecheck4Symlinks(t *testing.T) {
+func TestSymlinks(t *testing.T) {
 	for _, symlinks := range []string{"true", "false"} {
 		base := t.TempDir()
 		write(t, filepath.Join(base, "out", "outside.txt"), "TOPSECRET_OUTSIDE\n")
@@ -44,8 +44,8 @@ func TestRecheck4Symlinks(t *testing.T) {
 	}
 }
 
-// R4b: rename detection with an untracked file; status names stay inside.
-func TestRecheck4Rename(t *testing.T) {
+// Rename detection with an untracked file; status names stay inside.
+func TestRename(t *testing.T) {
 	top := t.TempDir()
 	rcgit(t, top, "init", "-q", "-b", "main")
 	write(t, filepath.Join(top, "a.txt"), strings.Repeat("line\n", 50))
@@ -65,8 +65,8 @@ func TestRecheck4Rename(t *testing.T) {
 	}
 }
 
-// R4c: a removed line that starts with "-- " reads as a "--- " header.
-func TestRecheck4ContentLooksLikeHeader(t *testing.T) {
+// A removed line that starts with "-- " reads as a "--- " header.
+func TestContentLooksLikeHeader(t *testing.T) {
 	top := t.TempDir()
 	rcgit(t, top, "init", "-q", "-b", "main")
 	write(t, filepath.Join(top, "schema.sql"), "-- copied from ../old/schema.sql\nCREATE TABLE a (id int);\n")

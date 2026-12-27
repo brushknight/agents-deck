@@ -1,6 +1,7 @@
 package node
 
-// Recheck 3 proofs (#366 at 62b46f54). Package node.
+// A dispute survives a restart, and the machine that took the name first
+// clears it by joining with its token.
 
 import (
 	"bytes"
@@ -16,7 +17,7 @@ import (
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/filestore"
 )
 
-func rc3Setup(t *testing.T) (attic, garage, evil, studio, fake *Manager, token string) {
+func disputeSetup(t *testing.T) (attic, garage, evil, studio, fake *Manager, token string) {
 	attic, garage, evil, studio = sealedNamed(t, "attic"), sealedNamed(t, "garage"), sealedNamed(t, "evil"), sealedNamed(t, "studio")
 	fake = sealedNamed(t, "studio")
 	attic.Devices = &devices.Registry{Path: filepath.Join(attic.Dir, "devices.json"), Files: filestore.JSON{}}
@@ -47,9 +48,9 @@ func rc3Setup(t *testing.T) (attic, garage, evil, studio, fake *Manager, token s
 	return attic, garage, evil, studio, fake, a.Token
 }
 
-// C1 restart proof: the dispute now survives a restart.
-func TestRC3DisputeSurvivesRestart(t *testing.T) {
-	attic, _, _, _, _, _ := rc3Setup(t)
+// The dispute now survives a restart.
+func TestDisputeSurvivesRestart(t *testing.T) {
+	attic, _, _, _, _, _ := disputeSetup(t)
 	again := &Manager{Name: "attic", CA: attic.CA, Path: attic.Path, Audit: attic.Audit}
 	again.Dir = attic.Dir
 	if _, ok := again.feedCAs()["studio"]; ok {
@@ -60,8 +61,8 @@ func TestRC3DisputeSurvivesRestart(t *testing.T) {
 // The pre-empter keeps the token attic gave it before the dispute, and
 // joins attic as "studio" with it: linking clears the dispute (put ->
 // undispute), and evil's CA is now pinned for studio.
-func TestRC3PreempterJoinsWithItsTokenAndClearsTheDispute(t *testing.T) {
-	attic, _, _, _, fake, token := rc3Setup(t)
+func TestPreempterJoinsWithItsTokenAndClearsTheDispute(t *testing.T) {
+	attic, _, _, _, fake, token := disputeSetup(t)
 	_, csr, err := newKeyAndCSR("studio")
 	if err != nil {
 		t.Fatal(err)

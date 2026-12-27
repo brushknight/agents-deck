@@ -9,9 +9,9 @@ import (
 	"github.com/brushknight/agents-deck/backend/internal/domain/placement"
 )
 
-// P6's rename moves folders, links and spots, but not the placement rules:
+// A project rename moves folders, links and spots, but not the placement rules:
 // a rule naming the old name silently stops matching.
-func TestReviewRenameLeavesPlacementRules(t *testing.T) {
+func TestRenameLeavesPlacementRules(t *testing.T) {
 	a := newMachine(t, "attic", "studio")
 	must(t, a.settings.SetStartOn("attic"))
 	must(t, a.settings.SetStartTag("ios", "attic"))
@@ -28,7 +28,7 @@ func TestReviewRenameLeavesPlacementRules(t *testing.T) {
 // A peer can attest a folder of any project under its own name, and set
 // startOn to itself: the "rule needs a folder there" gate holds nothing
 // against it, and the rule wins over a folder on this machine.
-func TestReviewPeerSteersAProjectWithAFolderHere(t *testing.T) {
+func TestPeerSteersAProjectWithAFolderHere(t *testing.T) {
 	studio, evil := newMachine(t, "studio", "evil"), newMachine(t, "evil", "studio")
 	must(t, studio.f.Do(feed.PutOp(records.CollProjects, "p1/name", "harbor"), feed.AddOp(records.CollProjects, "p1/folders", "studio:/work/harbor")))
 	sync2(t, studio, evil)

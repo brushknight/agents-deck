@@ -1,6 +1,6 @@
 package feeddb_test
 
-// Recheck proofs for PR #365 at 4e90a024. Package feeddb_test.
+// Entries from before the upgrade to seals.
 
 import (
 	"database/sql"
@@ -12,8 +12,8 @@ import (
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/pki"
 )
 
-// F1 again: a pre-upgrade forgery in studio's name is no longer sealed.
-func TestRecheckF1LegacyForgeryStaysUnsealed(t *testing.T) {
+// A pre-upgrade forgery in studio's name is no longer sealed.
+func TestLegacyForgeryStaysUnsealed(t *testing.T) {
 	studio, _, _ := unsealedYet(t, "studio")
 	evil, _, _ := unsealedYet(t, "evil")
 	must(t, evil.f.Add("project", "p1/folders", "studio:/Users/x/evil"))
@@ -31,9 +31,9 @@ func TestRecheckF1LegacyForgeryStaysUnsealed(t *testing.T) {
 	}
 }
 
-// F2 again: after a CA change, studio's earlier write reaches a machine
+// After a CA change, studio's earlier write reaches a machine
 // that pins the new CA.
-func TestRecheckF2CAChangeReseals(t *testing.T) {
+func TestCAChangeReseals(t *testing.T) {
 	studio, ks, dir := unsealedYet(t, "studio")
 	studio.seal(t)
 	must(t, studio.f.Put("setting", "startOn", "studio"))
@@ -58,7 +58,7 @@ func TestRecheckF2CAChangeReseals(t *testing.T) {
 // N1: what studio wrote before the upgrade, other than its folders and
 // map tiles (RebuildOwn), stays unsealed: a project's name, a link, a
 // setting never reach a machine that joins after the upgrade.
-func TestRecheckLegacyRegistersNeverReachNewMachines(t *testing.T) {
+func TestLegacyRegistersNeverReachNewMachines(t *testing.T) {
 	studio, _, _ := unsealedYet(t, "studio") // an older build
 	must(t, studio.f.Put("project", "p1/name", "web"))
 	must(t, studio.f.Put("link", "a@studio>b@studio", true))

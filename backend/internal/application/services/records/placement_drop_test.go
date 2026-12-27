@@ -10,7 +10,7 @@ import (
 // (no introductions yet). attic is a member, and rules send agents there.
 // carol has no way to drop every rule for machines it doesn't know: only
 // the rule it names goes, and studio keeps the other.
-func TestRecheck3DropOnAPartlyJoinedMachine(t *testing.T) {
+func TestDropOnAPartlyJoinedMachine(t *testing.T) {
 	studio, carol := newMachine(t, "studio", "carol"), newMachine(t, "carol", "studio")
 	must(t, studio.settings.SetStartOn("attic"))
 	must(t, studio.settings.SetStartTag("ios", "attic"))

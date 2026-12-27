@@ -16,7 +16,7 @@ import (
 
 // Random writes on 4 copies, with resend-on-loss: after the mesh the link
 // goes quiet (no ping-pong) and the copies are the same.
-func TestRecheckRandomConvergenceQuiet(t *testing.T) {
+func TestRandomConvergenceQuiet(t *testing.T) {
 	seeds := int64(8) // 200 ran clean once; each seed opens 4 feed files
 	if testing.Short() {
 		seeds = 3
@@ -126,7 +126,7 @@ func randomQuiet(t *testing.T, seed int64) {
 // goes with Re-arrange all on its own machine: arrange keeps only other
 // machines' agents' unlisted spots, else these would stay for good, unseen,
 // leaving their cells empty.
-func TestRecheckStaleOwnSpotStaysForever(t *testing.T) {
+func TestStaleOwnSpotStaysForever(t *testing.T) {
 	a, _ := newMachine(t, "studio", "attic"), newMachine(t, "attic", "studio")
 	must(t, a.pos.Place([]agentmap.Agent{{ID: "gone01", Project: "warden"}, {ID: "k3f9a2", Project: "warden"}}))
 	stale := a.pos.Spots()["gone01"]

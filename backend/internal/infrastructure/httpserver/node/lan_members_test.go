@@ -19,7 +19,7 @@ func fingerprint(i int) string {
 	return "sha256:" + strings.Join(parts, ":")
 }
 
-// From the P12 review: a LAN host announcing a member's name with ever-new
+// A LAN host announcing a member's name with ever-new
 // CA fingerprints neither grows the impostors' map nor floods the log.
 func TestLANImpostorFloodStaysBounded(t *testing.T) {
 	out := logs(t)
@@ -36,7 +36,7 @@ func TestLANImpostorFloodStaysBounded(t *testing.T) {
 	}
 }
 
-// From the P12 review: anyone can copy a member's CA fingerprint (every
+// Anyone can copy a member's CA fingerprint (every
 // announcement carries it). Rotating addresses under it never pushes out
 // the address the member last answered a pinned dial at, logs once, and
 // wakes the member's loop at most once per lanWakeEvery.
@@ -142,7 +142,7 @@ func TestInWorkspace(t *testing.T) {
 	}
 }
 
-// From the P12 recheck: the case discovery exists for. Attic moved, so the
+// The case discovery exists for. Attic moved, so the
 // address machines.json protects is dead. A copycat spends the wake, then
 // announces other addresses; attic's new address, announced from that same
 // IP, stays, and the next dial reaches it.

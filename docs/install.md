@@ -216,6 +216,19 @@ rm -f ~/.local/bin/agentctl ~/.local/bin/agents-deck \
 sudo rm -f /etc/udev/rules.d/70-agents-deck.rules    # if you copied it
 ```
 
+### Several machines
+
+To put machines in one workspace ([machines.md](machines.md)), each one needs:
+
+- the network listener on: `agentctl settings network on` (Settings, Network in the browser). It is
+  the listener phones and boards use, with TLS 1.3 and a certificate for every device;
+- TCP port **7341** open to the other machines in its firewall (on macOS, allow `agentctl` when the
+  system asks for incoming connections);
+- a name of its own. A machine is named after its host name; set `machineName` in `config.json` to pick
+  another (lowercase letters, digits and dashes).
+
+`agentctl doctor` checks the listener, and warns when another machine's clock is far off.
+
 ### A server with no desktop
 
 The deck runs on a Linux machine you never sit at (a home server, a VM), for example as the second

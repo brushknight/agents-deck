@@ -2516,7 +2516,7 @@ type Agent struct {
 	// Results: how many links the agent's last answer gave
 	// (State.agents[].results, a list of https links; tile). A board can't
 	// open a link: it shows that there are some, and the web shows them.
-	Results       uint32 `protobuf:"varint,56,opt,name=results,proto3" json:"results,omitempty"` // 55 is machine_color (P13)
+	Results       uint32 `protobuf:"varint,56,opt,name=results,proto3" json:"results,omitempty"` // 55 is machine_color
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }

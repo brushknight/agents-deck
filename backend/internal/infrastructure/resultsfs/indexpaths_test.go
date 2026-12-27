@@ -43,7 +43,7 @@ func craftIndex(t *testing.T, path, blob string, names ...string) {
 
 // R3: an index entry with ".." in its path makes git read a file outside
 // the agent's folder (and outside the work tree) into the diff.
-func TestRecheck3IndexDotDot(t *testing.T) {
+func TestIndexDotDot(t *testing.T) {
 	base := t.TempDir()
 	write(t, filepath.Join(base, "outside.txt"), "TOPSECRET_OUTSIDE\n")
 	top := filepath.Join(base, "repo")
@@ -71,7 +71,7 @@ func TestRecheck3IndexDotDot(t *testing.T) {
 
 // R3b: the same through a commit whose tree has a ".." entry (HEAD), with a
 // clean index.
-func TestRecheck3TreeDotDot(t *testing.T) {
+func TestTreeDotDot(t *testing.T) {
 	base := t.TempDir()
 	write(t, filepath.Join(base, "outside.txt"), "TOPSECRET_OUTSIDE\n")
 	top := filepath.Join(base, "repo")

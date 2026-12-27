@@ -35,8 +35,8 @@ static inline uint16_t usageColor(const Theme& t, const Fleet& f, const LimitSet
 
 // The two sets the deck's corner shows: the Claude account in use (the one
 // most agents run in, busy ones first), then the other set closest to its
-// limit. Pending Grigorii's answer on which two to show: change it here (and
-// cornerSources in rules/usage.dart) only. Returns how many (0 to 2).
+// limit. To show two others, change it here (and cornerSources in
+// rules/usage.dart) only. Returns how many (0 to 2).
 static inline int usageCorner(const Fleet& f, int out[2]) {
   if (!f.limitCount) return 0;
   auto score = [&](const LimitSet& s) {

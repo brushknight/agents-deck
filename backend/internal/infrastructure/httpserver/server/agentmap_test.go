@@ -29,7 +29,7 @@ func TestMapAPI(t *testing.T) {
 	if got := fmt.Sprint(m.Lines); got != "[[low1 mid] [mid peer]]" {
 		t.Errorf("lines: %s", got)
 	}
-	// A read shows every tile where it goes, and saves none (decision 5):
+	// A read shows every tile where it goes, and saves none:
 	// the deck places agents as they join.
 	if len(m.Nodes) != 7 || len(s.Positions.Spots()) != 0 || m.Traffic == nil {
 		t.Errorf("nodes %d, spots %d, traffic %v", len(m.Nodes), len(s.Positions.Spots()), m.Traffic)

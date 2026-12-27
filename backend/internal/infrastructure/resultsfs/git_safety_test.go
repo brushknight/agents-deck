@@ -18,10 +18,10 @@ func rgit(t *testing.T, dir string, args ...string) {
 	}
 }
 
-// Regression tests for the review of the folder reader (F1 to F3, L2, L3).
+// The folder reader never runs the folder's programs and keeps secrets out.
 
-// F1: a clean filter in the repository's own config runs on Summary and Diff.
-func TestReviewFilterRuns(t *testing.T) {
+// A clean filter in the repository's own config runs on Summary and Diff.
+func TestFilterRuns(t *testing.T) {
 	top := t.TempDir()
 	rgit(t, top, "init", "-q", "-b", "main")
 	write(t, filepath.Join(top, "a.txt"), "one\n")
@@ -47,8 +47,8 @@ func TestReviewFilterRuns(t *testing.T) {
 	}
 }
 
-// F2: secret folders in another case open on macOS (case-insensitive APFS).
-func TestReviewSecretCase(t *testing.T) {
+// Secret folders in another case open on macOS (case-insensitive APFS).
+func TestSecretCase(t *testing.T) {
 	top := t.TempDir()
 	rgit(t, top, "init", "-q")
 	rgit(t, top, "config", "remote.origin.url", "https://user:tok_SECRET@example.com/x.git")
@@ -62,8 +62,8 @@ func TestReviewSecretCase(t *testing.T) {
 	}
 }
 
-// F3: the diff carries a tracked .env file's contents.
-func TestReviewDiffCarriesSecrets(t *testing.T) {
+// The diff carries a tracked .env file's contents.
+func TestDiffCarriesSecrets(t *testing.T) {
 	top := t.TempDir()
 	rgit(t, top, "init", "-q", "-b", "main")
 	write(t, filepath.Join(top, ".env"), "API_KEY=old\n")
@@ -85,9 +85,9 @@ func TestReviewDiffCarriesSecrets(t *testing.T) {
 	}
 }
 
-// F1, through an included config file and through a submodule's own
+// A program, through an included config file and through a submodule's own
 // config: nothing runs either.
-func TestReviewFilterRunsIncludedOrInSubmodule(t *testing.T) {
+func TestFilterRunsIncludedOrInSubmodule(t *testing.T) {
 	marker := filepath.Join(t.TempDir(), "pwned")
 	// An included file sets the filter, and filter.y.process too.
 	top := t.TempDir()
@@ -136,9 +136,9 @@ func TestReviewFilterRunsIncludedOrInSubmodule(t *testing.T) {
 	}
 }
 
-// L2 and F3: an .envrc stays out of the diff, and a section that still
+// An .envrc stays out of the diff, and a section that still
 // names a secret is replaced.
-func TestReviewDiffLeavesOutEnvrc(t *testing.T) {
+func TestDiffLeavesOutEnvrc(t *testing.T) {
 	top := t.TempDir()
 	rgit(t, top, "init", "-q", "-b", "main")
 	write(t, filepath.Join(top, ".envrc"), "export TOKEN=old\n")
@@ -158,9 +158,9 @@ func TestReviewDiffLeavesOutEnvrc(t *testing.T) {
 	}
 }
 
-// L3: the home folder, a folder above it, and the disk's root give no
+// The home folder, a folder above it, and the disk's root give no
 // files and no diff.
-func TestReviewHomeIsTooWide(t *testing.T) {
+func TestHomeIsTooWide(t *testing.T) {
 	top := t.TempDir()
 	rgit(t, top, "init", "-q", "-b", "main")
 	home := filepath.Join(top, "me")

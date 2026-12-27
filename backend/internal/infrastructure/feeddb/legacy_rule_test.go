@@ -1,6 +1,6 @@
 package feeddb_test
 
-// Recheck 2 proof (#365 at d64a7ba4). Package feeddb_test.
+// A rule forged before the upgrade to seals.
 
 import (
 	"testing"
@@ -8,11 +8,11 @@ import (
 	"github.com/brushknight/agents-deck/backend/internal/application/services/feed"
 )
 
-// A placement rule (setting startOn, P15) forged in studio's name before
+// A placement rule (setting startOn) forged in studio's name before
 // the upgrade is "writer doesn't matter" (not replica.WriterMatters), so
 // studio's upgrade adopts it: seals it with studio's key and marks it made
 // on studio. Every machine then shows it as proven written by studio.
-func TestRC2LegacyForgedRuleIsAdoptedAsStudios(t *testing.T) {
+func TestLegacyForgedRuleIsAdoptedAsStudios(t *testing.T) {
 	studio, _, _ := unsealedYet(t, "studio")
 	evil, _, _ := unsealedYet(t, "evil")
 	must(t, evil.f.Put("setting", "startOn", "evil"))

@@ -7,7 +7,7 @@ import (
 	"time"
 )
 
-// From the P12 review: legacy (port != 5353) queries from an off-link
+// Legacy (port != 5353) queries from an off-link
 // address, many of them, get no unicast reply at all: the deck is no
 // reflector.
 func TestOffLinkQueryIsNotReflected(t *testing.T) {
@@ -42,7 +42,7 @@ loop:
 	}
 }
 
-// From the P12 recheck: Active on, then off, sends one goodbye and nothing
+// Active on, then off, sends one goodbye and nothing
 // more while off (questions unanswered); on again announces again.
 func TestActiveToggleGoesQuietThenBack(t *testing.T) {
 	lan := NewMemNet()

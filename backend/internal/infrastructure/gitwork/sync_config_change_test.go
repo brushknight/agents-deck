@@ -1,6 +1,6 @@
 package gitwork
 
-// P9 recheck proofs (package gitwork).
+// Sync stops when the repository's config changes after its check.
 
 import (
 	"context"
@@ -19,8 +19,8 @@ import (
 // that adds a filter after the check gets its program run by the deck.
 // The git wrapper here stands in for that process: right after Sync's
 // `git status` it adds filter.evil.smudge and an untracked .gitattributes.
-func TestP9RecheckSyncConfigSwappedAfterTheCheck(t *testing.T) {
-	p9env(t)
+func TestSyncConfigSwappedAfterTheCheck(t *testing.T) {
+	gitTestEnv(t)
 	real, err := exec.LookPath("git")
 	if err != nil {
 		t.Skip("no git")

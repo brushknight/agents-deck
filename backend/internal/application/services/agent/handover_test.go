@@ -19,7 +19,7 @@ const hoSession = "0f6c1e2a-1111-2222-3333-444455556666"
 // hoMover is a Mover ended until resumed, with sessions and busy
 // folders as set.
 type hoMover struct {
-	p9mover
+	fakeMover
 	resumed   bool
 	sessions  map[string]bool
 	busy      string
@@ -41,7 +41,7 @@ func (m *hoMover) Arrive(controller.Arriving) (string, error) {
 
 // hoFiles writes nothing, and says which write ran and what was undone.
 type hoFiles struct {
-	p9files
+	fakeSessionFiles
 	back, plain, undone, kept int
 }
 
