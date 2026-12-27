@@ -130,6 +130,8 @@ func handoverPair(t *testing.T) (a, b *deck, ca, cb *moveCtl, folderA string) {
 	git(t, folderB, "add", "b.txt")
 	git(t, folderB, "commit", "--quiet", "-m", "two")
 	git(t, folderB, "push", "--quiet", "-u", "origin", "feature")
+	// studio's clone has fetched it (Sync fetches only from https or ssh).
+	git(t, folderA, "fetch", "--quiet")
 
 	session := "0b6c5e7a-1f2d-4c3b-9a8e-7d6c5b4a3f21"
 	cb = &moveCtl{actCtl: actCtl{mcpCtl: act.mcpCtl, question: "p1"}, projects: filepath.Join(root, "attic-claude", "projects"), cwd: folderB, session: session}

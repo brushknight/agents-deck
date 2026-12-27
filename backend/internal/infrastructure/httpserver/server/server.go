@@ -131,6 +131,8 @@ type Server struct {
 	busOnce   sync.Once
 	movesOnce sync.Once
 	moves     *agentsvc.Moves // handing agents over between machines (handover.go)
+	awayOnce  sync.Once
+	away      *awayFile // the sessions this machine handed over (handover.go)
 	// Git is how a handover reads and moves a folder's work (gitwork);
 	// nil: git itself. Tests set a fake.
 	Git        agentsvc.GitWork

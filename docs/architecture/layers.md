@@ -107,6 +107,7 @@ flowchart LR
   g_harnesses --> o_application
   g_harnesses --> g_files
   g_harnesses --> g_this_computer
+  g_harnesses --> g_infrastructure_sessionfiles
   g_boards_and_releases --> o_domain
   g_boards_and_releases --> o_application
   g_boards_and_releases --> g_files
@@ -120,7 +121,9 @@ flowchart LR
   g_demo --> o_domain
   g_demo --> o_application
   g_infrastructure_gitwork --> o_domain
+  g_infrastructure_gitwork --> g_this_computer
   g_infrastructure_sessionfiles --> o_domain
+  g_infrastructure_sessionfiles --> g_files
 ```
 
 ### application
@@ -199,7 +202,7 @@ flowchart LR
 | linkpb | infrastructure | the generated Deck Link protobuf code | `decklink/linkpb` |  |
 | decklink | infrastructure | boards over USB serial, Bluetooth and Wi-Fi | `decklink` | domain/access, domain/model, domain rules, bus, apperrors, ports/in, ports/out, services, read models, state, linkpb, boards and releases, files, this computer |
 | telegram | infrastructure | the Telegram bridge | `telegram` | domain/model, domain rules, apperrors, ports/out, files |
-| harnesses | infrastructure | tmux, the terminal, Claude Code, Codex, Orca, herdr, cmux, iTerm2, the watchers | `claude`, `cmux`, `codex`, `daemon`, `herdr`, `iterm2`, `orca`, `term`, `tmux`, `tmuxtest` | domain/model, domain rules, apperrors, agentlock, ports/out, services, read models, state, files, this computer |
+| harnesses | infrastructure | tmux, the terminal, Claude Code, Codex, Orca, herdr, cmux, iTerm2, the watchers | `claude`, `cmux`, `codex`, `daemon`, `herdr`, `iterm2`, `orca`, `term`, `tmux`, `tmuxtest` | domain/model, domain rules, apperrors, agentlock, ports/out, services, read models, state, files, this computer, infrastructure/sessionfiles |
 | boards and releases | infrastructure | serial ports, flashing, Bluetooth, firmware, updates | `ble`, `ble/bletest`, `boarddesk`, `firmware`, `flash`, `serial`, `update`, `update/updatetest` | domain rules, apperrors, ports/in, ports/out, services, state, files, this computer |
 | files | infrastructure | state files, config.json, paths, the log, the books on disk, the shared feed (SQLite) | `accounts`, `configfile`, `cpuguard`, `feeddb`, `filestore`, `hats`, `limits`, `logfile`, `paths`, `pets` | domain/model, domain rules, ports/out, this computer |
 | this computer | infrastructure | certificates, processes, the service, autostart, the terminal command | `autostart`, `clilink`, `pki`, `proc`, `service`, `testguard` | domain rules, ports/out, files |
@@ -208,5 +211,5 @@ flowchart LR
 | app | app | the composition root: builds every adapter and service, runs them | `app` | domain/model, domain rules, ports/out, services, read models, state, httpserver, decklink, telegram, harnesses, boards and releases, files, this computer, demo, app/listeners |
 | cmd/agentctl | app | the CLI and serve, which hands the flags to app | `cmd/agentctl` | domain/access, domain/model, domain rules, bus, ports/in, ports/out, services, state, httpserver, mcp, decklink, telegram, harnesses, boards and releases, files, this computer, demo, app |
 | cmd tools | app | generators run by hand: gentokens, archdiagram | `cmd/archdiagram`, `cmd/gentokens` |  |
-| infrastructure/gitwork | infrastructure |  | `gitwork` | domain rules |
-| infrastructure/sessionfiles | infrastructure |  | `sessionfiles` | domain rules |
+| infrastructure/gitwork | infrastructure |  | `gitwork` | domain rules, this computer |
+| infrastructure/sessionfiles | infrastructure |  | `sessionfiles` | domain rules, files |

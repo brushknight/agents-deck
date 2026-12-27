@@ -7,6 +7,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/brushknight/agents-deck/backend/internal/domain/handover"
 )
 
 func git(t *testing.T, dir string, args ...string) string {
@@ -76,10 +78,81 @@ func TestStateAndSync(t *testing.T) {
 		t.Errorf("dirty b: %s", s)
 	}
 	git(t, b, "checkout", "--quiet", "--", "one")
+	// origin here is a folder, not an https or ssh URL: Sync doesn't fetch.
+	if s := Sync(ctx, b, w, "attic"); !strings.Contains(s, "isn't an https or ssh URL") || git(t, b, "rev-parse", "HEAD") == w.Commit {
+		t.Errorf("sync from a folder remote: %s", s)
+	}
+	git(t, b, "fetch", "--quiet")
 	if s := Sync(ctx, b, w, "attic"); !strings.Contains(s, "is on main") || git(t, b, "rev-parse", "HEAD") != w.Commit {
 		t.Errorf("sync: %s", s)
 	}
 	if s := Sync(ctx, filepath.Join(root), w, "attic"); !strings.Contains(s, "isn't in a git repository") {
 		t.Errorf("no repository here: %s", s)
+	}
+}
+
+// A branch is made only where origin's is at the commit exactly; an
+// existing one only fast-forwards; a detached folder isn't moved.
+func TestSyncOnlyFastForwards(t *testing.T) {
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("no git")
+	}
+	t.Setenv("GIT_CONFIG_GLOBAL", os.DevNull)
+	t.Setenv("GIT_AUTHOR_NAME", "Test")
+	t.Setenv("GIT_AUTHOR_EMAIL", "test@example.com")
+	t.Setenv("GIT_COMMITTER_NAME", "Test")
+	t.Setenv("GIT_COMMITTER_EMAIL", "test@example.com")
+	ctx := context.Background()
+	root := t.TempDir()
+	remote := filepath.Join(root, "r.git")
+	git(t, root, "init", "--quiet", "--bare", "-b", "main", remote)
+	a, b := filepath.Join(root, "a"), filepath.Join(root, "b")
+	git(t, root, "clone", "--quiet", remote, a)
+	git(t, a, "switch", "--quiet", "-c", "main")
+	commit(t, a, "one")
+	git(t, a, "push", "--quiet", "-u", "origin", "main")
+	git(t, a, "switch", "--quiet", "-c", "feat")
+	commit(t, a, "two")
+	git(t, a, "push", "--quiet", "-u", "origin", "feat")
+	pushed := git(t, a, "rev-parse", "HEAD")
+	commit(t, a, "three, only here")
+	local := git(t, a, "rev-parse", "HEAD")
+	git(t, root, "clone", "--quiet", remote, b)
+	git(t, b, "fetch", "--quiet", filepath.Join(a, ".git"), "feat") // b has the commit, origin/feat is behind it
+
+	if s := Sync(ctx, b, handover.Work{Branch: "feat", Commit: local}, "attic"); !strings.Contains(s, "origin's isn't at that commit") {
+		t.Errorf("a branch at a commit origin doesn't have: %s", s)
+	}
+	if git(t, b, "symbolic-ref", "--short", "HEAD") != "main" {
+		t.Fatal("b moved")
+	}
+	if s := Sync(ctx, b, handover.Work{Branch: "feat", Commit: pushed}, "attic"); !strings.Contains(s, "is on feat") ||
+		git(t, b, "rev-parse", "HEAD") != pushed {
+		t.Errorf("a new branch at origin's: %s", s)
+	}
+	git(t, b, "switch", "--quiet", "--detach", "main")
+	if s := Sync(ctx, b, handover.Work{Commit: pushed}, "attic"); !strings.Contains(s, "wasn't on a branch") {
+		t.Errorf("detached: %s", s)
+	}
+}
+
+// A repository whose own config names a program isn't synced; nor one
+// with .git/info/attributes.
+func TestSyncRefusesProgramConfig(t *testing.T) {
+	for key, want := range map[string]bool{
+		"filter.lfs.clean": true, "remote.origin.uploadpack": true, "url.https://x.y/.insteadof": true,
+		"core.sshcommand": true, "includeif.gitdir:/x/.path": true, "diff.foo.textconv": true, "merge.ours.driver": true,
+		"credential.helper": true, "protocol.file.allow": true, "core.hookspath": true,
+		"remote.origin.url": false, "branch.main.merge": false, "core.autocrlf": false, "user.name": false,
+	} {
+		if programKey(key) != want {
+			t.Errorf("programKey(%q) = %v", key, !want)
+		}
+	}
+	for u, want := range map[string]bool{"https://example.com/r.git": true, "ssh://git@example.com/r": true, "git@example.com:r.git": true,
+		"/srv/r.git": false, "file:///srv/r": false, "ext::sh -c x": false, "-u x": false, "http://example.com/r": false} {
+		if fetchURL(u) != want {
+			t.Errorf("fetchURL(%q) = %v", u, !want)
+		}
 	}
 }

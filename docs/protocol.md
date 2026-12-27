@@ -959,12 +959,15 @@ runs only on the agent it names here: one for an `<id>@<tag>` is refused (never 
 logs have it.
 
 **Handing an agent over to another machine.** `agentctl handover <id>@<tag> [--folder <path>]
-[--account <name>] [--force]` (`POST /admin/v1/agents/<id>@<tag>/handover`, on this computer only,
-admin) moves another machine's Claude agent here: its conversation comes over the link and Claude
-resumes it here; its work comes through git. It is asked on the machine the agent moves to, and every
-call is between the two machines, direct, with who asked and their scope (admin on both: at most the
-machine's own scope there), so it never goes on to a third machine and never waits for one out of
-reach:
+[--account <name>] [--force] [--yes]` (`POST /admin/v1/agents/<id>@<tag>/handover`, on this computer
+only, admin) moves another machine's Claude agent here: its conversation comes over the link and
+Claude resumes it here; its work comes through git. agentctl first says which folder here it resumes
+in (the one `--folder` names, else its project's first folder here) and asks you to confirm; `--yes`
+skips that for scripts. The API needs a `folder`, or `"yes": true` to take the project's folder here.
+A folder where an agent of this machine is working is refused (`409`). It is asked on the machine the
+agent moves to, and every call is between the two machines, direct, with who asked and their scope
+(admin on both: at most the machine's own scope there), so it never goes on to a third machine and
+never waits for one out of reach:
 
 1. `POST /v1/agents/<id>/handover/export`: the machine the agent leaves checks it is a Claude agent
    it started (not a session started by hand, Codex or a shell), with a conversation; asks git where
@@ -975,22 +978,39 @@ reach:
    SHA-256, and the branch, commit and upstream it was on. Never the Claude account's own files
    (credentials, settings) and never anything outside that session's files: every read goes through
    the account's projects folder with no way out of it, and a symbolic link anywhere in the
-   conversation refuses the handover (`422`). At most 500 files and 64 MB.
+   conversation refuses the handover (`422`). At most 500 files and 64 MB. The export belongs to the
+   machine that asked: only it reads the files and finishes it. While one holds (10 minutes, and only
+   while the agent is still ended there), another export of the same agent is refused (`409`); the
+   agent resumed or restarted there ends it.
 2. `POST /v1/agents/<id>/handover/read` `{"file", "offset"}`: the files, 512 KB at a time, named by
-   their place in that list, never by a path; only for an agent exported in the last 10 minutes.
+   their place in that list, never by a path.
 3. This machine checks the list (paths only under the session's folder, the caps, a branch and
-   commit git takes only as names), writes the files into its Claude account for the folder here
-   (its project's folder here unless `--folder` names one), each checked against its size and hash
-   as it lands (one that doesn't match takes out what was written), puts that folder on the agent's
-   branch and commit (`git fetch` if the commit isn't here; never when the folder has changes of its
-   own, and a branch only fast-forwards; otherwise the folder is left as it is and the answer says
-   where the work is), and resumes the conversation here as a new agent.
-4. `POST /v1/agents/<id>/handover/done`: the machine it left takes it off its deck.
+   commit git takes only as names), and fetches every file into a staging folder beside the session
+   in its Claude account, each checked against its size and hash. Only when all arrived whole are
+   they renamed into place. A session already here (its transcript or folder, names compared without
+   case) is never written over (`409`), except an agent moving back: this machine handed that session
+   away earlier and no agent here holds it now. Then the old copy is set aside, and put back if the
+   handover fails. Only then is the folder put on the agent's branch and commit, and only by
+   fast-forward: the branch checked out when it is the agent's, else a branch of that name here that
+   is behind the commit, else a new branch, only where origin's branch is at that commit exactly
+   after `git fetch`. The fetch goes only to origin's URL, read once, over https or ssh. Nothing
+   changes when the folder has changes of its own, or when the move can't be done: the answer says
+   where the work is. git runs with no system or global config, an empty HOME and no hooks, and a
+   repository whose own config names a program (filters, diff or merge drivers, upload or receive
+   pack, credential helpers, `core.sshCommand`, `core.fsmonitor`, `core.hooksPath`, includes, URL
+   rewrites, `protocol.*`) or that has `.git/info/attributes` isn't touched. On the machine the agent
+   leaves, git only reads, through a private git folder with none of the repository's config or
+   attributes. git 2.44 or later. Then the conversation resumes here as a new agent.
+4. `POST /v1/agents/<id>/handover/done`: the machine it left takes it off its deck (refused unless
+   the agent is still ended there).
 
 The answer is `{"id", "from", "work", "left"}`: the agent's id here, the machine it left, what
 happened to the folder, and (when step 4 failed) that it still shows there, ended. Until step 4 the
-agent stays on the machine it left, ended and resumable, so a handover that fails part way loses
-nothing: `agentctl resume` there brings it back. Words from the other machine are cleaned of control
+agent stays on the machine it left, ended and resumable. A handover that fails after the export takes
+out the files it placed here and tells the other machine (`handover/done` with `{"cancel": true}`),
+which drops the export; `agentctl resume` there brings the agent back. Work that wasn't pushed stays
+on the machine it left, and moves only with `--force`, which leaves it behind. Staged files left by a
+crash are removed when the service starts. Words from the other machine are cleaned of control
 characters before they are shown. No listener takes these paths; both audit logs have each step but
 the reads. Only Claude agents move for now.
 
@@ -1031,7 +1051,7 @@ admin package checks this table against its own routes (`TestDocsListEveryCall`)
 | GET | `/admin/v1/agents` | – | `{"tools": [{"id", "name", "found", "on", "agents", "state", "detail", "note"}], "accounts": [{"name", "color", "default", "agents", "costUsd"}], "colors"}` |
 | POST | `/admin/v1/agents/{id}/restart` | `{"force", "dry"}` (both optional) | `202` `{"id", "title", "result": "restarting"}`: the agent's Claude quits (a clean `/exit`; killed after 10 s, or at once with `force`) and **resumes the same conversation** (`claude --resume <its session id>`) in the same tmux session and slot, with the same id, title, folder, account and hat, so its connectors and tools load again. It runs detached, a second after the answer, so an agent can restart itself. **It never starts a new conversation**: `422` `"failed", "reason": "no session to resume"` (no session id or transcript) before anything is touched; a resume that fails (Claude quits on `--resume`, or comes up on another session) leaves the agent ended on its session, resumable, and its result is `failed`. `409` `"skipped"` for a working agent or one waiting on a question (unless `force`), an ended or lost one (`/resume` and `/v1/restore` bring those back), a shell, Codex (not yet), a simulated agent or a session the deck didn't start; `404` no such agent; `200` `"would restart"` with `dry`. Each outcome is in the audit log. Another machine's agent (`<id>@<tag>`) restarts on its machine, over the link (see "Restarting another machine's agent"); `503` while it is out of reach |
 | GET | `/admin/v1/agents/{id}/restart` | – | the agent's latest restart: `{"id", "title", "result", "reason"}`, `result` `restarting` while it runs, then `restarted` or `failed`; `""` if it never restarted (`agentctl restart` waits on this) |
-| POST | `/admin/v1/agents/{id}/handover` | `{"folder", "account", "force"}` (all optional) | `200` `{"id", "from", "work", "left"}`: another machine's Claude agent (`{id}` is `<id>@<tag>`) moves here: its conversation over the link, its work through git (see "Handing an agent over to another machine"). `400` for an agent of this machine, no folder of its project here and none given, or a folder that isn't a full path; `409` while its work isn't pushed (unless `force`), or it is being handed over already; `422` for an agent that can't move (not a Claude agent the deck started, no conversation yet, a symbolic link in it); `503` while that machine is out of reach; `501` in no workspace. Admin, this computer only |
+| POST | `/admin/v1/agents/{id}/handover` | `{"folder", "account", "force", "yes"}` (a `folder`, or `yes` to take its project's folder here) | `200` `{"id", "from", "work", "left"}`: another machine's Claude agent (`{id}` is `<id>@<tag>`) moves here: its conversation over the link, its work through git (see "Handing an agent over to another machine"). `400` for an agent of this machine, no folder given and no `yes`, no folder of its project here, or a folder that isn't a full path; `409` while its work isn't pushed (unless `force`), while it is being handed over already, for a folder an agent here works in, or a conversation already on this machine; `422` for an agent that can't move (not a Claude agent the deck started, no conversation yet, a symbolic link in it); `503` while that machine is out of reach; `501` in no workspace. Admin, this computer only |
 | POST | `/admin/v1/agents/restart-idle` | `{"dry"}` (optional) | `{"results": [{"id", "title", "result", "reason"}]}`: every idle agent that can restart is `restarting`, one at a time 3 s apart; the rest `skipped` or `failed` with why. One failing doesn't stop the others |
 | POST | `/admin/v1/accounts/{name}/color` | `{"color"}` | `204`; `409` on a demo deck, which never changes your accounts |
 | POST | `/admin/v1/accounts/{name}/default` | – | `204`: new agents start in this account, as `agentctl accounts default <name>` does; `404` for an account that isn't set up; `409` on a demo deck |

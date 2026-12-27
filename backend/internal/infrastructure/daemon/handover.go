@@ -1,9 +1,13 @@
 package daemon
 
 import (
+	"path/filepath"
+
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/controller"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/launcher"
+	"github.com/brushknight/agents-deck/backend/internal/domain/model"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/accounts"
+	"github.com/brushknight/agents-deck/backend/internal/infrastructure/sessionfiles"
 )
 
 // The daemon moves Claude agents between machines (controller.Mover).
@@ -51,3 +55,54 @@ func (d *Daemon) Arrive(a controller.Arriving) (string, error) {
 type errNoAccount string
 
 func (e errNoAccount) Error() string { return "no Claude account named " + string(e) + " here" }
+
+// StillEnded: agent id is here, ended, with no Claude running (it wasn't
+// resumed or restarted since it was stopped for a move).
+func (d *Daemon) StillEnded(id string) bool {
+	e, ok := d.Store.Get(id)
+	if !ok || e.A.Status != model.Exited {
+		return false
+	}
+	return e.TmuxName == "" || d.lifecycle().Server.PanePID(e.TmuxName) <= 0
+}
+
+// HasSession: an agent on this deck, in any state, holds session.
+func (d *Daemon) HasSession(session string) bool {
+	for _, e := range d.Store.Entries() {
+		if e.SessionID == session {
+			return true
+		}
+	}
+	return false
+}
+
+// Busy: an agent of this deck that isn't ended works in folder.
+func (d *Daemon) Busy(folder string) bool {
+	for _, e := range d.Store.Entries() {
+		if e.A.Status != model.Exited && sameFolder(e.A.Cwd, folder) {
+			return true
+		}
+	}
+	return false
+}
+
+func sameFolder(a, b string) bool {
+	if a == "" || b == "" {
+		return false
+	}
+	ra, err1 := filepath.EvalSymlinks(a)
+	rb, err2 := filepath.EvalSymlinks(b)
+	if err1 != nil || err2 != nil {
+		return filepath.Clean(a) == filepath.Clean(b)
+	}
+	return ra == rb
+}
+
+// SweepMoves tidies every account's projects folder after a crash in the
+// middle of a move (sessionfiles.Sweep).
+// Only serve calls it, at its start.
+func (d *Daemon) SweepMoves() {
+	for _, a := range accounts.List() {
+		sessionfiles.Sweep(a.ProjectsDir())
+	}
+}

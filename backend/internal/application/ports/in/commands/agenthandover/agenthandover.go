@@ -19,7 +19,10 @@ type MoveHereCommand struct {
 	Folder  string // the folder here; "" for its project's folder here
 	Account string // the Claude account here; "" for the default
 	Force   bool   // move even with work that isn't pushed
-	Caller  access.Caller
+	// Yes: the person confirmed the folder; needed when Folder is "" (the
+	// project's folder here, which the other machine's manifest names).
+	Yes    bool
+	Caller access.Caller
 }
 
 func (MoveHereCommand) Name() string            { return "POST /admin/v1/agents/{id}/handover" }
@@ -70,7 +73,10 @@ func (ReadCommand) Unlocked() {}
 type DoneCommand struct {
 	AgentID string
 	To, ID  string // where it runs now, and its id there (for the audit line)
-	Caller  access.Caller
+	// Cancel: the move failed on the machine it was going to; the export
+	// is dropped and the agent stays here, ended and resumable.
+	Cancel bool
+	Caller access.Caller
 }
 
 func (DoneCommand) Name() string            { return "node handover/done" }

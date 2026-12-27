@@ -6,6 +6,7 @@
 package sessionfiles
 
 import (
+	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
@@ -18,6 +19,7 @@ import (
 	"strings"
 
 	"github.com/brushknight/agents-deck/backend/internal/domain/handover"
+	"github.com/brushknight/agents-deck/backend/internal/infrastructure/filestore"
 )
 
 // Source is a conversation on this machine: the account's projects
@@ -180,12 +182,36 @@ func (s Source) Read(f handover.File, off int64) ([]byte, error) {
 	return buf[:n], nil
 }
 
+// Staged files and backups live beside the session, in its project
+// folder, so every rename stays on one file system.
+const (
+	stagePrefix  = ".handover-tmp-" // + session + "-" + random: files still arriving
+	backupPrefix = ".handover-bak-" // + session: this machine's old copy, during a move back
+)
+
+// ErrExists: the session is on this machine already.
+var ErrExists = errors.New("a conversation with this session id is already on this machine, so it wasn't overwritten")
+
 // Write puts the conversation m another machine sent into the projects
-// folder dir, for the working folder cwd: under dir/<ProjectDir(cwd)>,
-// the transcript last. fetch gives each file's bytes from an offset. Each
-// file is checked against its size and hash as it lands; on any error
-// what was written is taken out again. It gives the transcript's path.
+// folder dir, for the working folder cwd: under dir/<ProjectDir(cwd)>. It
+// refuses a session that is here already (ErrExists; names compared
+// without case). See WriteBack.
 func Write(dir, cwd string, m handover.Manifest, fetch func(i int, off int64) ([]byte, error)) (string, error) {
+	return write(dir, cwd, m, false, fetch)
+}
+
+// WriteBack is Write for an agent moving back to a machine it left: a
+// copy of the session already here is moved aside first (Undo puts it
+// back, Keep drops it).
+func WriteBack(dir, cwd string, m handover.Manifest, fetch func(i int, off int64) ([]byte, error)) (string, error) {
+	return write(dir, cwd, m, true, fetch)
+}
+
+// write fetches every file into a staging folder beside the session, each
+// checked against its size and hash, and only when all arrived renames
+// them into place; nothing that was here is touched before that. It gives
+// the transcript's path.
+func write(dir, cwd string, m handover.Manifest, back bool, fetch func(i int, off int64) ([]byte, error)) (string, error) {
 	if err := handover.Check(m); err != nil {
 		return "", err
 	}
@@ -201,70 +227,254 @@ func Write(dir, cwd string, m handover.Manifest, fetch func(i int, off int64) ([
 	if err := mkdir(root, proj); err != nil {
 		return "", err
 	}
-	src := Source{Dir: dir, Rel: filepath.Join(proj, m.SessionID+".jsonl")}
-	var written []string
-	undo := func() {
-		for i := len(written) - 1; i >= 0; i-- {
-			_ = root.Remove(written[i])
+	here, err := present(root, proj, m.SessionID)
+	if err != nil {
+		return "", err
+	}
+	if len(here) > 0 && !back {
+		return "", ErrExists
+	}
+	stage := filepath.Join(proj, stagePrefix+m.SessionID+"-"+random())
+	if err := root.Mkdir(stage, 0o700); err != nil {
+		return "", err
+	}
+	defer removeAll(root, stage)
+	in := Source{Dir: dir, Rel: filepath.Join(stage, m.SessionID+".jsonl")}
+	for i, f := range m.Files {
+		if err := arrive(root, in.disk(f.Path), stage, f, func(off int64) ([]byte, error) { return fetch(i, off) }); err != nil {
+			return "", err
 		}
 	}
-	order := append(append([]int{}, seq(1, len(m.Files))...), 0) // the transcript last
-	for _, i := range order {
-		f := m.Files[i]
-		name := src.disk(f.Path)
-		if err := mkdirs(root, filepath.Dir(name), proj); err != nil {
-			undo()
+	// Every file is here and whole: the old copy aside (a move back),
+	// then the new one into place.
+	bak := filepath.Join(proj, backupPrefix+m.SessionID)
+	if len(here) > 0 {
+		if _, err := root.Lstat(bak); err == nil {
+			return "", errors.New("an earlier move of this session wasn't finished here: restart the deck to tidy it up")
+		}
+		if err := root.Mkdir(bak, 0o700); err != nil {
 			return "", err
 		}
-		if fi, err := root.Lstat(name); err == nil && !fi.Mode().IsRegular() {
-			undo()
-			return "", errSymlink
-		}
-		out, err := root.OpenFile(name, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o600)
-		if err != nil {
-			undo()
-			return "", err
-		}
-		written = append(written, name)
-		h := sha256.New()
-		var got int64
-		for got < f.Size {
-			b, err := fetch(i, got)
-			if err == nil && len(b) == 0 {
-				err = errors.New("the other machine sent less than it listed")
-			}
-			if err == nil && got+int64(len(b)) > f.Size {
-				err = errors.New("the other machine sent more than it listed")
-			}
-			if err == nil {
-				_, err = out.Write(b)
-			}
-			if err != nil {
-				out.Close()
-				undo()
+		for _, name := range here {
+			if err := rename(root, dir, filepath.Join(proj, name), filepath.Join(bak, name)); err != nil {
+				_ = restore(root, dir, proj, m.SessionID) // nothing new is placed yet
 				return "", err
 			}
-			h.Write(b)
-			got += int64(len(b))
 		}
-		if err := out.Close(); err != nil {
-			undo()
+	}
+	for _, name := range []string{m.SessionID + ".jsonl", m.SessionID} {
+		from := filepath.Join(stage, name)
+		if _, err := root.Lstat(from); errors.Is(err, fs.ErrNotExist) {
+			continue
+		}
+		if err := rename(root, dir, from, filepath.Join(proj, name)); err != nil {
+			_ = Undo(dir, cwd, m.SessionID)
 			return "", err
 		}
-		if hex.EncodeToString(h.Sum(nil)) != f.SHA256 {
-			undo()
-			return "", errors.New("a file of the conversation didn't arrive whole (its hash differs)")
-		}
 	}
-	return filepath.Join(dir, src.Rel), nil
+	return filepath.Join(dir, proj, m.SessionID+".jsonl"), nil
 }
 
-func seq(from, to int) []int {
-	var out []int
-	for i := from; i < to; i++ {
-		out = append(out, i)
+// arrive fetches the file f into name (under stage), checking it.
+func arrive(root *os.Root, name, stage string, f handover.File, fetch func(off int64) ([]byte, error)) error {
+	if err := mkdirs(root, filepath.Dir(name), stage); err != nil {
+		return err
 	}
-	return out
+	out, err := root.OpenFile(name, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+	if err != nil {
+		return err
+	}
+	h := sha256.New()
+	var got int64
+	for got < f.Size {
+		b, err := fetch(got)
+		if err == nil && len(b) == 0 {
+			err = errors.New("the other machine sent less than it listed")
+		}
+		if err == nil && got+int64(len(b)) > f.Size {
+			err = errors.New("the other machine sent more than it listed")
+		}
+		if err == nil {
+			_, err = out.Write(b)
+		}
+		if err != nil {
+			out.Close()
+			return err
+		}
+		h.Write(b)
+		got += int64(len(b))
+	}
+	if err := out.Close(); err != nil {
+		return err
+	}
+	if hex.EncodeToString(h.Sum(nil)) != f.SHA256 {
+		return errors.New("a file of the conversation didn't arrive whole (its hash differs)")
+	}
+	return nil
+}
+
+// present names what the project folder proj holds of session: its
+// transcript and its folder, compared without case (a file system may
+// not tell them apart).
+func present(root *os.Root, proj, session string) ([]string, error) {
+	d, err := root.Open(proj)
+	if err != nil {
+		return nil, err
+	}
+	defer d.Close()
+	ents, err := d.ReadDir(-1)
+	if err != nil {
+		return nil, err
+	}
+	var out []string
+	for _, e := range ents {
+		if strings.EqualFold(e.Name(), session+".jsonl") || strings.EqualFold(e.Name(), session) {
+			if e.Type()&fs.ModeSymlink != 0 {
+				return nil, errSymlink
+			}
+			out = append(out, e.Name())
+		}
+	}
+	return out, nil
+}
+
+// Undo takes out the session a move wrote into dir for cwd, and puts back
+// the copy it moved aside, if any (a move back). For a move that failed
+// after its files were placed.
+func Undo(dir, cwd, session string) error {
+	if !handover.ValidSession(session) {
+		return errors.New("not a session id")
+	}
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		return err
+	}
+	defer root.Close()
+	proj := handover.ProjectDir(cwd)
+	for _, name := range []string{session + ".jsonl", session} {
+		removeAll(root, filepath.Join(proj, name))
+	}
+	return restore(root, dir, proj, session)
+}
+
+// restore moves the backup of session in proj back into place, and
+// removes the backup folder.
+func restore(root *os.Root, dir, proj, session string) error {
+	bak := filepath.Join(proj, backupPrefix+session)
+	d, err := root.Open(bak)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	ents, err := d.ReadDir(-1)
+	d.Close()
+	if err != nil {
+		return err
+	}
+	for _, e := range ents {
+		if err := rename(root, dir, filepath.Join(bak, e.Name()), filepath.Join(proj, e.Name())); err != nil {
+			return err
+		}
+	}
+	return root.Remove(bak)
+}
+
+// Keep drops the copy a move back set aside: the move is done.
+func Keep(dir, cwd, session string) error {
+	if !handover.ValidSession(session) {
+		return errors.New("not a session id")
+	}
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		return err
+	}
+	defer root.Close()
+	removeAll(root, filepath.Join(handover.ProjectDir(cwd), backupPrefix+session))
+	return nil
+}
+
+// Sweep tidies the projects folder dir after a crash: files still
+// arriving go, and a copy set aside by a move back goes back into place
+// when nothing took its place (else it goes too: the move was done).
+func Sweep(dir string) {
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		return
+	}
+	defer root.Close()
+	d, err := root.Open(".")
+	if err != nil {
+		return
+	}
+	projs, _ := d.ReadDir(-1)
+	d.Close()
+	for _, p := range projs {
+		if !p.IsDir() {
+			continue
+		}
+		pd, err := root.Open(p.Name())
+		if err != nil {
+			continue
+		}
+		ents, _ := pd.ReadDir(-1)
+		pd.Close()
+		for _, e := range ents {
+			name := filepath.Join(p.Name(), e.Name())
+			switch {
+			case strings.HasPrefix(e.Name(), stagePrefix):
+				removeAll(root, name)
+			case strings.HasPrefix(e.Name(), backupPrefix):
+				session := strings.TrimPrefix(e.Name(), backupPrefix)
+				if _, err := root.Lstat(filepath.Join(p.Name(), session+".jsonl")); errors.Is(err, fs.ErrNotExist) {
+					_ = restore(root, dir, p.Name(), session)
+				} else {
+					removeAll(root, name)
+				}
+			}
+		}
+	}
+}
+
+// rename moves from to to, both under root (whose folder is dir). os.Root
+// has no rename before Go 1.25: the parents are checked to be folders, not
+// links, through root first.
+func rename(root *os.Root, dir, from, to string) error {
+	for _, p := range []string{filepath.Dir(from), filepath.Dir(to)} {
+		if fi, err := root.Lstat(p); err != nil || !fi.IsDir() {
+			return errSymlink
+		}
+	}
+	if _, err := root.Lstat(to); err == nil {
+		return ErrExists
+	}
+	return filestore.Rename(filepath.Join(dir, from), filepath.Join(dir, to))
+}
+
+// removeAll removes name under root and everything in it, following no
+// link.
+func removeAll(root *os.Root, name string) {
+	fi, err := root.Lstat(name)
+	if err != nil {
+		return
+	}
+	if fi.IsDir() {
+		if d, err := root.Open(name); err == nil {
+			ents, _ := d.ReadDir(-1)
+			d.Close()
+			for _, e := range ents {
+				removeAll(root, filepath.Join(name, e.Name()))
+			}
+		}
+	}
+	_ = root.Remove(name)
+}
+
+func random() string {
+	b := make([]byte, 6)
+	_, _ = rand.Read(b)
+	return hex.EncodeToString(b)
 }
 
 // mkdir makes the folder name under root, unless it is one already; a
@@ -330,3 +540,14 @@ func (Files) Read(dir, transcript string, f handover.File, off int64) ([]byte, e
 func (Files) Write(dir, cwd string, m handover.Manifest, fetch func(i int, off int64) ([]byte, error)) (string, error) {
 	return Write(dir, cwd, m, fetch)
 }
+
+// WriteBack writes a conversation coming back to this machine (WriteBack).
+func (Files) WriteBack(dir, cwd string, m handover.Manifest, fetch func(i int, off int64) ([]byte, error)) (string, error) {
+	return WriteBack(dir, cwd, m, fetch)
+}
+
+// Undo takes a written conversation out again (Undo).
+func (Files) Undo(dir, cwd, session string) error { return Undo(dir, cwd, session) }
+
+// Keep finishes a move back (Keep).
+func (Files) Keep(dir, cwd, session string) error { return Keep(dir, cwd, session) }

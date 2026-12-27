@@ -11,8 +11,12 @@ import (
 	"context"
 	"encoding/json"
 	"io"
+	"log"
 	"net/http"
+	"os"
+	"path/filepath"
 	"slices"
+	"sync"
 	"time"
 
 	"github.com/brushknight/agents-deck/backend/internal/application/bus"
@@ -21,6 +25,7 @@ import (
 	agentsvc "github.com/brushknight/agents-deck/backend/internal/application/services/agent"
 	"github.com/brushknight/agents-deck/backend/internal/domain/access"
 	"github.com/brushknight/agents-deck/backend/internal/domain/handover"
+	"github.com/brushknight/agents-deck/backend/internal/infrastructure/filestore"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/gitwork"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/httpserver/httpapi"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/sessionfiles"
@@ -42,6 +47,9 @@ func (s *Server) moveParts() agentsvc.MoveParts {
 	p.Mover, _ = s.Ctl.(controller.Mover)
 	if s.Node != nil {
 		p.Remote = s.actOn
+		if s.Node.Dir != "" {
+			p.Away = s.handedAway()
+		}
 	}
 	p.Folder = func(name string) string {
 		if s.Projects == nil {
@@ -66,6 +74,78 @@ func (s *Server) moveParts() agentsvc.MoveParts {
 		return ""
 	}
 	return p
+}
+
+// handedAway is the sessions this machine handed over, in
+// handed-away.json in its data folder.
+func (s *Server) handedAway() *awayFile {
+	s.awayOnce.Do(func() { s.away = &awayFile{path: filepath.Join(s.Node.Dir, "handed-away.json")} })
+	return s.away
+}
+
+// awayFile keeps sessions handed over (agentsvc.HandedAway): at most
+// awayMax, each for awayFor.
+type awayFile struct {
+	path string
+	mu   sync.Mutex
+}
+
+const (
+	awayMax = 500
+	awayFor = 90 * 24 * time.Hour
+)
+
+func (a *awayFile) load() map[string]time.Time {
+	m := map[string]time.Time{}
+	if b, err := os.ReadFile(a.path); err == nil {
+		_ = json.Unmarshal(b, &m)
+	}
+	for k, t := range m {
+		if time.Since(t) > awayFor {
+			delete(m, k)
+		}
+	}
+	return m
+}
+
+func (a *awayFile) save(m map[string]time.Time) {
+	for len(m) > awayMax { // the oldest go first
+		var old string
+		for k, t := range m {
+			if old == "" || t.Before(m[old]) {
+				old = k
+			}
+		}
+		delete(m, old)
+	}
+	if err := filestore.WriteJSON(a.path, m); err != nil {
+		log.Printf("handover: %s not kept: %v", filepath.Base(a.path), err)
+	}
+}
+
+func (a *awayFile) Mark(session string) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	m := a.load()
+	m[session] = time.Now()
+	a.save(m)
+}
+
+func (a *awayFile) Was(session string) bool {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	_, ok := a.load()[session]
+	return ok
+}
+
+func (a *awayFile) Clear(session string) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	m := a.load()
+	if _, ok := m[session]; ok {
+		delete(m, session)
+		a.save(m)
+	}
 }
 
 // actOn sends a NodeCall for another machine's agent there, and writes
@@ -113,13 +193,19 @@ func handoverCall(route string) (httpapi.Call, bool) {
 		}, true
 	case agenthandover.DoneCommand{}.Name():
 		return func(ctx context.Context, b *bus.Bus, by access.Caller, id, _ string, body io.Reader) httpapi.Answer {
-			var in struct{ To, ID string }
-			if !readSmall(body, &in) {
-				return httpapi.BadBody(`a done's body is {"id": "..."}`)
+			var in struct {
+				To, ID string
+				Cancel bool
 			}
-			_, err := bus.Send[agenthandover.DoneCommand, struct{}](ctx, b, agenthandover.DoneCommand{AgentID: id, To: in.To, ID: in.ID, Caller: by})
+			if !readSmall(body, &in) {
+				return httpapi.BadBody(`a done's body is {"id": "..."} or {"cancel": true}`)
+			}
+			_, err := bus.Send[agenthandover.DoneCommand, struct{}](ctx, b, agenthandover.DoneCommand{AgentID: id, To: in.To, ID: in.ID, Cancel: in.Cancel, Caller: by})
 			if err != nil {
 				return httpapi.Acted(err)
+			}
+			if in.Cancel {
+				return httpapi.Answer{Code: http.StatusNoContent, Note: "the handover failed there; it stays here, ended"}
 			}
 			return httpapi.Answer{Code: http.StatusNoContent, Note: "handed over; off this deck"}
 		}, true
