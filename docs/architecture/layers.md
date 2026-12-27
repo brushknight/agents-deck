@@ -83,6 +83,7 @@ flowchart LR
     g_infrastructure_gitwork["infrastructure/gitwork"]
     g_infrastructure_safegit["infrastructure/safegit"]
     g_infrastructure_sessionfiles["infrastructure/sessionfiles"]
+    g_infrastructure_testkit["infrastructure/testkit"]
   end
   o_application["application"]
   o_domain["domain"]
@@ -220,3 +221,4 @@ flowchart LR
 | infrastructure/gitwork | infrastructure |  | `gitwork` | domain rules, infrastructure/safegit |
 | infrastructure/safegit | infrastructure |  | `safegit` | this computer |
 | infrastructure/sessionfiles | infrastructure |  | `sessionfiles` | domain rules, files |
+| infrastructure/testkit | infrastructure |  | `testkit` |  |

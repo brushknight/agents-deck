@@ -6,6 +6,7 @@ import (
 	"errors"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/botapi"
 	chatrule "github.com/brushknight/agents-deck/backend/internal/domain/chat"
+	"github.com/brushknight/agents-deck/backend/internal/infrastructure/testkit"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -569,13 +570,7 @@ func TestStopWaitsForDirectDelivery(t *testing.T) {
 
 func waitFor(t *testing.T, ok func() bool) {
 	t.Helper()
-	for range 200 {
-		if ok() {
-			return
-		}
-		time.Sleep(10 * time.Millisecond)
-	}
-	t.Fatal("timed out")
+	testkit.Eventually(t, "the condition", 2*time.Second, ok)
 }
 
 // Run reads updates; the offset moves only past what's on disk. A crash with

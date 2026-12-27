@@ -171,6 +171,9 @@ func rule(from, to string, local bool) string {
 	if local && withinAny(to, linkpb) && !withinAny(from, linkpbUsers) {
 		return "only the Deck Link adapter imports linkpb"
 	}
+	if local && withinAny(to, testOnly) {
+		return "only tests import " + to
+	}
 	if !local {
 		switch {
 		case fl != domain && fl != application:

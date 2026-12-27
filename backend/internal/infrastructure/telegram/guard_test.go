@@ -11,11 +11,12 @@ import (
 
 	chatrule "github.com/brushknight/agents-deck/backend/internal/domain/chat"
 	"github.com/brushknight/agents-deck/backend/internal/domain/model"
+	"github.com/brushknight/agents-deck/backend/internal/infrastructure/testkit"
 )
 
 // guarded is an unpaired bridge waiting for a code, on a hand-moved clock.
 func guarded(t *testing.T, f *fakeAPI) (*harness, *clock, *logs) {
-	clk := &clock{now: time.Date(2026, 12, 4, 10, 0, 0, 0, time.UTC)}
+	clk := testkit.NewClock(time.Date(2026, 12, 4, 10, 0, 0, 0, time.UTC))
 	h := newHarness(t, f, Config{ID: "default", PairCode: "ABCD2345", PairUntil: clk.Now().Add(time.Hour), Agent: "m4x8z1"})
 	h.Now = clk.Now
 	l := &logs{}
@@ -34,7 +35,7 @@ func TestSixthTryAlerts(t *testing.T) {
 	ctx := context.Background()
 	for i := range 5 {
 		must(t, h.handle(ctx, msg(int64(i+1), 77, "/start WRONG00"+fmt.Sprint(i))))
-		clk.add(5 * time.Minute)
+		clk.Add(5 * time.Minute)
 	}
 	c := h.Config()
 	if len(c.Alerts()) != 0 || c.PairCode == "" || changed.Load() != 0 {
@@ -68,7 +69,7 @@ func TestTriesAnHourApart(t *testing.T) {
 	h, clk, _ := guarded(t, f)
 	for i := range 10 {
 		must(t, h.handle(context.Background(), msg(int64(i+1), 77, "/start WRONG000")))
-		clk.add(61 * time.Minute)
+		clk.Add(61 * time.Minute)
 	}
 	if s := h.Config().sender("user:77"); s == nil || s.Open() || s.Total != 10 || s.Fails != 1 {
 		t.Fatalf("sender %+v", s)
@@ -147,7 +148,7 @@ func TestIdenticalFailureReplies(t *testing.T) {
 	if r := f.replies(); len(r) != 4 || strings.Join(r, "|") != strings.Repeat(txtPrivate+"|", 3)+txtPrivate {
 		t.Fatalf("answers %q", r)
 	}
-	clk.add(24 * time.Hour)
+	clk.Add(24 * time.Hour)
 	must(t, h.handle(ctx, msg(11, 104, "/start ABCD2345")))
 	if r := f.replies(); len(r) != 5 {
 		t.Fatalf("next day: %q", r)
@@ -318,7 +319,7 @@ func TestPendingOwnerLinkNotCounted(t *testing.T) {
 	must(t, h.handle(ctx, msg(1, 42, "/start ABCD2345")))
 	for i := range 8 {
 		must(t, h.handle(ctx, groupMsg(int64(2+i), 42, "/link")))
-		clk.add(time.Minute)
+		clk.Add(time.Minute)
 	}
 	c := h.Config()
 	if c.sender(userKey(42)) != nil || c.sender(chatKey(groupID)) != nil || c.sender(botWideSender) != nil || len(c.Alerts()) != 0 {
