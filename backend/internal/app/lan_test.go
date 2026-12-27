@@ -7,7 +7,6 @@ import (
 	"net/netip"
 	"os"
 	"path/filepath"
-	"slices"
 	"sync"
 	"testing"
 	"time"
@@ -107,12 +106,18 @@ func TestStartLANAnnouncesOnlyWhenItShould(t *testing.T) {
 			}()
 			r.start()
 			if c.announce {
-				// Heard as soon as it is: poll rather than guess how long.
+				// Both rounds heard (two announcements from attic): poll rather
+				// than guess how long they take.
 				for end := time.Now().Add(10 * time.Second); time.Now().Before(end); time.Sleep(20 * time.Millisecond) {
 					mu.Lock()
-					got := slices.ContainsFunc(heard, func(in mdns.Instance) bool { return in.Name == "attic" && in.TTL > 0 })
+					n := 0
+					for _, in := range heard {
+						if in.Name == "attic" && in.TTL > 0 {
+							n++
+						}
+					}
 					mu.Unlock()
-					if got {
+					if n >= 2 {
 						break
 					}
 				}

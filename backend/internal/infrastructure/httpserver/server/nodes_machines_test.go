@@ -322,12 +322,12 @@ func TestMachineAtAnAddressThatNeverAnswers(t *testing.T) {
 	_ = a.s.Node.SetAddress("attic", silent.addr)
 	runNode(t, a)
 	h := a.s.UnixHandler(nil)
+	// The window is the test: out of reach once one heartbeat has timed out,
+	// so this sleeps and looks once rather than polling (a poll would pass
+	// on the first watch, before any heartbeat timed out).
+	time.Sleep(node.AwayAfter + 200*time.Millisecond)
 	var l machinesList
-	waitFor(t, "attic out of reach", node.AwayAfter+awaySlack, func() bool { // past at least one heartbeat's timeout
-		l = machinesList{}
-		getJSON(t, h, "/local/machines", &l)
-		return len(l.Machines) == 1 && !l.Machines[0].AwaySince.IsZero()
-	})
+	getJSON(t, h, "/local/machines", &l)
 	if len(l.Machines) != 1 || l.Machines[0].Address != silent.addr || l.Machines[0].Reachable ||
 		l.Machines[0].AwaySince.IsZero() || l.Machines[0].Version != "" {
 		t.Fatalf("a machine that never answers: %+v", l.Machines)

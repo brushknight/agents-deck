@@ -238,7 +238,7 @@ func TestLegacyQueryGetsNoAnswer(t *testing.T) {
 				seen++
 			}
 		case <-end:
-			seen = 2
+			t.Fatalf("%d of attic's two announcements in 5 s", seen)
 		}
 	}
 	for len(asker.Packets()) > 0 {

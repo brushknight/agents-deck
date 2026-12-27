@@ -247,7 +247,11 @@ func TestLinkOnlineAwayBack(t *testing.T) {
 	// The relays cut: each sees the other out of reach within AwayAfter (and a bit).
 	ra.down()
 	rb.down()
+	cut := time.Now()
 	waitFor(t, "both out of reach", node.AwayAfter+awaySlack, func() bool { return !reachable(a, "attic") && !reachable(b, "studio") })
+	if took := time.Since(cut); took > 3*node.AwayAfter {
+		t.Errorf("out of reach after %s, more than 3 × AwayAfter (%s)", took, node.AwayAfter)
+	}
 	for _, s := range a.s.Node.States() {
 		if s.AwaySince.IsZero() {
 			t.Errorf("no awaySince: %+v", s)
