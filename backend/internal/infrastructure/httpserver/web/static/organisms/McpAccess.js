@@ -64,7 +64,7 @@ function build(p) {
       h('p', { class: 'txt' }, `This token lets ${n.name} see and steer your agents (${scopeLower(n.scope)}). Copy it now: it is shown only once.`),
       h('div', { class: 'term hot' }, h('div', { class: 'bar' }, h('i', {}), `token · ${n.name} · ${scopeLower(n.scope)}`),
         h('div', { class: 'ln' }, h('span', { class: 'w', 'aria-label': 'The new token' }, n.token),
-          CopyButton({ cls: 'xs p', text: 'Copy token', onCopy: () => p.onCopy(n.token, 'Copied the token') }).el)),
+          CopyButton({ cls: 'p', text: 'Copy token', onCopy: () => p.onCopy(n.token, 'Copied the token') }).el)),
       h('span', { class: 'kl' }, 'Add it to Claude Code'),
       user ? cmdBlock(p, 'For all your projects', user, n.token, 'Copy the command for all your projects') : null,
       stdio ? cmdBlock(p, 'For one folder · run it inside that folder', stdio, n.token, 'Copy the command for one folder') : null,

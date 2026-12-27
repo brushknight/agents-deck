@@ -160,7 +160,7 @@ export function TelegramPage({ el }) {
     ] : [
       h('p', { class: 'txt' }, 'In Telegram, open ', h('span', { class: 'mono w' }, tgBot(b)), ' and send it this. Only the account that sends it can use the bot.'),
       h('div', { class: 'tgcoderow' }, code,
-        CopyButton({ cls: '', attrs: { 'data-k': 'tg-copy' }, size: 14, stroke: 1.8, onCopy: () => p.copy(`/start ${tgShowCode(t.code)}`, 'Copied: paste it to the bot') }).el,
+        CopyButton({ size: 'md', attrs: { 'data-k': 'tg-copy' }, onCopy: () => p.copy(`/start ${tgShowCode(t.code)}`, 'Copied: paste it to the bot') }).el,
         h('a', { class: 'btn p', href: `https://t.me/${encodeURIComponent(b.bot.replace(/^@/, ''))}?start=${encodeURIComponent(t.code)}`, target: '_blank', rel: 'noreferrer' }, 'Open in Telegram')),
       h('div', { class: 'tgwait', role: 'status' }, h('span', { class: 'sq' }), h('span', { class: 'nm' }, 'Waiting for your message…'),
         h('span', { class: 'sub' }, `the code works for ${TG_PAIR_MIN} minutes · `, h('button', { type: 'button', class: 'btn link', 'data-k': 'tg-newcode', onclick: fresh }, 'new code'))),
