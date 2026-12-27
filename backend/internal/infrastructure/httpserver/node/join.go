@@ -23,6 +23,7 @@ import (
 
 	"github.com/brushknight/agents-deck/backend/internal/application/devices"
 	"github.com/brushknight/agents-deck/backend/internal/domain/clock"
+	"github.com/brushknight/agents-deck/backend/internal/domain/workspace"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/pki"
 )
 
@@ -141,6 +142,11 @@ func (m *Manager) ServeJoin(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusConflict, fmt.Sprintf("a machine called %q is linked with %s already, with another CA: remove it there first (agentctl machines remove %s)", req.Name, m.Name, req.Name))
 		return
 	}
+	// applyRemovals waits while a join goes on: it would drop the new
+	// device, for a removal that a fresh join's record (revive, or one an
+	// introduction brought) has replaced meanwhile.
+	m.removing.Lock()
+	defer m.removing.Unlock()
 	if by != "" && m.isRemoved(req.Name) {
 		// Removed since it was introduced: a token doesn't bring it back
 		// (removal.go); only a fresh join with a code does.
@@ -149,10 +155,6 @@ func (m *Manager) ServeJoin(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if by == "" {
-		// applyRemovals waits while a fresh join replaces a removal: it would
-		// drop the new device before revive's record is in.
-		m.removing.Lock()
-		defer m.removing.Unlock()
 		if len(m.List()) == 0 {
 			// Linked with nobody: this machine's own removal from an
 			// earlier workspace goes (it would hand it to the new member).
@@ -383,6 +385,41 @@ func (m *Manager) forgetWith(name, why string, keepIntros bool) error {
 	m.audit(name, "remove", http.StatusOK, why)
 	log.Printf("node: %s %s", name, why)
 	return nil
+}
+
+// forgetRemoved is forget for a removal applyRemovals read (r): only while
+// r is still the record for its name. The check, the drop of the link and
+// device, and the drop of the tokens are one step under wmu, so a fresh
+// join's record or an introduction that came in first (ServeMembers and
+// ServeIntroduce don't wait for applyRemovals) stops it, and one that
+// comes in after it is kept: the record list isn't touched (it holds the
+// removal), nor are tokens issued later. The rest (the feed's index, the
+// client, the streams) comes after wmu: the feed takes the member list
+// under its own lock. No new link to the name can start meanwhile: joins
+// wait while applyRemovals runs (ServeJoin). forgot: false when r was
+// replaced and nothing was done.
+func (m *Manager) forgetRemoved(r workspace.Member, why string) (forgot bool, err error) {
+	name := r.Name
+	m.wmu.Lock()
+	if cur, ok := m.loadMembers()[name]; !ok || !cur.Removed || cur.Added != r.Added {
+		m.wmu.Unlock()
+		return false, nil
+	}
+	_ = m.Devices.Remove(name)
+	if err := m.drop(name); err != nil {
+		m.wmu.Unlock()
+		m.audit(name, "remove", http.StatusInternalServerError, why+"; still in machines.json: "+err.Error())
+		log.Printf("node: %s %s, but it is still in machines.json: %v", name, why, briefErr(err))
+		return true, fmt.Errorf("%s's certificate no longer works here, but it is still listed: %w", name, err)
+	}
+	m.forgetIntrosLocked(name)
+	m.wmu.Unlock()
+	m.forgetRemote(name)
+	m.dropClient(name)
+	m.cutStreams(name, name+" is no longer in the workspace")
+	m.audit(name, "remove", http.StatusOK, why)
+	log.Printf("node: %s %s", name, why)
+	return true, nil
 }
 
 // ---- the joining machine's side -----------------------------------------------------------------

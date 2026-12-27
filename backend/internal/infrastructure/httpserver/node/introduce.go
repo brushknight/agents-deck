@@ -221,6 +221,11 @@ func (m *Manager) Introductions() (joining []Joining, expecting []Expecting) {
 func (m *Manager) forgetIntros(name string) {
 	m.wmu.Lock()
 	defer m.wmu.Unlock()
+	m.forgetIntrosLocked(name)
+}
+
+// forgetIntrosLocked is forgetIntros with wmu held.
+func (m *Manager) forgetIntrosLocked(name string) {
 	f := m.loadIntros()
 	keepI := f.Issued[:0]
 	for _, t := range f.Issued {

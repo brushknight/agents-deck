@@ -201,7 +201,11 @@ func (m *Manager) tell(ctx context.Context, x Machine, recs []workspace.Member, 
 // applyRemovals acts on the removals in the list: one of this machine
 // means it was removed, and it leaves; one of a machine it is still linked
 // with means that machine is told and forgotten. Old removals are pruned.
-// Run calls it every WatchEvery; it does nothing while it runs already.
+// A removal replaced after the list was read (a fresh join's record, or
+// an introduction's) is skipped, before the tell, after it, and in the
+// forget itself, under wmu (forgetRemoved); joins wait while this runs
+// (ServeJoin). Run calls it every WatchEvery; it does nothing while it
+// runs already.
 func (m *Manager) applyRemovals(ctx context.Context) {
 	if !m.removing.TryLock() {
 		return
@@ -225,6 +229,9 @@ func (m *Manager) applyRemovals(ctx context.Context) {
 		}
 	}
 	m.wmu.Unlock()
+	if m.stopAt("removals read") {
+		return
+	}
 	if mine != nil {
 		if m.leaving() || !m.hasLeft() { // left.json says it left already, unless it didn't finish
 			if _, err := m.removedHere(ctx, *mine); err != nil {
@@ -234,6 +241,9 @@ func (m *Manager) applyRemovals(ctx context.Context) {
 		return
 	}
 	for _, r := range others {
+		if !m.stillRemoved(r) {
+			continue // replaced since the list was read: a fresh join's record, taken in meanwhile
+		}
 		x, ok := m.Get(r.Name)
 		if !ok {
 			m.dropNode(r.Name) // a join that never finished
@@ -244,8 +254,12 @@ func (m *Manager) applyRemovals(ctx context.Context) {
 			why = "left the workspace"
 		}
 		m.tell(ctx, x, []workspace.Member{r}, leaveRemoved)
-		_ = m.forget(r.Name, why)
-		m.wakeAll() // the members hear sooner
+		if !m.stillRemoved(r) {
+			continue // replaced during the tell (up to tellTimeout)
+		}
+		if forgot, _ := m.forgetRemoved(r, why); forgot {
+			m.wakeAll() // the members hear sooner
+		}
 	}
 }
 
@@ -351,6 +365,13 @@ func (m *Manager) revive(name, caPEM string, addresses []string) error {
 	}
 	log.Printf("node: %s joined again after it was removed", name)
 	return nil
+}
+
+// stillRemoved: r, a removal read from the list, is still the record for
+// its name.
+func (m *Manager) stillRemoved(r workspace.Member) bool {
+	cur, ok := m.listed(r.Name)
+	return ok && cur.Removed && cur.Added == r.Added
 }
 
 // isRemoved: the list holds a removal of name.
