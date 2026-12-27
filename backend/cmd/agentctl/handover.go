@@ -24,11 +24,11 @@ func handoverCmd(args []string) error {
 	yes := fs.Bool("yes", false, "don't ask to confirm the folder here (for scripts)")
 	_ = fs.Parse(reorder(args, map[string]bool{"folder": true, "account": true}))
 	if fs.NArg() != 1 {
-		return errors.New("usage: agentctl handover <agent> [--folder <path>] [--account <name>] [--force] [--yes]")
+		return errors.New("usage: agentctl handover <agent> [--folder <path>] [--account <name>] [--force] [--yes]\n" + handoverNotHandoff)
 	}
 	a, err := resolve(fs.Arg(0), "handover")
 	if err != nil {
-		return err
+		return fmt.Errorf("%w\n%s", err, handoverNotHandoff)
 	}
 	if !strings.Contains(a.ID, "@") {
 		return errors.New(a.ID + " runs on this machine already: name another machine's agent")
@@ -64,6 +64,13 @@ func handoverCmd(args []string) error {
 	}
 	return nil
 }
+
+// handoverNotHandoff and handoffNotHandover tell the two commands apart:
+// they differ by two letters and do different things.
+const (
+	handoverNotHandoff = "(handover moves another machine's agent here; to continue an agent in another Claude account, use agentctl handoff)"
+	handoffNotHandover = "(handoff continues an agent in another Claude account; to move another machine's agent here, use agentctl handover)"
+)
 
 // projectFolderHere is this machine's folder of the project agent a works
 // in on its machine (the first, where agents start).

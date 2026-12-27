@@ -956,7 +956,7 @@ local+ POST /local/machines/invite
   Agents-Deck-Version: 0.0.0-golden
   Content-Length: the body's
   Content-Type: application/json
-  body: {"code":"<code>","expires":"<now>","fingerprint":"sha256:<print>","name":"golden-mac","port":"7341"}
+  body: {"addresses":[],"code":"<code>","expires":"<now>","fingerprint":"sha256:<print>","name":"golden-mac","port":"7341"}
 local+ GET /local/machines/invite
   -> 405
   Agents-Deck-Version: 0.0.0-golden

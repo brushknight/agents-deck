@@ -67,7 +67,8 @@ Agents
                                  over the link, the folder here fast-forwards to its branch and
                                  commit with git, and it resumes here. Its work must be pushed
                                  (--force leaves unpushed work behind); the folder is its project's
-                                 here unless given, and is shown to confirm first (--yes skips that)
+                                 here unless given, and is shown to confirm first (--yes skips that).
+                                 Not to be confused with handoff (another Claude account)
   agentctl resume <agent or session>... [-d] [--force]
                                  bring an agent back and open it: lost with the tmux server
                                  (restored), ended (resumed), a Claude session not on the deck
@@ -77,7 +78,8 @@ Agents
   agentctl restore [--all|-y]    bring back everything lost with the tmux server (crash, reboot);
                                  lists it first, asks before more than 5
   agentctl handoff <agent> <account>
-                                 continue a Claude session in another account (out of usage)
+                                 continue a Claude session in another account (out of usage).
+                                 Not to be confused with handover (an agent from another machine)
 
 Everything else
 
@@ -175,10 +177,12 @@ Everything else
   agentctl status [--json]       is the service running, does it start at login, where are its files
   agentctl doctor                is this computer ready to run agents: shell, tmux, tools, service,
                                  linger (Linux), network; says how to fix what's missing
-  agentctl machines [invite | join <address> <code> | remove <name> | leave | start-on]
+  agentctl machines [invite | join <address> <code> | remove <name> | resolve <name> --ca <fp> |
+                    leave | waiting | cancel <key> | start-on]
                                  the machines of a multi-node workspace: list them, make a one-time
-                                 join code, join another machine's workspace, take one out, say
-                                 where new agents of a project start
+                                 join code, join another machine's workspace, take one out, keep one
+                                 CA for a disputed name, leave, see or cancel calls waiting for a
+                                 machine out of reach, say where new agents of a project start
   agentctl telegram [--bridge <id>] [setup | chats | link <agent> [--chat <c>] | unlink [--chat <c>] |
                     answers telegram|mirror --chat <c> | approve [--chat <c>] [--yes] | deny [--chat <c>] |
                     ack [<alert>] | drop [--chat <c>] | forget --chat <c> | pair | user <id> | off]
@@ -1317,12 +1321,20 @@ type fileConfig struct {
 	Broken error `json:"-"`
 }
 
-// lanIPs are this computer's non-loopback IPv4 addresses.
+// lanIPs are this computer's IPv4 addresses another machine can use: not
+// loopback, and not link-local (169.254.x.x, which a computer gives itself
+// when no network hands it an address). They go into invite's join lines,
+// the hellos and the certificate's names.
 func lanIPs() []string {
-	var ips []string
 	addrs, _ := net.InterfaceAddrs()
+	return usableIPs(addrs)
+}
+
+// usableIPs is lanIPs over the given interface addresses.
+func usableIPs(addrs []net.Addr) []string {
+	var ips []string
 	for _, a := range addrs {
-		if ipn, ok := a.(*net.IPNet); ok && !ipn.IP.IsLoopback() && ipn.IP.To4() != nil {
+		if ipn, ok := a.(*net.IPNet); ok && !ipn.IP.IsLoopback() && !ipn.IP.IsLinkLocalUnicast() && ipn.IP.To4() != nil {
 			ips = append(ips, ipn.IP.String())
 		}
 	}

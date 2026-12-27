@@ -88,11 +88,11 @@ func listAccounts() error {
 // handoff: agentctl handoff <agent> <account>
 func handoff(args []string) error {
 	if len(args) != 2 {
-		return errors.New("usage: agentctl handoff <id|title> <account>   (continue the session in another Claude account)")
+		return errors.New("usage: agentctl handoff <id|title> <account>   (continue the session in another Claude account)\n" + handoffNotHandover)
 	}
 	a, err := resolve(args[0], "handoff")
 	if err != nil {
-		return err
+		return fmt.Errorf("%w\n%s", err, handoffNotHandover)
 	}
 	var res struct{ ID string }
 	if err := call("POST", "/v1/agents/"+a.ID+"/handoff", map[string]string{"account": args[1]}, &res); err != nil {

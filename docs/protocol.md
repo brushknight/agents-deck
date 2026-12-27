@@ -1009,7 +1009,8 @@ at), else where it answered last; `known`, where it answered before, the latest 
 name always among them); and `announced`, where
 it says it listens, from its last hello (at most 8). Each machine announces its own listener: the
 address it listens on, or, when it listens on every address (`"deviceAddr": ":7341"`), each of its LAN
-addresses and its `.local` name. While a machine is reachable, the heartbeat goes to `address` on the
+addresses (IPv4, without loopback and link-local 169.254.x.x addresses, which another machine can't
+use) and its `.local` name. While a machine is reachable, the heartbeat goes to `address` on the
 connection kept open; when it isn't, or that heartbeat fails, every address it may be at is dialled at
 once, and the first that answers becomes the first of `known`, and `address` too unless the machine
 has a name: a machine found at an IP address keeps its name as `address`, with the IP beside it, since
@@ -1567,7 +1568,7 @@ admin package checks this table against its own routes (`TestDocsListEveryCall`)
 | POST | `/admin/v1/accounts/{name}/default` | – | `204`: new agents start in this account, as `agentctl accounts default <name>` does; `404` for an account that isn't set up; `409` on a demo deck |
 | GET | `/admin/v1/machines` | – | the dashboard's Machines page: `{"enabled": true, "name", "color", "version", "fingerprint", "machines": [...], "words": {"away"}}`, the same as `GET /local/machines` (`agentctl machines`): this machine's name, colour, version and CA fingerprint, and per machine its state as in `GET /v1/machines` with `address`, `joined`, `lastSeen` and `scope`. `words.away` is what screens say for a machine that can't be reached ("out of reach"). Without a network listener: `{"enabled": false, "why"}` (`/local/machines` answers `501`). These machine routes are the same handlers as `/local/machines…`, on the unix socket and the dashboard only |
 | POST | `/admin/v1/machines/check` | `{"address", "code"}` | `{"name", "fingerprint"}`: the first step of joining on its own, before Join: the machine at `address` sent a CA that matches the fingerprint in the code, and its listener is signed by it. The code is not sent, so it stays good for Join. `502` with why (can't reach it, another machine made the code, its name can't join); `400` without both |
-| POST | `/admin/v1/machines/invite` | – | `{"name", "code", "expires", "port", "fingerprint"}`: a one-time join code (`agentctl machines invite`) |
+| POST | `/admin/v1/machines/invite` | – | `{"name", "code", "expires", "port", "fingerprint", "addresses"}`: a one-time join code (`agentctl machines invite`); `addresses` is where other machines can reach this one (`host:port`, as said in every hello; empty when it doesn't know) |
 | POST | `/admin/v1/machines/join` | `{"address", "code"}` | `{"name", "address", "scope"}`: this machine joins the workspace of the machine at `address` (`agentctl machines join`); `502` with why |
 | POST | `/admin/v1/machines/remove` | `{"name"}` | `{"name", "told"}` (`agentctl machines remove`) |
 | POST | `/admin/v1/machines/resolve` | `{"name", "ca"}` | `{"name", "ca"}`: a disputed name keeps the CA with that fingerprint and the other goes (`agentctl machines resolve`); `409` with why (not disputed, not listed, linked with the other CA, or a CA it was never offered with) |
