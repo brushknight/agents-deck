@@ -204,6 +204,10 @@ func main() {
 		os.Exit(2)
 	}
 	cmd, args := os.Args[1], os.Args[2:]
+	if !noHelpCheck[cmd] && wantsHelp(args) { // before anything reads config or acts
+		fmt.Print(helpFor(cmd))
+		return
+	}
 	versionQuiet = quietVersion[cmd]
 	if cmd != "hook" && cmd != "statusline" { // they never touch tmux, and run on every Claude event
 		cfg := startConfig()
