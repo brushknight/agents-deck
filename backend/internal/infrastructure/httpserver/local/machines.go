@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"io"
 	"net/http"
+	"slices"
 	"sort"
 	"time"
 
@@ -228,13 +229,38 @@ func MachinesRoutes(mux *http.ServeMux, deps func() Deps, prefix string) {
 		if !ok {
 			return
 		}
+		// On its own (linked with no machine), leaving only cancels the
+		// introductions under way; nothing shared is emptied. Say which.
+		var cancelled []string
+		if len(d.Node.List()) == 0 {
+			cancelled = underWay(d.Node)
+		}
 		names, err := d.Node.Leave(r.Context())
 		if err != nil {
 			httpapi.WriteError(w, http.StatusInternalServerError, err.Error())
 			return
 		}
-		httpapi.WriteJSON(w, http.StatusOK, map[string]any{"left": names})
+		out := map[string]any{"left": names}
+		if len(cancelled) > 0 {
+			out["cancelled"] = cancelled
+		}
+		httpapi.WriteJSON(w, http.StatusOK, out)
 	})
+}
+
+// underWay is the machines an introduction is under way with: the ones
+// this machine is joining and the ones introduced to it, sorted.
+func underWay(n *node.Manager) []string {
+	joining, expecting := n.Introductions()
+	var out []string
+	for _, j := range joining {
+		out = append(out, j.Name)
+	}
+	for _, e := range expecting {
+		out = append(out, e.Name)
+	}
+	sort.Strings(out)
+	return slices.Compact(out)
 }
 
 // memberRows is every member this machine isn't linked with yet, by name.

@@ -168,3 +168,19 @@ func TestPrintLinkedDisputeShowsBothCAs(t *testing.T) {
 		}
 	}
 }
+
+// leave asks what it will do: leave a workspace, or, linked with no machine,
+// only cancel the introductions under way; with neither it doesn't ask.
+func TestLeaveQuestion(t *testing.T) {
+	if _, ok := leaveQuestion(machinesReply{}); ok {
+		t.Fatal("asked with nothing to leave")
+	}
+	q, ok := leaveQuestion(machinesReply{Members: []local.MemberRow{{Name: "loft", State: "joining"}, {Name: "garage", State: "member"}}})
+	if !ok || !strings.Contains(q, "cancels the introductions with loft") || strings.Contains(q, "garage") || !strings.Contains(q, "stay as they are") {
+		t.Fatalf("on its own: %q %v", q, ok)
+	}
+	q, ok = leaveQuestion(machinesReply{Machines: []local.MachineRow{{State: machines.State{Name: "attic"}}}})
+	if !ok || !strings.Contains(q, "start empty again") {
+		t.Fatalf("in a workspace: %q %v", q, ok)
+	}
+}

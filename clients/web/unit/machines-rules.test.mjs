@@ -41,6 +41,14 @@ test('in a workspace: it knows another machine', () => {
   assert.equal(m.inWorkspace({ name: 'studio', machines: [], members: [{ name: 'loft', state: 'member' }] }), false);
 });
 
+test('Leave on a machine linked with none only cancels its introductions, and says so', () => {
+  assert.equal(m.linkedNone({ name: 'studio', machines: [], members: [{ name: 'loft', state: 'joining', by: 'attic' }] }), true);
+  assert.equal(m.linkedNone(ms), false);
+  assert.equal(m.leftToast({ left: ['attic'] }), 'Left the workspace');
+  assert.equal(m.leftToast({ left: [], cancelled: ['loft'] }), 'Cancelled the introductions with loft; nothing shared was emptied');
+  assert.equal(m.leftToast({ left: [] }), 'This machine isn\'t in a workspace');
+});
+
 test('a round trip only once it was measured', () => {
   assert.equal(m.rttText({ rttMs: 38 }), '38 ms');
   assert.equal(m.rttText({}), '', 'not measured (or 0 ms) claimed a time');
