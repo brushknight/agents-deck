@@ -87,7 +87,12 @@ type Manager struct {
 	codes   map[string]time.Time  // join code secret → expiry
 	pending map[string]pendingKey // a joining machine's name → the key this machine sent it a request for
 	last    map[string]Machine    // machines.json as last read or written (load)
-	now     func() time.Time
+	// lastAt is machines.json's time and size when last read or written
+	// (lastKnown): load reads it again only when either changed.
+	lastAt    time.Time
+	lastSize  int64
+	lastKnown bool
+	now       func() time.Time
 	// migratedOnLoad: a load found an entry from before known addresses
 	// (migrated) and the file wasn't saved since; migrateFile saves it.
 	migratedOnLoad bool
@@ -217,13 +222,23 @@ func (m *Manager) Get(name string) (Machine, bool) {
 // many open files, say) stays as it is: load gives the copy it last read or
 // wrote and the error, and nothing saves over the file (put, drop and
 // SetAddress fail). m.mu held.
+//
+// It is read again only when its time or size changed since this machine
+// last read or wrote it (List and Get are called often: every second by
+// Run, on every feed batch): otherwise the copy kept is the answer.
 func (m *Manager) load() (map[string]Machine, error) {
+	if m.lastKnown {
+		if st, err := os.Stat(m.Path); err == nil && st.ModTime().Equal(m.lastAt) && st.Size() == m.lastSize {
+			return copyMachines(m.last), nil
+		}
+	}
 	ms := map[string]Machine{}
 	err := filestore.ReadJSONKeep(m.Path, &ms)
 	var bad *filestore.BadError
 	if err != nil && !errors.Is(err, fs.ErrNotExist) && !errors.As(err, &bad) {
 		return copyMachines(m.last), err
 	}
+	m.noteFile()
 	if ms == nil {
 		ms = map[string]Machine{} // a file holding null
 	}
@@ -234,6 +249,16 @@ func (m *Manager) load() (map[string]Machine, error) {
 	}
 	m.last = copyMachines(ms)
 	return ms, nil
+}
+
+// noteFile keeps machines.json's time and size, as just read or written.
+// m.mu held.
+func (m *Manager) noteFile() {
+	st, err := os.Stat(m.Path)
+	m.lastKnown = err == nil
+	if err == nil {
+		m.lastAt, m.lastSize = st.ModTime(), st.Size()
+	}
 }
 
 func copyMachines(ms map[string]Machine) map[string]Machine {
@@ -247,6 +272,7 @@ func copyMachines(ms map[string]Machine) map[string]Machine {
 // loadToSave is load for a change: a file that can't be read now is not
 // saved over.
 func (m *Manager) loadToSave() (map[string]Machine, error) {
+	m.lastKnown = false // a change reads the file itself, never the copy kept
 	ms, err := m.load()
 	if err != nil {
 		return nil, fmt.Errorf("machines.json can't be read now, so it is left as it is: %w", err)
@@ -267,6 +293,7 @@ func (m *Manager) save(ms map[string]Machine) error {
 		return err
 	}
 	m.last, m.migratedOnLoad = copyMachines(ms), false
+	m.noteFile()
 	m.lanStale() // lan.go: the members' index is read again
 	return nil
 }
@@ -302,6 +329,23 @@ func (m *Manager) drop(name string) error {
 	}
 	delete(ms, name)
 	return m.save(ms)
+}
+
+// dropUnfinished drops a machine whose join never finished, only if it
+// still has no certificate here (checked under m.mu: a join/finish may
+// have just given it one).
+func (m *Manager) dropUnfinished(name string) (dropped bool, err error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	ms, err := m.loadToSave()
+	if err != nil {
+		return false, err
+	}
+	if x, ok := ms[name]; !ok || x.Cert != "" {
+		return false, nil
+	}
+	delete(ms, name)
+	return true, m.save(ms)
 }
 
 // SetAddress changes where a machine is reached (its address changed): the

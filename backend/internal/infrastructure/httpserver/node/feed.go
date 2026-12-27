@@ -141,6 +141,7 @@ func (m *Manager) pushFeed(ctx context.Context, name string) (int, error) {
 		var ans feedAnswer
 		resp, err := post(cctx, c, "https://"+x.Address+"/node/v1/feed", b, &ans)
 		cancel()
+		m.answered(name, resp)
 		if err != nil {
 			switch code := statusOf(resp); {
 			case code == http.StatusConflict:
@@ -245,8 +246,11 @@ func (m *Manager) resetStale(epoch, detail string) {
 	}
 }
 
-// feedPaused logs, once per pause, that a machine refused this machine's
-// batches for its clock.
+// feedPaused notes that a machine refused this machine's batches for its
+// clock (409: this machine's readings are ahead of its clock), logged once
+// per pause. The machine is held for BackoffMax, as feedRefused holds,
+// rather than sent a batch of up to 8 MiB at every heartbeat until real
+// time catches up; a restart there ends the hold (beat).
 func (m *Manager) feedPaused(name string, err error) {
 	m.lmu.Lock()
 	p := m.peer(name)
@@ -254,6 +258,7 @@ func (m *Manager) feedPaused(name string, err error) {
 	if first {
 		p.feedPausedAt = m.clock()
 	}
+	p.feedHoldUntil = m.clock().Add(m.tm.backoffMax)
 	p.feedChecked = false
 	m.lmu.Unlock()
 	if first {

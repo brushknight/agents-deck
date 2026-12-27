@@ -26,7 +26,13 @@ func sealedManager(t *testing.T) *Manager { return sealedNamed(t, "studio") }
 // sealedNamed is sealedManager for a machine of that name.
 func sealedNamed(t *testing.T, name string) *Manager {
 	t.Helper()
-	dir := t.TempDir()
+	return openManager(t, t.TempDir(), name)
+}
+
+// openManager is sealedNamed on a data folder that may hold one already: a
+// restart.
+func openManager(t *testing.T, dir, name string) *Manager {
+	t.Helper()
 	ks := pki.FileKeystore{Dir: filepath.Join(dir, "keys")}
 	ca, err := pki.LoadOrCreateCA(filepath.Join(dir, "ca.pem"), ks, name)
 	if err != nil {

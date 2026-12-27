@@ -92,9 +92,11 @@ type FeedRepository interface {
 	// (Received) to nothing in that copy: each sends everything again.
 	// Acked and epochs are kept.
 	Refetch() error
-	// Reset drops every entry and everything known of other machines, and
-	// names the copy anew: this machine starts with an empty feed.
-	Reset() error
+	// Reset drops every entry and everything known of other machines,
+	// names the copy anew, and keeps the entries given (merged as written
+	// here), in one transaction: this machine starts with a feed that
+	// holds only those, and a stop part way leaves the copy as it was.
+	Reset(keep []replica.Entry) error
 	// Close closes the file.
 	Close() error
 }

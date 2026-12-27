@@ -48,12 +48,19 @@ var (
 	ResultTTL    = 24 * time.Hour     // answers are kept this long for their callers
 	SeenTTL      = 7 * 24 * time.Hour // a receiver remembers keys this long,
 	SeenMax      = 10000              // and at most this many per sender
+	// MaxWaiting is the most calls that wait for one machine: one more is
+	// refused, saying how to make room.
+	MaxWaiting = 500
 )
 
 type outboxes struct {
 	omu      sync.Mutex                 // this machine's outboxes
 	rmu      sync.Mutex                 // calls coming in: one batch at a time
 	inflight map[string]map[string]bool // machine → keys being sent now
+	// queued is how many calls wait for each machine, counted from the
+	// outbox's file names when first asked (or after a call left it), so
+	// a count never reads the calls themselves. Under omu.
+	queued map[string]int
 	// seenFailed: the last save of which calls from a machine ran failed
 	// (said once, until one works). Under rmu.
 	seenFailed map[string]bool
@@ -95,12 +102,19 @@ func (m *Manager) enqueue(machine string, c machines.Call) (machines.Call, error
 	}
 	m.omu.Lock()
 	dir := m.outboxDir(machine)
+	if n := m.count(machine); n >= MaxWaiting {
+		m.omu.Unlock()
+		return machines.Call{}, errorf("%d calls already wait for %s: cancel some with agentctl machines cancel, or wait until it is back", n, machine)
+	}
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		m.omu.Unlock()
 		return machines.Call{}, err
 	}
 	c.Seq, c.At = m.nextSeq(dir), m.clock().UTC()
 	err := writeJSONFile(filepath.Join(dir, fmt.Sprintf("%012d.json", c.Seq)), c)
+	if err == nil {
+		m.queued[machine]++
+	}
 	m.omu.Unlock()
 	if err != nil {
 		return machines.Call{}, err
@@ -110,11 +124,14 @@ func (m *Manager) enqueue(machine string, c machines.Call) (machines.Call, error
 }
 
 // nextSeq is one after the newest call waiting (or answered: seq numbers
-// never go back while calls wait). omu held.
+// never go back while calls wait), from the file names. omu held.
 func (m *Manager) nextSeq(dir string) int64 {
 	var hi int64
-	for _, c := range m.waiting(dir) {
-		hi = max(hi, c.Seq)
+	for _, n := range callFiles(dir) {
+		var s int64
+		if _, err := fmt.Sscanf(n, "%012d.json", &s); err == nil {
+			hi = max(hi, s)
+		}
 	}
 	if b, err := os.ReadFile(filepath.Join(dir, "seq")); err == nil {
 		var n int64
@@ -124,6 +141,35 @@ func (m *Manager) nextSeq(dir string) int64 {
 	_ = filestore.Write(filepath.Join(dir, "seq"), []byte(fmt.Sprint(hi+1)))
 	return hi + 1
 }
+
+// callFiles is the names of the calls waiting in dir (not read).
+func callFiles(dir string) []string {
+	ents, _ := os.ReadDir(dir)
+	var out []string
+	for _, e := range ents {
+		if !e.IsDir() && strings.HasSuffix(e.Name(), ".json") {
+			out = append(out, e.Name())
+		}
+	}
+	return out
+}
+
+// count is how many calls wait for a machine, kept in memory (queued):
+// counted from the file names when not known. omu held.
+func (m *Manager) count(machine string) int {
+	if n, ok := m.queued[machine]; ok {
+		return n
+	}
+	if m.queued == nil {
+		m.queued = map[string]int{}
+	}
+	n := len(callFiles(m.outboxDir(machine)))
+	m.queued[machine] = n
+	return n
+}
+
+// recount forgets a machine's count: a call left its outbox. omu held.
+func (m *Manager) recount(machine string) { delete(m.queued, machine) }
 
 // waiting reads a machine's waiting calls, oldest first. omu held.
 func (m *Manager) waiting(dir string) []machines.Call {
@@ -167,13 +213,20 @@ func (m *Manager) dropExpired(machine string) {
 		_ = os.MkdirAll(filepath.Join(dir, "results"), 0o700)
 		_ = writeJSONFile(filepath.Join(dir, "results", c.Key+".json"), machines.Answer{Key: c.Key, Code: http.StatusGatewayTimeout, Body: b, At: now.UTC()})
 		if os.Remove(filepath.Join(dir, fmt.Sprintf("%012d.json", c.Seq))) == nil {
+			m.recount(machine)
 			log.Printf("node: a call for %s waited 24 h and was dropped, unsent: %s %s, key %s", machine, c.Method, c.Path, c.Key)
 		}
 	}
 }
 
-// Pending is how many calls wait for a machine.
-func (m *Manager) Pending(machine string) int { return len(m.Waiting(machine)) }
+// Pending is how many calls wait for a machine: the count kept in memory,
+// so it reads no call (calls past 24 h go when the outbox is next read or
+// delivered, as before).
+func (m *Manager) Pending(machine string) int {
+	m.omu.Lock()
+	defer m.omu.Unlock()
+	return m.count(machine)
+}
 
 // Cancel takes a call back before it goes. false: it went already (or is
 // going now), or there's no such call.
@@ -186,6 +239,7 @@ func (m *Manager) Cancel(machine, key string) bool {
 	dir := m.outboxDir(machine)
 	for _, c := range m.waiting(dir) {
 		if c.Key == key {
+			m.recount(machine)
 			return os.Remove(filepath.Join(dir, fmt.Sprintf("%012d.json", c.Seq))) == nil
 		}
 	}
@@ -266,6 +320,7 @@ func (m *Manager) deliver(ctx context.Context, name string) {
 				if c.Key == a.Key {
 					kept = scrubToken(c, a)
 					_ = os.Remove(filepath.Join(dir, fmt.Sprintf("%012d.json", c.Seq)))
+					m.recount(name)
 				}
 			}
 			_ = writeJSONFile(filepath.Join(dir, "results", a.Key+".json"), kept)
@@ -289,7 +344,8 @@ func (m *Manager) send(ctx context.Context, name string, calls []machines.Call) 
 	cctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
 	defer cancel()
 	var out struct{ Answers []machines.Answer }
-	_, err = post(cctx, c, "https://"+x.Address+"/node/v1/outbox", map[string]any{"calls": calls}, &out)
+	resp, err := post(cctx, c, "https://"+x.Address+"/node/v1/outbox", map[string]any{"calls": calls}, &out)
+	m.answered(name, resp)
 	return out.Answers, err
 }
 

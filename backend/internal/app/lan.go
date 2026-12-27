@@ -6,10 +6,15 @@ import (
 	"net"
 	"net/netip"
 	"strconv"
+	"time"
 
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/httpserver/node"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/mdns"
 )
+
+// lanRetryMin and lanRetryMax: how often the LAN socket is tried again
+// while it can't be opened (doubling between the two).
+var lanRetryMin, lanRetryMax = 5 * time.Second, 5 * time.Minute
 
 // lanModes says what this deck does on the LAN (infrastructure/mdns):
 // browse, to find the machines of its workspace again when their address
@@ -81,11 +86,29 @@ func startLAN(r *runner, n *node.Manager, d NodeDeps, port string) {
 		log.Printf("lan discovery: looking for this workspace's machines on the LAN, not announcing this one (lanAnnounce is off)")
 	}
 	r.run("lan discovery", func(ctx context.Context) {
-		t, err := listen() // here, not at wiring: a deck that fails to start opens no socket
-		if err != nil {
-			log.Printf("lan discovery: off: %v", err)
-			return
+		// Here, not at wiring: a deck that fails to start opens no socket.
+		// One that can't be opened now (the network isn't up yet, after a
+		// wake) is tried again, with backoff, rather than left off until
+		// the next restart.
+		wait := lanRetryMin
+		for {
+			t, err := listen()
+			if err == nil {
+				if wait > lanRetryMin {
+					log.Printf("lan discovery: on again")
+				}
+				mdns.Run(ctx, t, cfg)
+				return
+			}
+			if wait == lanRetryMin {
+				log.Printf("lan discovery: off for now, tried again from time to time: %v", err)
+			}
+			select {
+			case <-ctx.Done():
+				return
+			case <-time.After(wait):
+			}
+			wait = min(2*wait, lanRetryMax)
 		}
-		mdns.Run(ctx, t, cfg)
 	})
 }

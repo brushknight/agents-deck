@@ -42,9 +42,11 @@ package node
 //   - Removals are kept for RemovedTTL (and at most workspace.MaxRemoved):
 //     a member away longer than that misses it, and is told when it tries
 //     to reach the removed machine only while that one still answers.
-//   - Leaving or being removed runs onLeft: the shared feed starts over
-//     (ResetFeed, once per leaving: POST /node/v1/leave doesn't reset it
-//     again, since the removal record that comes first already did).
+//   - Leaving or being removed ends with the shared feed starting over
+//     (once per leaving: POST /node/v1/leave doesn't reset it again, since
+//     the removal record that comes first already did). Leaving is two
+//     steps on disk (left.json marked leaving, then done), so a stop in
+//     between is finished at the next start (removedHere).
 
 import (
 	"context"
@@ -84,16 +86,6 @@ var (
 )
 
 const removedPath = "/node/v1/removed"
-
-// onLeft runs when this machine leaves the workspace (feed.ResetLeft) or
-// is removed from it (feed.ResetRemoved): its shared feed starts over, and
-// the records carry this machine's own part into the new copy.
-func (m *Manager) onLeft(reason feed.ResetReason, why string) {
-	_ = m.ResetFeed(reason, why)
-	if m.OnLeft != nil {
-		m.OnLeft(why)
-	}
-}
 
 // removal writes and signs a removal of a machine, by this machine.
 func (m *Manager) removal(name, fp string) (workspace.Member, error) {
@@ -169,21 +161,16 @@ func (m *Manager) Leave(ctx context.Context) (names []string, err error) {
 	if err != nil {
 		return nil, err
 	}
-	m.keepLeftCAs(list)
+	// The removal is kept first: from then on a stop anywhere is finished
+	// at the next start (applyRemovals finds it), the same way as being
+	// removed by another machine.
 	if _, err := m.takeMember(r); err != nil {
 		return nil, err
 	}
-	for _, x := range list {
-		m.tell(ctx, x, []workspace.Member{r}, leaveLeft)
-		if err := m.forget(x.Name, "left the workspace here"); err != nil {
-			return names, err
-		}
-		names = append(names, x.Name)
+	if m.stopAt("removal kept") {
+		return nil, nil
 	}
-	m.clearMembers()
-	m.clearIntros()
-	m.onLeft(feed.ResetLeft, "left the workspace")
-	return names, nil
+	return m.removedHere(ctx, r)
 }
 
 // The reasons POST /node/v1/leave carries (a machine from before sends {}).
@@ -239,8 +226,10 @@ func (m *Manager) applyRemovals(ctx context.Context) {
 	}
 	m.wmu.Unlock()
 	if mine != nil {
-		if !m.hasLeft() { // left.json says it left already
-			m.removedHere(ctx, *mine)
+		if m.leaving() || !m.hasLeft() { // left.json says it left already, unless it didn't finish
+			if _, err := m.removedHere(ctx, *mine); err != nil {
+				log.Printf("node: leaving the workspace didn't finish, tried again soon: %v", briefErr(err))
+			}
 		}
 		return
 	}
@@ -260,31 +249,84 @@ func (m *Manager) applyRemovals(ctx context.Context) {
 	}
 }
 
-// removedHere: this machine's own removal is in its list. It tells every
-// machine it is still linked with and forgets them all (the one that told
-// it may be forgotten already); the list keeps only the removal (to answer
-// machines that ask, ServeRemoved).
-func (m *Manager) removedHere(ctx context.Context, r workspace.Member) {
+// removedHere: this machine's own removal is in its list (it left, or
+// another machine removed it). It tells every machine it is still linked
+// with and forgets them all (the one that told it may be forgotten
+// already); the list keeps only the removal (to answer machines that ask,
+// ServeRemoved); the shared feed starts over. Leaving is two steps on disk:
+// left.json is marked leaving before the work and done after it, so a stop
+// anywhere in between is finished at the next start, or the next turn of
+// the link loop (applyRemovals), and a failed step is tried again there.
+// The feed is emptied once, however often this runs (resetForLeaving). names: the machines forgotten.
+func (m *Manager) removedHere(ctx context.Context, r workspace.Member) (names []string, err error) {
 	list := m.List()
 	why := "removed from the workspace by " + r.AddedBy
+	reason := feed.ResetRemoved
 	if r.AddedBy == m.Name {
-		why = "left the workspace"
+		why, reason = "left the workspace", feed.ResetLeft
 	}
-	m.keepLeftCAs(list)
-	for _, x := range list {
+	m.beginLeaving(list)
+	for i, x := range list {
+		if i == 1 && m.stopAt("first forgotten") {
+			return names, nil
+		}
 		m.tell(ctx, x, []workspace.Member{r}, leaveLeft)
-		_ = m.forget(x.Name, "forgotten: this machine was "+why)
+		if ferr := m.forget(x.Name, "forgotten: this machine was "+why); ferr != nil {
+			err = errors.Join(err, ferr) // tried again on the next turn
+			continue
+		}
+		names = append(names, x.Name)
+	}
+	if err != nil {
+		return names, err
 	}
 	m.clearMembers()
 	m.clearIntros()
+	if m.stopAt("before the reset") {
+		return names, nil
+	}
+	if err := m.resetForLeaving(reason, why); err != nil {
+		return names, err // left.json stays leaving: the next turn tries again
+	}
+	m.doneLeaving()
 	m.audit(r.AddedBy, "removed", http.StatusOK, "this machine was "+why)
 	log.Printf("node: this machine was %s; it left", why)
-	reason := feed.ResetRemoved
-	if r.AddedBy == m.Name {
-		reason = feed.ResetLeft // its own removal: it left, on another run
+	if m.OnLeft != nil {
+		m.OnLeft(why)
 	}
-	m.onLeft(reason, why)
+	return names, nil
 }
+
+// resetForLeaving empties the shared feed for leaving, unless it is the
+// copy this leaving's reset made already (left.json's Reset): once,
+// however often leaving runs, and again for a copy that came back some
+// other way (a backup restored while leaving). The copy it made is noted
+// at once; a stop in that moment empties it once more, which loses
+// nothing: the reset keeps this machine's own records.
+func (m *Manager) resetForLeaving(why feed.ResetReason, detail string) error {
+	if m.Feed == nil {
+		return nil
+	}
+	m.wmu.Lock()
+	done := m.loadLeft().Reset
+	m.wmu.Unlock()
+	if done != "" && m.Feed.Epoch() == done {
+		return nil
+	}
+	if err := m.ResetFeed(why, detail); err != nil {
+		return err
+	}
+	m.wmu.Lock()
+	st := m.loadLeft()
+	st.Reset = m.Feed.Epoch()
+	m.saveLeft(st)
+	m.wmu.Unlock()
+	return nil
+}
+
+// stopAt is a test's way to stop leaving at a step, as a crash would: true
+// stops there. nil in a deck.
+func (m *Manager) stopAt(step string) bool { return m.leaveStop != nil && m.leaveStop(step) }
 
 // dropNode drops a node device of that name, linked or not (a join that
 // never finished leaves one), so a machine of that name with another CA
@@ -435,36 +477,81 @@ func (m *Manager) ServeRemoved(w http.ResponseWriter, r *http.Request) {
 // linked with then: the only ones its own removal is told to.
 const leftFile = "left.json"
 
-// keepLeftCAs notes the CAs of the machines this machine is leaving.
-func (m *Manager) keepLeftCAs(list []Machine) {
+// leftState is left.json: the CAs of the machines this machine was linked
+// with when it left; while Leaving, the leaving hasn't finished, and Reset
+// is the shared feed's copy the leaving's reset made ("" before it): a
+// feed still on that copy isn't emptied again, any other (one restored
+// from a backup too) is.
+type leftState struct {
+	CAs     []string `json:"cas"`
+	Leaving bool     `json:"leaving,omitempty"`
+	Reset   string   `json:"reset,omitempty"`
+}
+
+// beginLeaving notes the CAs of the machines this machine is leaving, and
+// that it is leaving, before any of the work. A leaving that began already
+// keeps what it did.
+func (m *Manager) beginLeaving(list []Machine) {
 	m.wmu.Lock()
 	defer m.wmu.Unlock()
-	cas := m.loadLeftCAs()
+	st := m.loadLeft()
 	for _, x := range list {
-		if x.CAFingerprint != "" && !slices.Contains(cas, x.CAFingerprint) {
-			cas = append(cas, x.CAFingerprint)
+		if x.CAFingerprint != "" && !slices.Contains(st.CAs, x.CAFingerprint) {
+			st.CAs = append(st.CAs, x.CAFingerprint)
 		}
 	}
-	if len(cas) > 2*workspace.MaxMembers { // the latest are the ones left last
-		cas = cas[len(cas)-2*workspace.MaxMembers:]
+	if len(st.CAs) > 2*workspace.MaxMembers { // the latest are the ones left last
+		st.CAs = st.CAs[len(st.CAs)-2*workspace.MaxMembers:]
 	}
-	m.left, m.leftDone = cas, true
+	if !st.Leaving {
+		st.Leaving, st.Reset = true, ""
+	}
+	m.saveLeft(st)
+}
+
+// doneLeaving marks left.json done: the leaving finished.
+func (m *Manager) doneLeaving() {
+	m.wmu.Lock()
+	defer m.wmu.Unlock()
+	st := m.loadLeft()
+	st.Leaving, st.Reset = false, ""
+	m.saveLeft(st)
+}
+
+// leaving: a leaving began and hasn't finished (left.json).
+func (m *Manager) leaving() bool {
+	m.wmu.Lock()
+	defer m.wmu.Unlock()
+	return m.loadLeft().Leaving
+}
+
+// saveLeft keeps st in memory and in left.json. wmu held.
+func (m *Manager) saveLeft(st leftState) {
+	m.leftSt, m.leftRead, m.leftDone = st, true, true
+	if m.Path == "" {
+		return
+	}
 	if err := os.MkdirAll(m.stateDir(), 0o700); err == nil {
-		_ = writeJSONFile(filepath.Join(m.stateDir(), leftFile), map[string][]string{"cas": cas})
+		if err := writeJSONFile(filepath.Join(m.stateDir(), leftFile), st); err != nil {
+			log.Printf("node: %s not saved: %v", leftFile, briefErr(err))
+		}
 	}
 }
 
-// loadLeftCAs reads left.json once. wmu held.
-func (m *Manager) loadLeftCAs() []string {
-	if m.left == nil {
-		var f struct {
-			CAs []string `json:"cas"`
-		}
+// loadLeft reads left.json once. wmu held.
+func (m *Manager) loadLeft() leftState {
+	if !m.leftRead {
+		var f leftState
 		_ = filestore.ReadJSONKeep(filepath.Join(m.stateDir(), leftFile), &f)
-		m.left = append([]string{}, f.CAs...)
+		m.leftSt, m.leftRead = f, true
 	}
-	return m.left
+	st := m.leftSt
+	st.CAs = slices.Clone(st.CAs)
+	return st
 }
+
+// loadLeftCAs is the CAs in left.json. wmu held.
+func (m *Manager) loadLeftCAs() []string { return m.loadLeft().CAs }
 
 // hasLeft: this machine left its workspace (or was removed) and hasn't
 // joined one since: left.json is there.
@@ -482,7 +569,7 @@ func (m *Manager) leftCA(fp string) bool { return slices.Contains(m.loadLeftCAs(
 
 // forgetLeftCAs: this machine joins a workspace again.
 func (m *Manager) forgetLeftCAs() {
-	m.left, m.leftDone = []string{}, false
+	m.leftSt, m.leftRead, m.leftDone = leftState{}, true, false
 	_ = os.Remove(filepath.Join(m.stateDir(), leftFile))
 }
 

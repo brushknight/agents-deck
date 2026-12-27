@@ -24,6 +24,7 @@ import (
 	"net/http"
 	"sort"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/machines"
@@ -119,6 +120,7 @@ type linkState struct {
 	tm      timings // set by Run before anything starts
 	lmu     sync.Mutex
 	peers   map[string]*peer
+	gone    map[string]bool   // machines Run dropped the loop of (peer)
 	events  notifier.Notifier // the deck's (SetNotifier); nil: nobody hears
 	OnAway  func() string     // config.json "onAway"; nil: DefaultOnAway
 	hlc     *clock.HLC        // this machine's clock (clock.go); lmu guards the pointer, not the clock
@@ -138,10 +140,28 @@ type joinErr struct {
 	why string
 }
 
+// peer is the link's state for a machine, made if need be. A machine Run
+// dropped (gone) gets a state of its own that nothing keeps: a loop that
+// ends after its machine was dropped, or a call about a machine just
+// removed, never brings it back as a ghost that watch would call out of
+// reach (and ask about). lmu held.
 func (m *Manager) peer(name string) *peer {
+	if p := m.peers[name]; p != nil {
+		return p
+	}
+	if m.gone[name] {
+		return &peer{}
+	}
+	return m.addPeer(name)
+}
+
+// addPeer is the link's state for a machine, made if need be (no longer
+// gone): Run, for a machine it starts a loop for. lmu held.
+func (m *Manager) addPeer(name string) *peer {
 	if m.peers == nil {
 		m.peers = map[string]*peer{}
 	}
+	delete(m.gone, name)
 	p := m.peers[name]
 	if p == nil {
 		p = &peer{wake: make(chan struct{}, 1)}
@@ -174,6 +194,10 @@ func (m *Manager) publish(e notifier.Machine) {
 // States is every machine's state, by name.
 func (m *Manager) States() []machines.State {
 	names := m.List()
+	waiting := make(map[string]int, len(names)) // before lmu: the outbox has its own lock
+	for _, x := range names {
+		waiting[x.Name] = m.Pending(x.Name)
+	}
 	m.lmu.Lock()
 	defer m.lmu.Unlock()
 	if m.tm == (timings{}) {
@@ -183,7 +207,7 @@ func (m *Manager) States() []machines.State {
 	colors := colorsOf(m.Name, names)
 	for _, x := range names {
 		p := m.peer(x.Name)
-		s := machines.State{Name: x.Name, Reachable: p.reachable, Version: p.version, Waiting: m.Pending(x.Name), Color: colors[x.Name]}
+		s := machines.State{Name: x.Name, Reachable: p.reachable, Version: p.version, Waiting: waiting[x.Name], Color: colors[x.Name]}
 		if p.reachable {
 			s.RTTMs = int(p.rtt.Milliseconds())
 		} else {
@@ -228,6 +252,9 @@ func (m *Manager) Run(ctx context.Context) {
 			if running[x.Name] == nil {
 				c, cancel := context.WithCancel(ctx)
 				running[x.Name] = cancel
+				m.lmu.Lock()
+				m.addPeer(x.Name)
+				m.lmu.Unlock()
 				loops.Add(1)
 				go func(name string) { defer loops.Done(); m.dial(c, name) }(x.Name)
 			}
@@ -238,10 +265,16 @@ func (m *Manager) Run(ctx context.Context) {
 				delete(running, name)
 				m.lmu.Lock()
 				delete(m.peers, name)
+				if m.gone == nil {
+					m.gone = map[string]bool{}
+				}
+				m.gone[name] = true
+				m.clearAwaySince(name) // since when it was away: nothing to say of a machine gone
 				m.lmu.Unlock()
 			}
 		}
 		m.applyRemovals(ctx) // removal.go
+		m.dropStaleJoins()   // join.go
 		m.watch()
 		select {
 		case <-ctx.Done():
@@ -254,17 +287,64 @@ func (m *Manager) Run(ctx context.Context) {
 	}
 }
 
-// dial is one machine's loop: a heartbeat, then its outbox, the agent
-// index and the shared feed, then wait; on a failure, wait with backoff and
-// try again.
+// dial is one machine's loop. The heartbeat runs on its own (beatLoop),
+// so a long catch-up never holds it back: while the outbox, the agent
+// index and the shared feed go, a batch at a time, the machine stays
+// reachable as long as it answers. After each heartbeat that got through
+// (and when something waits to be sent) the sync work runs: the outbox,
+// the agent index, the member list and the shared feed. It returns once
+// both have ended.
 func (m *Manager) dial(ctx context.Context, name string) {
 	m.lmu.Lock()
 	tm := m.tm
+	wake := m.peer(name).wake
 	m.lmu.Unlock()
+	beatOK := make(chan struct{}, 1)  // a heartbeat got through: sync
+	beatNow := make(chan struct{}, 1) // something to send while it is away: beat now
+	var failing atomic.Bool           // the last heartbeat failed
+	var beats sync.WaitGroup
+	beats.Add(1)
+	go func() { defer beats.Done(); m.beatLoop(ctx, name, tm, beatOK, beatNow, &failing) }()
+	defer beats.Wait()
+	var retry <-chan time.Time
+	var wait time.Duration // the retry's wait, doubling while syncs fail
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-beatOK:
+		case <-retry:
+			if !m.reachable(name) || failing.Load() {
+				retry = nil
+				continue // the next heartbeat that gets through syncs
+			}
+		case <-wake: // something to send: go now
+			if !m.reachable(name) || failing.Load() {
+				poke(beatNow)
+				continue
+			}
+		}
+		retry = nil
+		if m.syncWith(ctx, name) {
+			wait = 0
+			continue
+		}
+		// Try again, sooner than the next heartbeat at first, then less
+		// often while it keeps failing; never while the heartbeat fails.
+		wait = min(max(2*wait, tm.backoffMin), tm.backoffMax)
+		retry = time.After(wait)
+	}
+}
+
+// beatLoop sends a heartbeat every HeartbeatEvery, or with backoff while
+// they fail, until ctx ends; each one that gets through pokes ok.
+func (m *Manager) beatLoop(ctx context.Context, name string, tm timings, ok chan<- struct{}, now <-chan struct{}, failing *atomic.Bool) {
 	backoff := time.Duration(0)
 	for ctx.Err() == nil {
 		wait := tm.heartbeat
-		if err := m.beat(ctx, name); err != nil {
+		err := m.beat(ctx, name)
+		failing.Store(err != nil)
+		if err != nil {
 			backoff = min(max(backoff*2, tm.backoffMin), tm.backoffMax)
 			wait = backoff
 			if certRefused(err) {
@@ -272,26 +352,61 @@ func (m *Manager) dial(ctx context.Context, name string) {
 			}
 		} else {
 			backoff = 0
-			m.deliver(ctx, name)
-			if _, err := m.pushIndex(ctx, name); err != nil {
-				wait = min(wait, tm.backoffMin) // try again soon; the next beat decides reachability
-			}
-			m.pushMembers(ctx, name) // members.go
-			if _, err := m.pushFeed(ctx, name); err != nil {
-				wait = min(wait, tm.backoffMin)
-			}
-			m.collectFeed()
+			poke(ok)
 		}
-		m.lmu.Lock()
-		wake := m.peer(name).wake
-		m.lmu.Unlock()
 		select {
 		case <-ctx.Done():
 			return
 		case <-time.After(wait):
-		case <-wake: // something to send: go now
+		case <-now:
 		}
 	}
+}
+
+// syncWith sends a machine what waits for it: the outbox, the agent index,
+// the member list and the shared feed. false: something failed, and it
+// should run again soon.
+func (m *Manager) syncWith(ctx context.Context, name string) bool {
+	done := true
+	m.deliver(ctx, name)
+	if _, err := m.pushIndex(ctx, name); err != nil {
+		done = false
+	}
+	if !m.pushMembers(ctx, name) { // members.go
+		done = false
+	}
+	if _, err := m.pushFeed(ctx, name); err != nil {
+		done = false
+	}
+	m.collectFeed()
+	return done
+}
+
+// poke sends on a channel of one without waiting: one waiting is enough.
+func poke(c chan<- struct{}) {
+	select {
+	case c <- struct{}{}:
+	default:
+	}
+}
+
+// answered notes that a machine answered a call of this machine's own
+// link (resp: any answer, an error status too): proof of life, as a
+// heartbeat is, so a long catch-up (the outbox, the agent index, the
+// shared feed, a batch at a time) never shows it out of reach while it
+// answers. nil: no answer. Only a 2xx counts: a machine that refuses
+// every call (403 once it removed this one, 404, 5xx) is no proof of a
+// working link, and must go out of reach as its heartbeat fails.
+func (m *Manager) answered(name string, resp *http.Response) {
+	if resp == nil || resp.StatusCode < 200 || resp.StatusCode > 299 {
+		return
+	}
+	now := m.clock()
+	m.lmu.Lock()
+	if p := m.peers[name]; p != nil && now.After(p.lastOK) {
+		p.lastOK = now
+	}
+	m.lmu.Unlock()
 }
 
 // reachable is whether this machine's own dial to name works now.

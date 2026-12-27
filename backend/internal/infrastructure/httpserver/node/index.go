@@ -175,7 +175,9 @@ func (m *Manager) pushIndex(ctx context.Context, name string) (int, error) {
 		Epoch string `json:"epoch"`
 		Seq   int64  `json:"seq"`
 	}
-	if _, err := post(cctx, c, "https://"+x.Address+"/node/v1/index", p, &ans); err != nil {
+	resp, err := post(cctx, c, "https://"+x.Address+"/node/v1/index", p, &ans)
+	m.answered(name, resp)
+	if err != nil {
 		return 0, err
 	}
 	m.imu.Lock()

@@ -154,9 +154,18 @@ func (m *Manager) loadIntros() *introFile {
 		return m.intros
 	}
 	f := &introFile{}
-	if err := filestore.ReadJSONKeep(filepath.Join(m.stateDir(), introsFile), f); err != nil && !os.IsNotExist(err) {
+	err := filestore.ReadJSONKeep(filepath.Join(m.stateDir(), introsFile), f)
+	var bad *filestore.BadError
+	switch {
+	case err == nil, os.IsNotExist(err):
+	case errors.As(err, &bad): // set aside: starts empty
 		log.Printf("node: %s: %v", introsFile, briefErr(err))
 		f = &introFile{}
+	default:
+		// Can't be read now: empty for this call only, never saved over
+		// (saveIntros refuses), read again next time; as machines.json.
+		log.Printf("node: %s can't be read now, so it is left as it is: %v", introsFile, briefErr(err))
+		return &introFile{}
 	}
 	m.intros = f
 	return f
@@ -165,6 +174,9 @@ func (m *Manager) loadIntros() *introFile {
 // saveIntros writes introductions.json, without what expired. wmu held.
 func (m *Manager) saveIntros() error {
 	f, now := m.loadIntros(), m.clock()
+	if m.intros == nil {
+		return errNotRead
+	}
 	keepI := f.Issued[:0]
 	for _, t := range f.Issued {
 		if now.Before(t.Expires) {
@@ -541,6 +553,8 @@ func (m *Manager) introLoop(ctx context.Context, tm timings) {
 			case errors.As(err, &refused) || !m.clock().Before(p.Expires):
 				m.dropPending(p.Token)
 				delete(fails, p.Token)
+				delete(next, p.Token)
+				delete(wait, p.Token)
 				m.audit(p.Name, "join", http.StatusUnauthorized, "introduced by "+p.By+": "+err.Error())
 				log.Printf("node: joining %s (introduced by %s) failed: %v", p.Name, p.By, err)
 			default:
