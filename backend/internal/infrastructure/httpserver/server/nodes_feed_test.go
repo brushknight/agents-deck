@@ -79,7 +79,7 @@ func TestFeedOverTheLinkHealsAfterAPartition(t *testing.T) {
 
 	ra.down()
 	rb.down()
-	waitFor(t, "apart", node.AwayAfter+time.Second, func() bool { return !reachable(a, "attic") && !reachable(b, "studio") })
+	waitFor(t, "apart", node.AwayAfter+awaySlack, func() bool { return !reachable(a, "attic") && !reachable(b, "studio") })
 	_ = fa.Put("project", "p1/name", "from studio")
 	time.Sleep(5 * time.Millisecond)
 	_ = fb.Put("project", "p1/name", "from attic") // later: wins

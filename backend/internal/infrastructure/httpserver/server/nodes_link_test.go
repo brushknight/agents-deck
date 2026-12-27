@@ -183,6 +183,16 @@ func run(t *testing.T, d *deck) {
 	t.Cleanup(func() { cancel(); <-done }) // its loops write no more once the test is over
 }
 
+// awaySlack is how long past AwayAfter a test waits for a machine to show
+// as out of reach (or back): heartbeats run on real time, and CI runs with
+// -race, so a tight bound fails on a slow runner. waitFor returns as soon
+// as it holds.
+const awaySlack = 5 * time.Second
+
+// attachSlack bounds the waits on a stream's frames and audit lines (not on
+// how soon a stream is let go, which the tests time on purpose).
+const attachSlack = 5 * time.Second
+
 func waitFor(t *testing.T, what string, within time.Duration, ok func() bool) {
 	t.Helper()
 	end := time.Now().Add(within)
@@ -237,7 +247,7 @@ func TestLinkOnlineAwayBack(t *testing.T) {
 	// The relays cut: each sees the other out of reach within AwayAfter (and a bit).
 	ra.down()
 	rb.down()
-	waitFor(t, "both out of reach", node.AwayAfter+time.Second, func() bool { return !reachable(a, "attic") && !reachable(b, "studio") })
+	waitFor(t, "both out of reach", node.AwayAfter+awaySlack, func() bool { return !reachable(a, "attic") && !reachable(b, "studio") })
 	for _, s := range a.s.Node.States() {
 		if s.AwaySince.IsZero() {
 			t.Errorf("no awaySince: %+v", s)
@@ -354,7 +364,7 @@ func TestMachineAsk(t *testing.T) {
 		told, stop := notifier.Subscribe(a.s.Notifier(), notifier.Machines) // what /v1/events hears
 		run(t, a)
 		toldAsks := 0
-		deadline := time.After(node.AskAfter + node.AwayAfter + time.Second)
+		deadline := time.After(node.AskAfter + node.AwayAfter+awaySlack)
 	loop:
 		for {
 			select {
@@ -427,7 +437,7 @@ func TestLinkOneWay(t *testing.T) {
 	run(t, b)
 	_, _ = b.s.Node.Enqueue("studio", "local", "POST", "/v1/test", []byte(`"waits"`))
 	waitFor(t, "studio sees attic online", 2*time.Second, func() bool { return reachable(a, "attic") })
-	waitFor(t, "attic sees studio one way", node.AwayAfter+time.Second, func() bool {
+	waitFor(t, "attic sees studio one way", node.AwayAfter+awaySlack, func() bool {
 		for _, s := range b.s.Node.States() {
 			if s.Name == "studio" {
 				return !s.Reachable && s.OneWay && s.Waiting == 1

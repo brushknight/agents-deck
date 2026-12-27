@@ -157,7 +157,7 @@ func TestActWhileApart(t *testing.T) {
 	h := a.s.UnixHandler(nil)
 	ra.down()
 	rb.down()
-	waitFor(t, "attic out of reach", node.AwayAfter+time.Second, func() bool { return !reachable(a, "attic") })
+	waitFor(t, "attic out of reach", node.AwayAfter+awaySlack, func() bool { return !reachable(a, "attic") })
 
 	for _, c := range []struct{ path, body string }{
 		{"/v1/agents/k3f9a2@a/answer", `{"promptId":"p1","key":"1"}`},

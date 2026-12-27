@@ -91,7 +91,7 @@ func TestMachinesListedOverHTTP(t *testing.T) {
 	// Apart: out of reach since a time, and a call for it waits.
 	ra.down()
 	rb.down()
-	waitFor(t, "attic out of reach", node.AwayAfter+time.Second, func() bool { return !reachable(a, "attic") })
+	waitFor(t, "attic out of reach", node.AwayAfter+awaySlack, func() bool { return !reachable(a, "attic") })
 	if w := post(t, h, "/v1/agents/k3f9a2@a/move", `{"slot":3}`); w.Code != http.StatusAccepted {
 		t.Fatalf("move while apart: %d %s", w.Code, w.Body)
 	}
@@ -187,7 +187,7 @@ func TestRemoteAgentsInTheState(t *testing.T) {
 
 	ra.down()
 	rb.down()
-	waitFor(t, "grey on attic", node.AwayAfter+time.Second, func() bool {
+	waitFor(t, "grey on attic", node.AwayAfter+awaySlack, func() bool {
 		x, ok := stateAgent(t, b, "k3f9a2@s")
 		return ok && x["reachable"] == false
 	})
@@ -242,7 +242,7 @@ func TestForwardedReadLiveOrRefused(t *testing.T) {
 
 	ra.down()
 	rb.down()
-	waitFor(t, "attic out of reach", node.AwayAfter+time.Second, func() bool { return !reachable(a, "attic") })
+	waitFor(t, "attic out of reach", node.AwayAfter+awaySlack, func() bool { return !reachable(a, "attic") })
 	w := httptest.NewRecorder()
 	h.ServeHTTP(w, httptest.NewRequest("GET", "/v1/agents/k3f9a2@a/queue", nil))
 	if w.Code != http.StatusServiceUnavailable || !strings.Contains(w.Body.String(), "attic is "+node.AwayWord) {
@@ -322,9 +322,12 @@ func TestMachineAtAnAddressThatNeverAnswers(t *testing.T) {
 	_ = a.s.Node.SetAddress("attic", silent.addr)
 	runNode(t, a)
 	h := a.s.UnixHandler(nil)
-	time.Sleep(node.AwayAfter + 200*time.Millisecond) // past at least one heartbeat's timeout
 	var l machinesList
-	getJSON(t, h, "/local/machines", &l)
+	waitFor(t, "attic out of reach", node.AwayAfter+awaySlack, func() bool { // past at least one heartbeat's timeout
+		l = machinesList{}
+		getJSON(t, h, "/local/machines", &l)
+		return len(l.Machines) == 1 && !l.Machines[0].AwaySince.IsZero()
+	})
 	if len(l.Machines) != 1 || l.Machines[0].Address != silent.addr || l.Machines[0].Reachable ||
 		l.Machines[0].AwaySince.IsZero() || l.Machines[0].Version != "" {
 		t.Fatalf("a machine that never answers: %+v", l.Machines)

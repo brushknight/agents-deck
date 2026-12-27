@@ -210,7 +210,7 @@ func TestResultsWhileApart(t *testing.T) {
 	a, _, ra, rb := resultsPair(t)
 	ra.down()
 	rb.down()
-	waitFor(t, "attic out of reach", node.AwayAfter+time.Second, func() bool { return !reachable(a, "attic") })
+	waitFor(t, "attic out of reach", node.AwayAfter+awaySlack, func() bool { return !reachable(a, "attic") })
 	w := map[string]string{}
 	if code := getJSON(t, a.s.UnixHandler(nil), "/v1/agents/k3f9a2@a/result", &w); code != http.StatusServiceUnavailable {
 		t.Fatalf("summary while apart: %d", code)

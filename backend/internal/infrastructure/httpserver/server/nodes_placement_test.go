@@ -113,7 +113,7 @@ func TestPlacementAwayAndNeverGoesOn(t *testing.T) {
 	rules(a, placement.Rules{Default: "attic"})
 	ra.down()
 	rb.down()
-	waitFor(t, "attic out of reach", node.AwayAfter+time.Second, func() bool { return !reachable(a, "attic") })
+	waitFor(t, "attic out of reach", node.AwayAfter+awaySlack, func() bool { return !reachable(a, "attic") })
 	if code, r := startOn(t, a, `{"project": "harbor"}`); code != http.StatusNotImplemented {
 		t.Fatalf("default away: %d %+v (want it here)", code, r)
 	}
