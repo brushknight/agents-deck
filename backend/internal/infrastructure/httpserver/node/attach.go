@@ -36,6 +36,7 @@ import (
 	rule "github.com/brushknight/agents-deck/backend/internal/domain/attach"
 	machinerule "github.com/brushknight/agents-deck/backend/internal/domain/machine"
 	"github.com/brushknight/agents-deck/backend/internal/domain/model"
+	"github.com/brushknight/agents-deck/backend/internal/domain/throttle"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/attach"
 )
 
@@ -51,7 +52,7 @@ type attachState struct {
 	windows map[string]*window // agents typed into now, by id
 	cuts    map[string]map[int]func(error)
 	nCut    int
-	busy    map[string]busyNote // the 429s not yet in the audit log, by machine
+	busy    throttle.Every // the 429s not yet in the audit log, by machine
 }
 
 // window is an agent's window while typing viewers hold it: how many, and
@@ -61,15 +62,8 @@ type window struct {
 	resized bool
 }
 
-// busyNote: refusals for too many streams go in the audit log at most
-// once per BusyAuditEvery for each machine, with how many were left out.
-type busyNote struct {
-	at      time.Time
-	skipped int
-}
-
 // BusyAuditEvery is how often a machine's refusals for too many streams
-// are written to the audit log, at most.
+// are written to the audit log, at most, with how many were left out.
 var BusyAuditEvery = time.Minute
 
 // AttachCheckEvery is how often an open stream is checked against the
@@ -164,18 +158,8 @@ func (m *Manager) cutStreams(machine, why string) {
 func (m *Manager) busyAudit(machine string) (write bool, skipped int) {
 	m.amu.Lock()
 	defer m.amu.Unlock()
-	if m.busy == nil {
-		m.busy = map[string]busyNote{}
-	}
-	n := m.busy[machine]
-	now := m.clock()
-	if !n.at.IsZero() && now.Sub(n.at) < BusyAuditEvery {
-		n.skipped++
-		m.busy[machine] = n
-		return false, 0
-	}
-	m.busy[machine] = busyNote{at: now}
-	return true, n.skipped
+	m.busy.Period = BusyAuditEvery
+	return m.busy.AllowCount(machine, m.clock())
 }
 
 // takeStream counts a new stream for machine, within the limits.

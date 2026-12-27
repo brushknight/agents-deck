@@ -81,6 +81,7 @@ flowchart LR
     g_this_computer["this computer"]
     g_demo["demo"]
     g_infrastructure_gitwork["infrastructure/gitwork"]
+    g_infrastructure_safegit["infrastructure/safegit"]
     g_infrastructure_sessionfiles["infrastructure/sessionfiles"]
   end
   o_application["application"]
@@ -117,13 +118,15 @@ flowchart LR
   g_files --> o_domain
   g_files --> o_application
   g_files --> g_this_computer
+  g_files --> g_infrastructure_safegit
   g_this_computer --> o_domain
   g_this_computer --> o_application
   g_this_computer --> g_files
   g_demo --> o_domain
   g_demo --> o_application
   g_infrastructure_gitwork --> o_domain
-  g_infrastructure_gitwork --> g_this_computer
+  g_infrastructure_gitwork --> g_infrastructure_safegit
+  g_infrastructure_safegit --> g_this_computer
   g_infrastructure_sessionfiles --> o_domain
   g_infrastructure_sessionfiles --> g_files
 ```
@@ -190,7 +193,7 @@ flowchart LR
 |---|---|---|---|---|
 | domain/access | domain | who may do what: scope, surface, caller | `access` |  |
 | domain/model | domain | the wire shapes | `model` |  |
-| domain rules | domain | agents, prompts, the queue, links, the map, devices, chats and the rest | `./... (28)` | domain/access, domain/model |
+| domain rules | domain | agents, prompts, the queue, links, the map, devices, chats and the rest | `./... (29)` | domain/access, domain/model |
 | bus | application | the one dispatcher: scope, lock, audit | `bus` | domain/access, apperrors, agentlock |
 | apperrors | application | the errors a transport can see | `apperrors` | domain rules, ports/out, state |
 | agentlock | application | one action at a time per agent | `agentlock` |  |
@@ -207,12 +210,13 @@ flowchart LR
 | mdns | infrastructure | LAN discovery: decks announce and find each other over multicast DNS | `mdns` |  |
 | harnesses | infrastructure | tmux, the terminal, Claude Code, Codex, Orca, herdr, cmux, iTerm2, the watchers, the attach stream | `attach`, `claude`, `cmux`, `codex`, `daemon`, `herdr`, `iterm2`, `orca`, `term`, `tmux`, `tmuxtest` | domain/model, domain rules, apperrors, agentlock, ports/out, services, read models, state, files, this computer, infrastructure/gitwork, infrastructure/sessionfiles |
 | boards and releases | infrastructure | serial ports, flashing, Bluetooth, firmware, updates | `ble`, `ble/bletest`, `boarddesk`, `firmware`, `flash`, `serial`, `update`, `update/updatetest` | domain rules, apperrors, ports/in, ports/out, services, state, files, this computer |
-| files | infrastructure | state files, config.json, paths, the log, the books on disk, the shared feed (SQLite) | `accounts`, `configfile`, `cpuguard`, `feeddb`, `filestore`, `hats`, `limits`, `logfile`, `paths`, `pets`, `resultsfs` | domain/model, domain rules, ports/out, this computer |
+| files | infrastructure | state files, config.json, paths, the log, the books on disk, the shared feed (SQLite) | `accounts`, `configfile`, `cpuguard`, `feeddb`, `filestore`, `hats`, `limits`, `logfile`, `paths`, `pets`, `resultsfs` | domain/model, domain rules, ports/out, this computer, infrastructure/safegit |
 | this computer | infrastructure | certificates, processes, the service, autostart, the terminal command | `autostart`, `clilink`, `pki`, `proc`, `service`, `testguard` | domain rules, ports/out, files |
 | demo | infrastructure | the demo deck's adapters | `demo`, `memory`, `scripted`, `sim` | domain/model, domain rules, apperrors, ports/out, services, state |
 | app/listeners | app | builds the three listeners' handlers | `listeners` | domain/access, domain/model, ports/out, services, state, httpserver, mcp |
 | app | app | the composition root: builds every adapter and service, runs them | `app` | domain/model, domain rules, ports/out, services, read models, state, httpserver, decklink, telegram, mdns, harnesses, boards and releases, files, this computer, demo, app/listeners |
 | cmd/agentctl | app | the CLI and serve, which hands the flags to app | `cmd/agentctl` | domain/access, domain/model, domain rules, bus, ports/in, ports/out, services, state, httpserver, mcp, decklink, telegram, harnesses, boards and releases, files, this computer, demo, app |
 | cmd tools | app | generators run by hand: gentokens, archdiagram | `cmd/archdiagram`, `cmd/gentokens` |  |
-| infrastructure/gitwork | infrastructure |  | `gitwork` | domain rules, this computer |
+| infrastructure/gitwork | infrastructure |  | `gitwork` | domain rules, infrastructure/safegit |
+| infrastructure/safegit | infrastructure |  | `safegit` | this computer |
 | infrastructure/sessionfiles | infrastructure |  | `sessionfiles` | domain rules, files |

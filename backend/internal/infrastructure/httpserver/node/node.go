@@ -24,7 +24,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io/fs"
 	"log"
 	"os"
 	"path/filepath"
@@ -233,9 +232,7 @@ func (m *Manager) load() (map[string]Machine, error) {
 		}
 	}
 	ms := map[string]Machine{}
-	err := filestore.ReadJSONKeep(m.Path, &ms)
-	var bad *filestore.BadError
-	if err != nil && !errors.Is(err, fs.ErrNotExist) && !errors.As(err, &bad) {
+	if o, err := filestore.Load(m.Path, &ms); o == filestore.NotNow {
 		return copyMachines(m.last), err
 	}
 	m.noteFile()

@@ -79,6 +79,7 @@ import (
 	"github.com/brushknight/agents-deck/backend/internal/application/devices"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/machines"
 	"github.com/brushknight/agents-deck/backend/internal/domain/access"
+	"github.com/brushknight/agents-deck/backend/internal/domain/throttle"
 	"github.com/brushknight/agents-deck/backend/internal/domain/workspace"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/filestore"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/pki"
@@ -154,14 +155,11 @@ func (m *Manager) loadIntros() *introFile {
 		return m.intros
 	}
 	f := &introFile{}
-	err := filestore.ReadJSONKeep(filepath.Join(m.stateDir(), introsFile), f)
-	var bad *filestore.BadError
-	switch {
-	case err == nil, os.IsNotExist(err):
-	case errors.As(err, &bad): // set aside: starts empty
+	switch o, err := filestore.Load(filepath.Join(m.stateDir(), introsFile), f); o {
+	case filestore.SetAsideNow: // starts empty
 		log.Printf("node: %s: %v", introsFile, briefErr(err))
 		f = &introFile{}
-	default:
+	case filestore.NotNow:
 		// Can't be read now: empty for this call only, never saved over
 		// (saveIntros refuses), read again next time; as machines.json.
 		log.Printf("node: %s can't be read now, so it is left as it is: %v", introsFile, briefErr(err))
@@ -561,7 +559,7 @@ func (m *Manager) introLoop(ctx context.Context, tm timings) {
 				if wait[p.Token] == 0 { // said once per token: it retries quietly
 					log.Printf("node: joining %s (introduced by %s): %v; trying again", p.Name, p.By, err)
 				}
-				wait[p.Token] = min(max(wait[p.Token]*2, tm.backoffMin), tm.backoffMax)
+				wait[p.Token] = throttle.Double(wait[p.Token], tm.backoffMin, tm.backoffMax)
 				next[p.Token] = m.clock().Add(wait[p.Token])
 			}
 		}
