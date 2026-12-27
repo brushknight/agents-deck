@@ -208,7 +208,8 @@ never through the outbox: a machine out of reach answers `503`. That machine:
   runs with no system or global config, an empty home, no lazy fetch and no protocol allowed, and
   takes no attributes from the folder (`--attr-source` with the empty tree). That needs git 2.44
   or later; with an older git the summary and diff answer `409`. A repository whose index or diff
-  names a path outside its folder (a `..`, `.` or `.git` part, an absolute path, a backslash) answers
+  names a path outside its folder (a `..`, `.` or `.git` part, an absolute path or drive letter, and on Windows a
+  backslash; elsewhere a backslash is part of a name) answers
   `409` too, saying the repository lists a file outside its folder. Only the diff's file headers are
   read for that, with names as git writes them (quoted or not); a changed line that looks like a
   header, such as a removed `-- comment`, is content. Submodules are left out and no

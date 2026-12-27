@@ -5,6 +5,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -80,6 +81,33 @@ func TestSummaryAndDiff(t *testing.T) {
 	}
 	if !strings.Contains(d.Text, "+func Login() {}") || !strings.Contains(d.Text, "a/app.go") || strings.Contains(d.Text, "README") || d.Cut {
 		t.Errorf("diff:\n%s", d.Text)
+	}
+}
+
+// On a system where a backslash is part of a name, a file named with one
+// is listed and diffed like any other (it used to make the whole read fail
+// as "outside the folder").
+func TestNameWithBackslash(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("a backslash divides a path on Windows")
+	}
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("no git")
+	}
+	top := t.TempDir()
+	rcgit(t, top, "init", "-q", "-b", "main")
+	write(t, filepath.Join(top, "a\\b.txt"), "one\n")
+	rcgit(t, top, "add", ".")
+	rcgit(t, top, "commit", "-q", "-m", "first")
+	write(t, filepath.Join(top, "a\\b.txt"), "two\n")
+	r := Reader{Home: t.TempDir()}
+	s, err := r.Summary(context.Background(), top)
+	if err != nil || len(s.Changed) != 1 || s.Changed[0].Path != "a\\b.txt" {
+		t.Fatalf("summary: %+v %v", s.Changed, err)
+	}
+	d, err := r.Diff(context.Background(), top)
+	if err != nil || !strings.Contains(d.Text, "+two") {
+		t.Fatalf("diff: %v\n%s", err, d.Text)
 	}
 }
 
