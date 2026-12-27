@@ -202,3 +202,89 @@ func TestFeedCAsPinnedWinsOverRecord(t *testing.T) {
 		t.Errorf("studio linked with another CA: the record's still wins")
 	}
 }
+
+// A name offered with two CAs (garage's record of studio, then evil's with
+// another CA) gets no CA from its record: what is written in its name is
+// left out until attic is linked with it, and that is audited once.
+func TestFeedCAsNoneForADisputedName(t *testing.T) {
+	attic, garage, evil, studio := sealedNamed(t, "attic"), sealedNamed(t, "garage"), sealedNamed(t, "evil"), sealedNamed(t, "studio")
+	fake := sealedNamed(t, "studio")
+	for _, x := range []*Manager{garage, evil} {
+		if err := attic.put(Machine{Name: x.Name, CA: string(x.CA.PEM), CAFingerprint: x.CA.Fingerprint()}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	r, err := garage.record("studio", string(studio.CA.PEM), nil, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := attic.takeMember(r); err != nil {
+		t.Fatal(err)
+	}
+	fr, err := evil.record("studio", string(fake.CA.PEM), nil, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for range 2 {
+		if _, err := attic.takeMember(fr); err == nil {
+			t.Fatal("a record with another CA for studio was taken")
+		}
+	}
+	if ca, ok := attic.feedCAs()["studio"]; ok {
+		t.Fatalf("a disputed name still has a CA: %.40q", ca)
+	}
+	b, _ := os.ReadFile(attic.Audit.Path)
+	if n := strings.Count(string(b), `"feed-unknown"`); n != 1 {
+		t.Errorf("feed-unknown audit lines: %d, want 1", n)
+	}
+	// Linked: its pinned CA counts again.
+	if err := attic.put(Machine{Name: "studio", CA: string(studio.CA.PEM), CAFingerprint: studio.CA.Fingerprint()}); err != nil {
+		t.Fatal(err)
+	}
+	if attic.feedCAs()["studio"] != string(studio.CA.PEM) {
+		t.Error("studio linked: its pinned CA isn't used")
+	}
+}
+
+// A record that gives a name a new CA asks for the feed again at most
+// once per name every RefetchEvery.
+func TestFeedRefetchForARecordAtMostOncePerWhile(t *testing.T) {
+	attic, garage, shed := sealedNamed(t, "attic"), sealedNamed(t, "garage"), sealedNamed(t, "shed")
+	base := time.Now()
+	attic.SetClock(func() time.Time { return base })
+	if err := attic.put(Machine{Name: "garage", CA: string(garage.CA.PEM), CAFingerprint: garage.CA.Fingerprint()}); err != nil {
+		t.Fatal(err)
+	}
+	r, err := garage.record("shed", string(shed.CA.PEM), nil, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// takeAsks says whether taking shed's record (forgotten here first, so
+	// new again) has garage send everything again: its next batch, from
+	// 5, gets have 0.
+	takeAsks := func() bool {
+		t.Helper()
+		if _, err := attic.Feed.Apply("garage", feed.Batch{Epoch: "e1", From: 0, Upto: 5}); err != nil {
+			t.Fatal(err)
+		}
+		attic.dropMember("shed")
+		if ok, err := attic.takeMember(r); !ok || err != nil {
+			t.Fatalf("shed's record: %v %v", ok, err)
+		}
+		have, err := attic.Feed.Apply("garage", feed.Batch{Epoch: "e1", From: 5, Upto: 6})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return have == 0
+	}
+	if !takeAsks() {
+		t.Fatal("a new member's record didn't ask for the feed again")
+	}
+	if takeAsks() {
+		t.Error("asked again within RefetchEvery")
+	}
+	base = base.Add(RefetchEvery)
+	if !takeAsks() {
+		t.Error("not asked again after RefetchEvery")
+	}
+}

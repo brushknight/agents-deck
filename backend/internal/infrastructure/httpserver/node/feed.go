@@ -360,13 +360,15 @@ func (m *Manager) WireFeed() {
 // each member's record for the members it isn't linked with.
 func (m *Manager) feedCAs() map[string]string {
 	out := map[string]string{}
-	// Members known only through their records (members.go): each record
-	// was checked when it was taken, signed by the member itself or by the
-	// machine that introduced it, one linked here. So entries a member
-	// wrote reach this machine through the others before the two are
-	// linked. A linked machine's pinned CA wins.
-	for _, r := range m.Members() {
-		out[r.Name] = r.CA
+	// Members known only through their records (members.go), so entries a
+	// member wrote reach this machine through the others before the two
+	// are linked. A record was taken from a machine linked here (the
+	// member's own, or one written by a member that introduced it), and a
+	// record never changes a name's CA. A name offered with another CA too
+	// gets none from its record (memberCAs). A linked machine's pinned CA
+	// wins.
+	for name, ca := range m.memberCAs() {
+		out[name] = ca
 	}
 	for _, x := range m.List() {
 		out[x.Name] = x.CA

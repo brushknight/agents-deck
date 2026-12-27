@@ -63,6 +63,11 @@ type workspaceState struct {
 	// conflictAt: when a record refused for another CA was last audited,
 	// by name and writer (memberConflict).
 	conflictAt map[string]time.Time
+	// disputedCA: names offered with two CAs, not linked here (disputed);
+	// refetchAt: when a record last had the feed asked for again, by name
+	// (take).
+	disputedCA map[string]bool
+	refetchAt  map[string]time.Time
 	sent       map[string]membersSent // machine → what this machine last sent it
 	intros     *introFile             // nil: not read yet (introduce.go)
 	wake       chan struct{}          // a new token to use (introduce.go)
@@ -273,6 +278,9 @@ func (m *Manager) merge(r workspace.Member, pinned string, linked map[string]boo
 	}
 	if errors.Is(err, workspace.ErrOtherCA) {
 		m.memberConflict(r)
+		if !linked[r.Name] {
+			m.disputed(r.Name)
+		}
 	}
 	if err != nil || !changed {
 		return false, false, err
@@ -281,7 +289,58 @@ func (m *Manager) merge(r workspace.Member, pinned string, linked map[string]boo
 		log.Printf("node: %s not saved: %v", membersFile, briefErr(err))
 	}
 	newCA = !linked[r.Name] && (!had || have.Removed || have.CA != list[r.Name].CA)
+	if newCA {
+		// At most one ask per name every RefetchEvery: a member sending
+		// records that come and go can't make every machine send its whole
+		// feed over and over.
+		now := m.clock()
+		if last, ok := m.refetchAt[r.Name]; ok && now.Sub(last) < RefetchEvery {
+			newCA = false
+		} else {
+			if m.refetchAt == nil || len(m.refetchAt) >= 4*workspace.MaxMembers {
+				m.refetchAt = map[string]time.Time{}
+			}
+			m.refetchAt[r.Name] = now
+		}
+	}
 	return true, newCA, nil
+}
+
+// RefetchEvery is how often, at most, a member record that gives a name a
+// new CA has every machine send the shared feed again (take).
+const RefetchEvery = 5 * time.Minute
+
+// disputed marks a name this machine isn't linked with as offered with
+// another CA than its record's (a member-conflict): the shared feed takes
+// no CA from its record from then on (memberCAs), so what is written in
+// its name is left out until it is linked here. Kept until this service
+// stops. Called under wmu.
+func (m *Manager) disputed(name string) {
+	if m.disputedCA[name] {
+		return
+	}
+	if m.disputedCA == nil || len(m.disputedCA) >= 4*workspace.MaxMembers {
+		m.disputedCA = map[string]bool{}
+	}
+	m.disputedCA[name] = true
+	detail := name + " was offered with two CAs: the shared feed leaves out what is written in its name until it is linked here"
+	m.audit(name, "feed-unknown", http.StatusConflict, detail)
+	log.Printf("node: %s", detail)
+}
+
+// memberCAs is the CA in each live member record, by name, but for the
+// names offered with another CA too (disputed): what the shared feed
+// checks the seals of members it isn't linked with against (feedCAs).
+func (m *Manager) memberCAs() map[string]string {
+	m.wmu.Lock()
+	defer m.wmu.Unlock()
+	out := map[string]string{}
+	for _, r := range workspace.Live(m.loadMembers()) {
+		if !m.disputedCA[r.Name] {
+			out[r.Name] = r.CA
+		}
+	}
+	return out
 }
 
 // takeRemoval merges a removal whose signature was checked.

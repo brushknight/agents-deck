@@ -1015,10 +1015,15 @@ minutes for each machine and reason, with how many were left out since. The rest
 taken in as usual, and only the entries taken in move this machine's clock. A relayed entry keeps its
 writer's seal and is checked against the writer, not the relay, so it is taken in only where the
 writer's CA is known: the CA it pinned for a machine it joined, or, for a member it isn't linked with,
-the CA in that member's record (taken only from the member itself or the machine that introduced it,
-see "Members and introductions"). So the entries of a machine the receiver can't reach still come in
-through the others. When a machine learns a new member (a join, or a member record with a new CA),
-every machine sends it everything again, so what it left out for not knowing the writer comes in.
+the CA in that member's record. Such a record was signed by a machine it is linked with: the member
+itself once linked, or any member with `admin` scope that introduced it (see "Members and
+introductions"). A record never changes a name's CA, and a name offered with another CA too (a
+`member-conflict`) gets no CA from its record: what is written in its name is left out until this
+machine is linked with it, said once in the audit log (`"action": "feed-unknown"`, kept until the
+service restarts). So the entries of a machine the receiver can't reach still come in through the
+others. When a machine learns a new member (a join, or a member record with a new CA), every machine
+sends it everything again, so what it left out for not knowing the writer comes in; for a member
+record, at most once every 5 minutes for each name.
 
 `feed.db` keeps which entries (and which removals of adds) were made on this machine, and a machine
 seals only those with its key: entries it wrote before it had a feed key (before it was in a
