@@ -190,6 +190,15 @@ with. Set it up with `agentctl telegram` ([install.md](install.md#telegram)).
 - **Several bots.** Each bridge is one bot and one account; `--bridge <id>` picks one when there are
   several. One bot can't serve two bridges.
 
+## An agent's results
+
+When an agent is done, `agentctl result <agent>` shows what it left, on this computer or another
+machine of the workspace: its branch, the files it changed, its last answer and the links in it (a
+report, a page it published). `--diff` prints its changes, and `--get <path>` copies a file from its
+folder to where you are. MCP clients get the same with `get_result`. The links also come with the agent
+in `GET /v1/state` (`results`), other machines' agents included. To bring the work itself over, push the branch and pull it: see
+[An agent's results](protocol.md#an-agents-results) for what is read, and what is refused.
+
 ## Restart an agent (its tools reload)
 
 `agentctl restart <agent>` quits the agent's Claude and resumes **the same conversation** in the same

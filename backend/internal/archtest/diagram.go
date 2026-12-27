@@ -57,7 +57,7 @@ var groups = []group{
 		"internal/infrastructure/firmware", "internal/infrastructure/boarddesk", "internal/infrastructure/update",
 	}},
 	{"files", "state files, config.json, paths, the log, the books on disk, the shared feed (SQLite)", []string{
-		"internal/infrastructure/filestore", "internal/infrastructure/feeddb", "internal/infrastructure/configfile", "internal/infrastructure/paths",
+		"internal/infrastructure/filestore", "internal/infrastructure/feeddb", "internal/infrastructure/resultsfs", "internal/infrastructure/configfile", "internal/infrastructure/paths",
 		"internal/infrastructure/logfile", "internal/infrastructure/hats", "internal/infrastructure/pets",
 		"internal/infrastructure/limits", "internal/infrastructure/cpuguard", "internal/infrastructure/accounts",
 	}},

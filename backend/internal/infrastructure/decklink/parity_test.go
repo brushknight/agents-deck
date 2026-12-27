@@ -76,12 +76,15 @@ var looseRow = regexp.MustCompile("(?m)^\\|[^|\n]*\\|\\s*`?/v1/.*$")
 // ranks, projects and map positions are changed on the web API only.
 // docs/protocol.md says "Web only" in each of these rows.
 var webOnly = map[string]string{
-	"GET /v1/map":                 "boards don't draw the map",
-	"PUT /v1/map/positions":       "boards don't draw the map",
-	"PUT /v1/links/{a}/{b}":       "boards read the links, they don't change them",
-	"DELETE /v1/links/{a}/{b}":    "boards read the links, they don't change them",
-	"PUT /v1/agents/{id}/rank":    "boards read the rank, they don't change it",
-	"PUT /v1/agents/{id}/project": "boards show the project, they don't change it",
+	"GET /v1/map":                     "boards don't draw the map",
+	"PUT /v1/map/positions":           "boards don't draw the map",
+	"PUT /v1/links/{a}/{b}":           "boards read the links, they don't change them",
+	"DELETE /v1/links/{a}/{b}":        "boards read the links, they don't change them",
+	"PUT /v1/agents/{id}/rank":        "boards read the rank, they don't change it",
+	"PUT /v1/agents/{id}/project":     "boards show the project, they don't change it",
+	"GET /v1/agents/{id}/result":      "boards show how many result links there are, the web shows the rest",
+	"GET /v1/agents/{id}/result/diff": "boards can't show a diff",
+	"GET /v1/agents/{id}/result/file": "boards can't keep a file",
 }
 
 // Every web API endpoint in docs/protocol.md, whatever its method, has a
@@ -257,7 +260,7 @@ func TestAgentParity(t *testing.T) {
 		Subagents: []model.Subagent{{ID: "s", Title: "sub", Type: "Explore", Tool: "Grep"}}, Queued: 2, Slowed: true, SlowedByYou: true, CPU: 12.5,
 		Pet: &model.Pet{Name: "Nib", Stage: "kid", Level: 6, Ate: 160000, LevelFrom: 152588, NextAt: 190735, Hearts: 3, Mood: "fed",
 			Ready: true, Hat: &model.PetHat{Shape: "devil horns", Color: "teal"}, HatchedAt: now},
-		StartedAt: now, UpdatedAt: now, LastActive: now.Add(-time.Hour), OutUntil: now.Add(time.Hour), Machine: "attic", MachineTag: "a", Reachable: true, Stuck: true, Rank: 70}
+		StartedAt: now, UpdatedAt: now, LastActive: now.Add(-time.Hour), OutUntil: now.Add(time.Hour), Machine: "attic", MachineTag: "a", Reachable: true, Stuck: true, Rank: 70, Results: []string{"https://example.com/r"}}
 	p := toPB(full, 1|2|4|8).ProtoReflect()
 	var missing []string
 	for i := range desc.Fields().Len() {

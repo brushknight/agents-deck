@@ -27,6 +27,7 @@ import (
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/httpserver/handlers/link"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/httpserver/handlers/machine"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/httpserver/handlers/queue"
+	"github.com/brushknight/agents-deck/backend/internal/infrastructure/httpserver/handlers/results"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/httpserver/httpapi"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/httpserver/local"
 )
@@ -65,6 +66,7 @@ func Routes(mux *http.ServeMux, d Deps) {
 	events.Routes(mux, events.Deps{Bus: d.Bus, Notifier: d.Notifier, Topics: d.Topics})
 	deck.Routes(mux, d.Bus)
 	link.Routes(mux, d.Bus)
+	results.Routes(mux, d.Bus)
 	agentmap.Routes(mux, d.Bus, d.KeepsPositions)
 	machine.Routes(mux, d.Bus)
 	for route, call := range AgentCalls {

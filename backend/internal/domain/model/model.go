@@ -123,6 +123,10 @@ type Agent struct {
 	LastPrompt    string    `json:"lastPrompt"`            // up to LastPromptMax characters; boards get the first 160
 	LastAnswer    string    `json:"lastAnswer"`            // its reply that ended its latest finished turn, as plain text; up to LastAnswerMax characters, boards get the first 160
 	LastAnswerAt  time.Time `json:"lastAnswerAt,omitzero"` // when it gave that reply (zero: no answer yet)
+	// Results: the https links that reply gave (a report, a page it
+	// published), at most 4, each at most 512 bytes (domain/results.Links);
+	// a link a redaction would change is left out.
+	Results []string `json:"results,omitempty"`
 	// Multi-node: the machine it runs on and that machine's tag (its id here
 	// is <id>@<tag>); both empty on a deck without other machines.
 	// Reachable is false while that machine is out of reach (its last known
