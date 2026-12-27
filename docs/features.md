@@ -49,7 +49,7 @@ Tap a tile for its card (in the browser, the agent's own page, with a box to sen
 
 ## Codex sessions
 
-Threads from the Codex app (and Codex CLI) active in the last 6 hours appear on the board automatically, drawn as an onigiri, with no wrapper and no login. agents deck reads Codex's local files read-only: names, folder, branch and model from `~/.codex/state_*.sqlite` (opened with `sqlite3 -readonly`), live status from the end of each thread's `rollout-*.jsonl`.
+Threads from the Codex app (and Codex CLI) active in the last 6 hours appear on the board automatically, drawn as an onigiri, with no wrapper and no login. agents deck reads Codex's local files read-only: names, folder, branch and model from `~/.codex/state_*.sqlite` (opened with `sqlite3 -readonly`, and as immutable while it has no `-wal` file, which a read-only open can't create), live status from the end of each thread's `rollout-*.jsonl`. If that read fails, the board keeps the Codex threads it already shows.
 
 | | Claude Code agents | Codex threads |
 |---|---|---|

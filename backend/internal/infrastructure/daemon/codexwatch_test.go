@@ -3,7 +3,11 @@
 package daemon
 
 import (
+	"bytes"
+	"errors"
+	"log"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"testing"
 	"time"
@@ -95,5 +99,99 @@ func TestCodexQuietIdleThreadUnchanged(t *testing.T) {
 	d.syncCodex(threads)
 	if second, _ := d.Store.Get(codex.AgentID("thread-one")); !second.A.UpdatedAt.Equal(first.A.UpdatedAt) {
 		t.Fatalf("an idle thread changed on the next poll: updated %v -> %v", first.A.UpdatedAt, second.A.UpdatedAt)
+	}
+}
+
+// exit14 is the error a plain read-only sqlite3 gives on a WAL database with
+// no -wal file: a real one, from a scratch database.
+func exit14(t *testing.T) error {
+	t.Helper()
+	bin, err := exec.LookPath("sqlite3")
+	if err != nil {
+		t.Skip("no sqlite3")
+	}
+	db := filepath.Join(t.TempDir(), "state_5.sqlite")
+	if out, err := exec.Command(bin, db, "pragma journal_mode=wal; create table threads (id text);").CombinedOutput(); err != nil {
+		t.Fatalf("%v %s", err, out)
+	}
+	os.Remove(db + "-wal") // as Codex leaves it closed (macOS's sqlite3 keeps both)
+	os.Remove(db + "-shm")
+	err = exec.Command(bin, "-readonly", "-json", db, "select id from threads").Run()
+	if err == nil || err.Error() != "exit status 14" {
+		t.Fatalf("read: %v, want exit status 14", err)
+	}
+	return err
+}
+
+// A failed read of Codex's thread list (here exit status 14) leaves the
+// Codex tiles on the board: it says nothing about the threads.
+func TestCodexReadErrorKeepsTheTiles(t *testing.T) {
+	src := &scripted{}
+	d := &Daemon{Store: store.New(nil, "test", "0"), rollouts: src}
+	var r codexReads
+	noRollouts := func() ([]codex.Thread, error) { t.Fatal("rollouts read with a good list"); return nil, nil }
+	good := []codex.Thread{
+		{ID: "thread-one", RolloutPath: "/work/rollout-one.jsonl", Cwd: "/work/app"},
+		{ID: "thread-two", RolloutPath: "/work/rollout-two.jsonl", Cwd: "/work/web"},
+	}
+	step := func(ts []codex.Thread, err error) {
+		if ts, ok := r.list(ts, err, noRollouts); ok {
+			d.syncCodex(ts)
+		}
+	}
+	step(good, nil)
+	step(nil, exit14(t))
+	step(nil, exit14(t))
+	for _, id := range []string{"thread-one", "thread-two"} {
+		if _, ok := d.Store.Get(codex.AgentID(id)); !ok {
+			t.Errorf("%s gone after a read error", id)
+		}
+	}
+	// A good read that lists fewer threads still takes the others off.
+	step(good[:1], nil)
+	if _, ok := d.Store.Get(codex.AgentID("thread-two")); ok {
+		t.Error("thread-two kept after a good read without it")
+	}
+}
+
+// Before any read worked, an error shows the threads from the rollout logs;
+// with those unreadable too, the board is left as it is.
+func TestCodexReadErrorBeforeAnyGoodRead(t *testing.T) {
+	var r codexReads
+	fromLogs := []codex.Thread{{ID: "thread-log"}}
+	ts, ok := r.list(nil, errors.New("exit status 14"), func() ([]codex.Thread, error) { return fromLogs, nil })
+	if !ok || len(ts) != 1 || ts[0].ID != "thread-log" {
+		t.Fatalf("got %v %v, want the rollout threads", ts, ok)
+	}
+	if _, ok := r.list(nil, errors.New("exit status 14"), func() ([]codex.Thread, error) { return nil, os.ErrNotExist }); ok {
+		t.Fatal("synced with nothing to go on")
+	}
+}
+
+// The log names an error when it differs from the last one, and says once
+// when reads work again.
+func TestCodexReadErrorLogging(t *testing.T) {
+	var buf bytes.Buffer
+	log.SetOutput(&buf)
+	flags := log.Flags()
+	log.SetFlags(0)
+	t.Cleanup(func() { log.SetOutput(os.Stderr); log.SetFlags(flags) })
+	var r codexReads
+	none := func() ([]codex.Thread, error) { return nil, nil }
+	for _, err := range []error{
+		nil,
+		errors.New("exit status 14"), errors.New("exit status 14"),
+		errors.New("signal: killed"),
+		nil, nil,
+		errors.New("exit status 14"),
+	} {
+		r.list(nil, err, none)
+	}
+	want := "codex: exit status 14 (keeping the threads already shown)\n" +
+		"codex: signal: killed (keeping the threads already shown)\n" +
+		"codex: reading Codex's threads again\n" +
+		"codex: exit status 14 (keeping the threads already shown)\n"
+	if buf.String() != want {
+		t.Fatalf("log:\n%s\nwant:\n%s", buf.String(), want)
 	}
 }

@@ -58,18 +58,50 @@ func (d *Daemon) WatchCodex(ctx context.Context) {
 			return
 		}
 	}
-	logged := false
+	var r codexReads
 	for {
 		threads, err := codex.RecentThreads(d.codexWindow())
-		if err != nil && !logged {
-			log.Printf("codex: %v", err)
-			logged = true
+		if ts, ok := r.list(threads, err, func() ([]codex.Thread, error) {
+			return codex.RolloutThreads(d.codexWindow())
+		}); ok {
+			d.syncCodex(ts)
 		}
-		d.syncCodex(threads)
 		if !wait(ctx, 2*time.Second) {
 			return
 		}
 	}
+}
+
+// codexReads turns each read of Codex's thread list into the list to show.
+// A failed read says nothing about the threads, so it never empties the
+// board: the last good list stays, or, before any read worked, the threads
+// from the rollout logs; with neither, the board stays as it is (ok false).
+// It logs an error when it differs from the last one,
+// and once when reads work again.
+type codexReads struct {
+	good     []codex.Thread
+	haveGood bool
+	lastErr  string
+}
+
+func (r *codexReads) list(threads []codex.Thread, err error, rollouts func() ([]codex.Thread, error)) (ts []codex.Thread, ok bool) {
+	if err == nil {
+		if r.lastErr != "" {
+			log.Printf("codex: reading Codex's threads again")
+			r.lastErr = ""
+		}
+		r.good, r.haveGood = threads, true
+		return threads, true
+	}
+	if msg := err.Error(); msg != r.lastErr {
+		log.Printf("codex: %v (keeping the threads already shown)", err)
+		r.lastErr = msg
+	}
+	if r.haveGood {
+		return r.good, true
+	}
+	ts, err = rollouts()
+	return ts, err == nil
 }
 
 func (d *Daemon) syncCodex(threads []codex.Thread) {

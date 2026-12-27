@@ -14,7 +14,10 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"io"
+	"io/fs"
+	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -63,20 +66,78 @@ func stateDB() string {
 }
 
 // RecentThreads lists unarchived threads updated within window, newest first.
+// An error says nothing about Codex's threads (the list couldn't be read
+// now): the caller keeps what it had (daemon.WatchCodex).
 func RecentThreads(window time.Duration) ([]Thread, error) {
 	db := stateDB()
 	if db == "" {
 		return nil, nil
 	}
-	since := time.Now().Add(-window).UnixMilli()
-	q := "select id, rollout_path, cwd, coalesce(title,'') as title, coalesce(name,'') as name, " +
-		"coalesce(git_branch,'') as git_branch, coalesce(model,'') as model, coalesce(updated_at_ms,0) as updated_at_ms " +
-		"from threads where coalesce(archived,0)=0 and coalesce(updated_at_ms,0) >= " + itoa(since) +
-		" order by updated_at_ms desc limit 32"
 	bin := sqlite3()
 	if bin == "" { // no sqlite3 (Windows, a minimal Linux): the rollout logs alone
-		return rolloutThreads(filepath.Join(Home(), "sessions"), window, time.Now())
+		return RolloutThreads(window)
 	}
+	return readThreads(bin, db, time.Now().Add(-window))
+}
+
+// RolloutThreads lists the threads from Codex's rollout logs alone, as
+// RecentThreads does without sqlite3.
+func RolloutThreads(window time.Duration) ([]Thread, error) {
+	return rolloutThreads(filepath.Join(Home(), "sessions"), window, time.Now())
+}
+
+// readThreads reads the threads table of db with sqlite3 (bin), read-only.
+//
+// Codex keeps db in WAL mode. While no Codex process has it open, its -wal
+// and -shm files are gone, and a read-only open can't make them: sqlite3
+// fails with SQLITE_CANTOPEN (exit status 14). With no -wal file there is
+// nothing outside db itself, so db is read as immutable then, which needs
+// neither file. A writer that opens db meanwhile makes a -wal first: when
+// one is there after the read, or db changed during it, the read is done
+// again the usual way, so an answer from before a write isn't taken.
+func readThreads(bin, db string, since time.Time) ([]Thread, error) {
+	q := "select id, rollout_path, cwd, coalesce(title,'') as title, coalesce(name,'') as name, " +
+		"coalesce(git_branch,'') as git_branch, coalesce(model,'') as model, coalesce(updated_at_ms,0) as updated_at_ms " +
+		"from threads where coalesce(archived,0)=0 and coalesce(updated_at_ms,0) >= " + itoa(since.UnixMilli()) +
+		" order by updated_at_ms desc limit 32"
+	if before, ok := unwritten(db); ok {
+		ts, err := query(bin, immutable(db), q)
+		if after, still := unwritten(db); err == nil && still && after == before {
+			return ts, nil
+		}
+	}
+	return query(bin, db, q)
+}
+
+// dbState is what tells a change of db: its size and time.
+type dbState struct {
+	size int64
+	mod  time.Time
+}
+
+// unwritten: db has no -wal file (no writer has it open), and its state.
+func unwritten(db string) (dbState, bool) {
+	if _, err := os.Lstat(db + "-wal"); !errors.Is(err, fs.ErrNotExist) {
+		return dbState{}, false
+	}
+	st, err := os.Stat(db)
+	if err != nil {
+		return dbState{}, false
+	}
+	return dbState{st.Size(), st.ModTime()}, true
+}
+
+// immutable is db as a read-only, immutable URI: no -wal or -shm is read
+// or made.
+func immutable(db string) string {
+	p := filepath.ToSlash(db)
+	if !strings.HasPrefix(p, "/") { // C:/... on Windows
+		p = "/" + p
+	}
+	return (&url.URL{Scheme: "file", Path: p, RawQuery: "mode=ro&immutable=1"}).String()
+}
+
+func query(bin, db, q string) ([]Thread, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, bin, "-readonly", "-json", db, q)
