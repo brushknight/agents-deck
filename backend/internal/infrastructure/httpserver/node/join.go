@@ -23,6 +23,7 @@ import (
 
 	"github.com/brushknight/agents-deck/backend/internal/application/devices"
 	"github.com/brushknight/agents-deck/backend/internal/domain/clock"
+	"github.com/brushknight/agents-deck/backend/internal/domain/workspace"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/pki"
 )
 
@@ -384,6 +385,41 @@ func (m *Manager) forgetWith(name, why string, keepIntros bool) error {
 	m.audit(name, "remove", http.StatusOK, why)
 	log.Printf("node: %s %s", name, why)
 	return nil
+}
+
+// forgetRemoved is forget for a removal applyRemovals read (r): only while
+// r is still the record for its name. The check, the drop of the link and
+// device, and the drop of the tokens are one step under wmu, so a fresh
+// join's record or an introduction that came in first (ServeMembers and
+// ServeIntroduce don't wait for applyRemovals) stops it, and one that
+// comes in after it is kept: the record list isn't touched (it holds the
+// removal), nor are tokens issued later. The rest (the feed's index, the
+// client, the streams) comes after wmu: the feed takes the member list
+// under its own lock. No new link to the name can start meanwhile: joins
+// wait while applyRemovals runs (ServeJoin). forgot: false when r was
+// replaced and nothing was done.
+func (m *Manager) forgetRemoved(r workspace.Member, why string) (forgot bool, err error) {
+	name := r.Name
+	m.wmu.Lock()
+	if cur, ok := m.loadMembers()[name]; !ok || !cur.Removed || cur.Added != r.Added {
+		m.wmu.Unlock()
+		return false, nil
+	}
+	_ = m.Devices.Remove(name)
+	if err := m.drop(name); err != nil {
+		m.wmu.Unlock()
+		m.audit(name, "remove", http.StatusInternalServerError, why+"; still in machines.json: "+err.Error())
+		log.Printf("node: %s %s, but it is still in machines.json: %v", name, why, briefErr(err))
+		return true, fmt.Errorf("%s's certificate no longer works here, but it is still listed: %w", name, err)
+	}
+	m.forgetIntrosLocked(name)
+	m.wmu.Unlock()
+	m.forgetRemote(name)
+	m.dropClient(name)
+	m.cutStreams(name, name+" is no longer in the workspace")
+	m.audit(name, "remove", http.StatusOK, why)
+	log.Printf("node: %s %s", name, why)
+	return true, nil
 }
 
 // ---- the joining machine's side -----------------------------------------------------------------
