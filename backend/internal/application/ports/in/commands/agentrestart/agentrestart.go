@@ -9,6 +9,7 @@ import "github.com/brushknight/agents-deck/backend/internal/domain/access"
 type AgentRestartCommand struct {
 	AgentID string
 	Force   bool          // also an agent that is working or asks a question
+	Dry     bool          // only say what would happen (a restart another machine sent)
 	Caller  access.Caller // set by the transport
 }
 

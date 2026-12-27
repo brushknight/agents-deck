@@ -44,6 +44,9 @@ func (d *Lifecycle) Handoff(id, name string) (string, error) {
 	if _, err := os.Stat(e.A.Cwd); err != nil {
 		return "", errors.New("folder no longer exists: " + e.A.Cwd)
 	}
+	if err := d.landing(e.A.Cwd); err != nil { // before anything stops or is copied
+		return "", err
+	}
 	if e.External {
 		path, err := d.Accounts.CopySession(e.Transcript, from, to)
 		if err != nil {
@@ -98,6 +101,19 @@ func (d *Lifecycle) waitGone(pid int, limit time.Duration) {
 // StartResumed puts a Claude session on the board as a new agent, resumed in
 // account acc (transcript: where its transcript is in that account).
 func (d *Lifecycle) StartResumed(sessionID, cwd, title, aiTitle, lastPrompt string, acc launcher.Account, transcript string) (string, error) {
+	if err := d.landing(cwd); err != nil {
+		return "", err
+	}
+	return d.startResumed(sessionID, cwd, title, aiTitle, lastPrompt, acc, transcript)
+}
+
+// StartArrived is StartResumed for the handover landing in cwd: the one
+// start its own hold lets through.
+func (d *Lifecycle) StartArrived(sessionID, cwd, title, aiTitle, lastPrompt string, acc launcher.Account, transcript string) (string, error) {
+	return d.startResumed(sessionID, cwd, title, aiTitle, lastPrompt, acc, transcript)
+}
+
+func (d *Lifecycle) startResumed(sessionID, cwd, title, aiTitle, lastPrompt string, acc launcher.Account, transcript string) (string, error) {
 	if title == "" {
 		title = filepath.Base(cwd)
 	}

@@ -94,7 +94,8 @@ func NewAgentsModule(r *runner, d AgentsDeps) (*AgentsModule, error) {
 	if dmn.Isolated {
 		log.Printf("test deck (%s): not watching other apps (Orca, cmux, herdr, Codex, Claude sessions started elsewhere)", paths.Data())
 	}
-	dmn.Adopt() // agents lost with the tmux server: AutoRestores brings them back
+	dmn.Adopt()      // agents lost with the tmux server: AutoRestores brings them back
+	dmn.SweepMoves() // a handover cut short by a crash leaves only staged files: they go
 	r.run("agents", dmn.Run)
 	r.run("auto-restore", dmn.AutoRestores)
 	r.run("codex", dmn.WatchCodex)

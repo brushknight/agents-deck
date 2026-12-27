@@ -98,6 +98,24 @@ var toolCommands = map[string]struct {
 	"mcp remove_project":      {"remove_project", mcpArgs{"project": "docs"}},
 }
 
+// nodeCommands are on the bus for calls only another machine sends (a
+// handover): no listener has a route for them (TestHandoverStaysDirect,
+// TestNodeCommandsHaveNoRoute).
+var nodeCommands = map[string]bool{"node handover/export": true, "node handover/read": true, "node handover/done": true}
+
+// No listener takes a node command's path: an admin device gets 400 or
+// 404, never the command.
+func TestNodeCommandsHaveNoRoute(t *testing.T) {
+	s, _ := newTestServer()
+	boss, _ := s.Devices.Get("boss")
+	for name := range nodeCommands {
+		path := "/v1/agents/a1/" + strings.TrimPrefix(name, "node ")
+		if code, out := asDevice(s, boss, "POST", path, []byte(`{}`)); code < 400 || code >= 500 {
+			t.Errorf("%s as an admin device: %d %s", path, code, out)
+		}
+	}
+}
+
 // routeNeeds is the scope each route's command or query needs: reading is
 // view; acting on an agent or on the deck's layout is act; stopping,
 // restarting, adding or handing over agents, and changing links, ranks and
@@ -159,7 +177,7 @@ func TestCommandsMatchTheirRoutes(t *testing.T) {
 			continue
 		}
 		names = append(names, m.Name())
-		if _, ok := toolCommands[m.Name()]; ok {
+		if _, ok := toolCommands[m.Name()]; ok || nodeCommands[m.Name()] {
 			continue
 		}
 		if _, ok := socketCommands[m.Name()]; ok {
@@ -186,7 +204,7 @@ func TestCommandsMatchTheirRoutes(t *testing.T) {
 	bare, _ := newTestServer()
 	bare.busOnce.Do(func() { bare.bus = bus.New(nil, nil, nil) })
 	for _, m := range s.Commands().Messages() {
-		if _, ok := toolCommands[m.Name()]; ok {
+		if _, ok := toolCommands[m.Name()]; ok || nodeCommands[m.Name()] {
 			continue
 		}
 		if _, ok := noRoute[m.Name()]; ok {
@@ -211,6 +229,9 @@ func TestCommandsMatchTheirRoutes(t *testing.T) {
 	for n := range socketCommands {
 		want = append(want, n)
 	}
+	for n := range nodeCommands {
+		want = append(want, n)
+	}
 	if !sameSet(names, want) {
 		t.Errorf("on the bus: %q", names)
 	}
@@ -228,7 +249,7 @@ func TestCommandsRefuseAnEncodedPath(t *testing.T) {
 	panel, _ := s.Devices.Get("panel")
 	n := 0
 	for _, m := range s.Commands().Messages() {
-		if _, ok := toolCommands[m.Name()]; ok || m.Need() != access.Admin {
+		if _, ok := toolCommands[m.Name()]; ok || nodeCommands[m.Name()] || m.Need() != access.Admin {
 			continue
 		}
 		if _, ok := socketCommands[m.Name()]; ok {
@@ -292,7 +313,7 @@ func TestActedIsNeverAimed(t *testing.T) {
 func TestCommandsNeedACheckedCaller(t *testing.T) {
 	s, _ := newTestServer()
 	for _, m := range s.Commands().Messages() {
-		if _, ok := toolCommands[m.Name()]; ok {
+		if _, ok := toolCommands[m.Name()]; ok || nodeCommands[m.Name()] {
 			continue // no route; TestToolCommands checks them
 		}
 		if _, ok := socketCommands[m.Name()]; ok {

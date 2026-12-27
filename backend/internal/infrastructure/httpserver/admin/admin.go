@@ -12,6 +12,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	agentsvc "github.com/brushknight/agents-deck/backend/internal/application/services/agent"
 	"io"
 	"net/http"
 	"sync"
@@ -133,6 +134,11 @@ type Admin struct {
 	// Restarter restarts agents on their own conversation (restart.go); nil:
 	// not available.
 	Restarter controller.RestartLog
+	// RestartOn restarts another machine's agent (<id>@<tag>) there, over
+	// the node link (server.RestartOn); nil: none.
+	RestartOn func() agentsvc.RestartOn
+	// Moves hands agents over between machines (server.Moves); nil: none.
+	Moves func() *agentsvc.Moves
 
 	// Telegram is the Telegram bridges behind /admin/v1/telegram (the same
 	// calls as /local/telegram on the unix socket; telegram.Service). nil:
@@ -215,6 +221,7 @@ func (a *Admin) Handler() http.Handler {
 
 	mux.HandleFunc("GET /admin/v1/agents", a.agents)
 	mux.HandleFunc("POST /admin/v1/agents/{id}/restart", a.restartAgent)
+	mux.HandleFunc("POST /admin/v1/agents/{id}/handover", a.handover)
 	mux.HandleFunc("GET /admin/v1/agents/{id}/restart", a.restartStatus)
 	mux.HandleFunc("POST /admin/v1/agents/restart-idle", a.restartIdle)
 	mux.HandleFunc("POST /admin/v1/accounts/{name}/color", a.accountColor)

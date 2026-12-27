@@ -14,7 +14,8 @@ var restartTools = []Tool{
 			"for example after an MCP server added tools. The same agent id, title, folder, account and hat; context and history are kept. " +
 			"It never starts a new conversation: an agent with no session to resume fails before anything is touched. " +
 			"Idle agents only unless force (working or waiting on a question). It starts a second after this answers, " +
-			"so an agent can restart itself. Shells, Codex and sessions the deck didn't start are skipped. Needs scope admin.",
+			"so an agent can restart itself. Shells, Codex and sessions the deck didn't start are skipped. " +
+			"Another machine's agent (<id>@<tag>) restarts on its machine. Needs scope admin.",
 		InputSchema: schema([]string{"agent_id"}, map[string]any{
 			"agent_id": agentIDProp,
 			"force":    prop("boolean", "Also restart an agent that is working or waiting on a question (default false)."),

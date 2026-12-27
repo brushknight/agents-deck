@@ -207,3 +207,53 @@ type ProjectChange struct {
 // AgentIDEnv is in the environment of every agent the deck starts, restarts
 // or resumes: its deck id. agentctl mcp sends it with each call (AgentHeader).
 const AgentIDEnv = "AGENTSDECK_AGENT_ID"
+
+// Mover moves a Claude agent's conversation between the machines of a
+// workspace (multi-node, domain/move): the machine it leaves describes
+// and stops it, the machine it moves to resumes it (daemon.Daemon).
+type Mover interface {
+	// Leaving describes agent id for a move, changing nothing: only a
+	// Claude agent the deck started, with a session and a transcript.
+	Leaving(id string) (Leaving, error)
+	// StopForMove stops agent id's Claude and waits for it to finish
+	// writing; the agent stays on the deck, ended and resumable, until
+	// the move is done (then Dismiss) or for good if it fails.
+	StopForMove(id string) error
+	// ArriveIn is the projects folder of the Claude account a moved
+	// conversation goes in (account by name; "" the default) and the
+	// account's name.
+	ArriveIn(account string) (dir, name string, err error)
+	// Arrive resumes a moved conversation here as a new agent.
+	Arrive(a Arriving) (string, error)
+	// Dismiss takes agent id off this deck (a move is done).
+	Dismiss(id string) error
+	// StillEnded: agent id is here, ended, with no Claude running (not
+	// resumed or restarted since it was stopped for a move).
+	StillEnded(id string) bool
+	// HasSession: an agent of this deck, in any state, holds session.
+	HasSession(session string) bool
+	// Busy: an agent of this deck that isn't ended works in folder's
+	// repository (folder itself, a folder above or below it, another
+	// worktree of the same repository).
+	Busy(folder string) bool
+	// FolderKey is folder's repository (its git common folder), or the
+	// folder itself, resolved, outside one: handovers into folders with one
+	// key run one at a time.
+	FolderKey(folder string) string
+	// Land holds folder's repository (FolderKey) for a handover landing
+	// in it: no agent starts there, by any path, until release; ok false
+	// while another handover holds it.
+	Land(folder string) (release func(), ok bool)
+}
+
+// Leaving is an agent as it leaves this machine.
+type Leaving struct {
+	SessionID, Transcript, ProjectsDir string
+	Cwd, Title, AITitle, LastPrompt    string
+}
+
+// Arriving is a moved conversation to resume here.
+type Arriving struct {
+	SessionID, Transcript, Account  string
+	Cwd, Title, AITitle, LastPrompt string
+}
