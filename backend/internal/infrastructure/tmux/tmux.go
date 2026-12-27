@@ -21,6 +21,10 @@ import (
 // one's agents.
 var Socket = DefaultSocket
 
+// BinEnv names a tmux binary for a process under the test guard only (see
+// Bin): the end-to-end tests point it at their stub.
+const BinEnv = "AGENTSTERM_TMUX_BIN"
+
 // DefaultSocket is the tmux server's name when config.json doesn't set one.
 const DefaultSocket = "agentsterm"
 

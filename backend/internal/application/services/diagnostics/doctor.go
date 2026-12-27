@@ -103,6 +103,10 @@ func (d *Doctor) Checks(_ context.Context, _ doctorcheck.DoctorCheckQuery) ([]Ch
 	case e.Separate:
 		add(Check{Name: "at login", Detail: "not checked: AGENTSTERM_HOME is a data folder of its own, and the login item belongs to the main deck"})
 		add(Check{Name: "other apps", Detail: "test deck: not watching other apps (Orca, cmux, herdr, Codex, Claude sessions started elsewhere), so it never reaches a real session"})
+		if e.TestKeys != "" {
+			add(Check{Name: "keys", Level: Warn, Detail: "files in " + e.TestKeys + " (test deck): the CA's key, the Wi-Fi password and bot tokens are in plain 0600 files, not the Keychain",
+				Fix: "fine for a deck a test made; a real deck never keeps them there"})
+		}
 	case !e.Login.Registered:
 		add(Check{Name: "at login", Level: Warn, Detail: "not set up to start at login", Fix: "agentctl install"})
 	case e.Login.Note != "":
