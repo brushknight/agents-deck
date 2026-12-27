@@ -176,7 +176,7 @@ func machinesList() error {
 // back with another one after it was removed, or records naming another
 // one were refused.
 func printNote(name string, n node.MemberNote) {
-	if r := n.Returned; r != nil {
+	for _, r := range n.Returned {
 		fmt.Printf("%s came back with another CA, introduced by %s (%s)\n", name, r.By, noteWhen(r.At))
 	}
 	for _, c := range n.Conflicts {
