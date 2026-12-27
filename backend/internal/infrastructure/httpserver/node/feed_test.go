@@ -122,10 +122,10 @@ func TestFeedGoesToAMachineThatRestartsWithOne(t *testing.T) {
 	}))
 	t.Cleanup(ts.Close)
 	m, _ := feedSender(t, http.StatusNotFound)
-	if err := m.put(Machine{Name: "attic", Address: strings.TrimPrefix(ts.URL, "https://")}); err != nil {
+	if err := m.put(Machine{Name: "attic", Address: strings.TrimPrefix(ts.URL, "https://"), Cert: "x"}); err != nil {
 		t.Fatal(err)
 	}
-	m.peer("attic").client = ts.Client()
+	m.peer("attic").client, m.peer("attic").clientCert = ts.Client(), "x"
 	ctx := context.Background()
 	if err := m.beat(ctx, "attic"); err != nil {
 		t.Fatal(err)
@@ -172,10 +172,10 @@ func TestFeedGoesAgainToAMachineOnANewVersion(t *testing.T) {
 	}))
 	t.Cleanup(ts.Close)
 	m, _ := feedSender(t, http.StatusOK)
-	if err := m.put(Machine{Name: "attic", Address: strings.TrimPrefix(ts.URL, "https://")}); err != nil {
+	if err := m.put(Machine{Name: "attic", Address: strings.TrimPrefix(ts.URL, "https://"), Cert: "x"}); err != nil {
 		t.Fatal(err)
 	}
-	m.peer("attic").client = ts.Client()
+	m.peer("attic").client, m.peer("attic").clientCert = ts.Client(), "x"
 	ctx := context.Background()
 	push := func() int {
 		t.Helper()
