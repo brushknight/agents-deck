@@ -261,6 +261,9 @@ func (m *Manager) remotePath(name string) string {
 }
 
 func (m *Manager) saveRemote(name string, set *remoteSet) {
+	if m.Dir == "" {
+		return
+	}
 	_ = os.MkdirAll(filepath.Dir(m.remotePath(name)), 0o700)
 	_ = writeJSONFile(m.remotePath(name), set)
 }
