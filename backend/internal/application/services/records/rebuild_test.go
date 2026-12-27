@@ -273,3 +273,40 @@ func TestRetryWritesBackNoStaleTile(t *testing.T) {
 		t.Errorf("the tile moved to %+v is back at %+v after the retry", moved, s)
 	}
 }
+
+// A folder taken out after the failed write stays out after the retry.
+func TestRebuildRetryKeepsAFolderTakenOut(t *testing.T) {
+	old, oldTries := records.RebuildRetry, records.RebuildTries
+	records.RebuildRetry, records.RebuildTries = 10*time.Millisecond, 4
+	t.Cleanup(func() { records.RebuildRetry, records.RebuildTries = old, oldTries })
+	db, err := feeddb.Open(filepath.Join(t.TempDir(), feeddb.File))
+	must(t, err)
+	inner, err := feed.New(db, clock.New("studio", time.Now), time.Now)
+	must(t, err)
+	t.Cleanup(func() { _ = inner.Close() })
+	home := t.TempDir()
+	shop := filepath.Join(home, "shop")
+	must(t, os.Mkdir(shop, 0o700))
+	elem := "studio:" + shop
+	legacy := []replica.Entry{{Kind: replica.SetAdd, Collection: records.CollProjects, Key: "p1/folders", Elem: elem,
+		Stamp: clock.Timestamp{Wall: time.Now().UnixMilli() - 30, Node: "studio"}}}
+	if _, err := inner.Apply("evil", feed.Batch{Epoch: "e1", Upto: 1, Entries: legacy}); err != nil {
+		t.Fatal(err)
+	}
+	f := &flakyFeed{Feed: inner, fails: 1}
+	folders := records.OwnFolders{Home: home, IsDir: func(p string) bool { st, err := os.Stat(p); return err == nil && st.IsDir() }}
+	rebuild := func(l []replica.Entry) error { return records.RebuildOwn(f, "studio", folders, nil)(l) }
+	failed := false
+	inner.OnLegacy(func(l []replica.Entry) { failed = rebuild(l) != nil })
+	must(t, inner.UseSeals(testSealer("studio"), nil))
+	if !failed {
+		t.Fatal("the first write didn't fail")
+	}
+	must(t, inner.Do(feed.RemoveOp(records.CollProjects, "p1/folders", elem))) // the person takes it out now
+	records.RetryRebuild(context.Background(), inner.Legacy, rebuild)
+	got, err := inner.Members(records.CollProjects, "p1/folders")
+	must(t, err)
+	if len(got) != 0 {
+		t.Fatalf("the folder taken out is back after the retry: %v", got)
+	}
+}
