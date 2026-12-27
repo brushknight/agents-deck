@@ -72,7 +72,7 @@ func (m Member) Signed() []byte {
 // Errors a record can be refused with.
 var (
 	// ErrOtherCA: the name is a member already, with another CA. The record
-	// already kept stays.
+	// already kept stays: a record never changes a name's CA.
 	ErrOtherCA = errors.New("a member with this name has another CA")
 	// ErrFull: the list holds MaxMembers already.
 	ErrFull = errors.New("the member list is full")
@@ -111,7 +111,10 @@ func TooNew(m Member, now time.Time) bool {
 // Merge takes one record into the list. pinned is the CA fingerprint this
 // machine pins for that name, when it is linked with it ("" when not): an
 // added record that names another CA for a machine this one is linked with
-// is refused, whoever wrote it. Otherwise a new name is added. For a name
+// is refused, whoever wrote it. Otherwise a new name is added. An added
+// record that names another CA than the one listed for that name is
+// refused too (ErrOtherCA); only a fresh join's record undoes a removal,
+// with whatever CA it names. For a name
 // already listed, the member's own record wins over anyone else's (so every
 // machine linked with it ends up with the same one), except over a newer
 // record from a fresh join (Fresh: a removal between the two dates would
@@ -170,12 +173,10 @@ func Merge(list map[string]Member, in Member, pinned string) (changed bool, err 
 	case have.Self() && !in.Self() && have.CAFingerprint == in.CAFingerprint:
 		list[in.Name] = in // a fresh join's record, newer than the own one kept
 		return true, nil
-	case have.CAFingerprint != in.CAFingerprint && pinned == "" && have.Added.Before(in.Added):
-		// Not linked here: the later record wins (the machine was set up
-		// again with a new CA and added again).
-		list[in.Name] = in
-		return true, nil
 	case have.CAFingerprint != in.CAFingerprint:
+		// A record never changes a name's CA, linked or not, whoever wrote
+		// it: the first one kept stays. Otherwise any member could take
+		// over a name this machine isn't linked with.
 		return false, ErrOtherCA
 	case have.Added.Before(in.Added):
 		list[in.Name] = in
