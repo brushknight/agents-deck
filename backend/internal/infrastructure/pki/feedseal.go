@@ -52,6 +52,12 @@ type FeedSealer struct {
 	key  ed25519.PrivateKey
 	pub  ed25519.PublicKey
 	bind []byte
+	ca   *x509.Certificate // the CA that bound it, to check older bindings
+
+	// Under mu: bindings of this key checked against ca (a CA signature is
+	// new at every start, so seals made on an earlier start carry another).
+	mu    sync.Mutex
+	bound map[string]bool
 }
 
 // LoadFeedSealer reads this machine's feed key from ks, making it on first
@@ -78,7 +84,7 @@ func LoadFeedSealer(ks Keystore, ca *CA, name string) (*FeedSealer, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &FeedSealer{name: name, key: key, pub: pub, bind: bind}, nil
+	return &FeedSealer{name: name, key: key, pub: pub, bind: bind, ca: ca.Cert, bound: map[string]bool{}}, nil
 }
 
 // Name is the machine whose writes it seals.
@@ -95,10 +101,32 @@ func (s *FeedSealer) Seal(e *replica.Entry) {
 	}
 }
 
-// Current says whether seal is one this sealer makes: its key, bound by
-// the CA it has now.
+// Current says whether seal is one this sealer makes: its key, bound to
+// its name by the CA it has now. The binding need not be this start's:
+// the CA's signature differs at every start, and a seal made on an earlier
+// one is just as good while the CA is the same.
 func (s *FeedSealer) Current(seal *replica.Seal) bool {
-	return seal != nil && bytes.Equal(seal.Key, s.pub) && bytes.Equal(seal.Bind, s.bind)
+	if seal == nil || !bytes.Equal(seal.Key, s.pub) {
+		return false
+	}
+	if bytes.Equal(seal.Bind, s.bind) {
+		return true
+	}
+	if s.ca == nil {
+		return false
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	k := string(seal.Bind)
+	ok, seen := s.bound[k]
+	if !seen {
+		ok = Verify(s.ca, PurposeFeedKey, feedKeyBinding(s.name, s.pub), seal.Bind) == nil
+		if len(s.bound) >= maxFailedBindings {
+			clear(s.bound)
+		}
+		s.bound[k] = ok
+	}
+	return ok
 }
 
 func (s *FeedSealer) seal(msg []byte) *replica.Seal {

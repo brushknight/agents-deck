@@ -1050,7 +1050,9 @@ record, at most once every 5 minutes for each name.
 `feed.db` keeps which entries (and which removals of adds) were made on this machine, and a machine
 seals only those with its key: entries it wrote before it had a feed key (before it was in a
 workspace) are sealed when it gets one, and entries it sealed under a CA or key it no longer has
-(after `agentctl devices reset`) are sealed again; either way they go to every machine again, and a
+(after `agentctl devices reset`) are sealed again. A restart alone seals nothing again: the CA signs
+the key's binding afresh at every start, and a seal whose binding still checks against this machine's
+CA, for its name and key, counts as its own. Either way they go to every machine again, and a
 sealed copy of a write replaces an unsealed one. Entries kept from before an upgrade to this version
 (or changed by an older version since) have no such mark, whatever machine they name: one may have been
 forged in this machine's name by another member while no one checked. Of those in its own name, the
