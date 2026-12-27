@@ -155,6 +155,10 @@ type Admin struct {
 	// Workspace keeps the workspace settings on the shared feed; nil:
 	// config.json keeps them.
 	Workspace settingssvc.Workspace
+	// Placement keeps where new agents start (on the shared feed); nil:
+	// no workspace. Machines names its machines, this one first.
+	Placement settingssvc.Placement
+	Machines  func() []string
 	// FeedProblem: the shared feed can't be opened after the records went
 	// onto it (feedProblem in GET /admin/v1/system). The project list is
 	// then read from projects.json, and every change to it refused.

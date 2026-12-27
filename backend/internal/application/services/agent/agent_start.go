@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"path/filepath"
-	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -17,6 +16,7 @@ import (
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/in/commands/agentstart"
 	"github.com/brushknight/agents-deck/backend/internal/domain/access"
 	"github.com/brushknight/agents-deck/backend/internal/domain/model"
+	"github.com/brushknight/agents-deck/backend/internal/domain/placement"
 	"github.com/brushknight/agents-deck/backend/internal/domain/prompt"
 )
 
@@ -30,6 +30,12 @@ type StartParts struct {
 	// Machines is the workspace a start can go to another machine of
 	// (multi-node); nil: this machine is in no workspace.
 	Machines Machines
+	// Placement is the workspace's rules for where new agents of a project
+	// start (domain/placement); nil: none.
+	Placement func() placement.Rules
+	// Load is how many agents run on each machine, by name (this one's
+	// too); nil: not known, so all count as none.
+	Load func() map[string]int
 	// First sends a new agent here its first prompt as by's, once it is
 	// ready, after the start answered (a start with SendFirst); nil: no
 	// prompts here, so such a start keeps none.
@@ -100,7 +106,10 @@ type Started struct {
 	Prompted bool
 	// Machine is the other machine it runs on; "" for this one.
 	Machine string
-	lines   []bus.Line
+	// Why says why it started on that machine, when no machine was named
+	// for it (domain/placement); "" otherwise.
+	Why   string
+	lines []bus.Line
 }
 
 // Lines: one line once it tried to start an agent, none when it stopped
@@ -139,7 +148,7 @@ func (s *Starts) Start(ctx context.Context, c agentstart.AgentStartCommand) (Sta
 		}
 		first = string(t)
 	}
-	on, err := where(p, c)
+	on, why, err := where(p, c)
 	if err != nil {
 		return Started{}, err
 	}
@@ -148,7 +157,14 @@ func (s *Starts) Start(ctx context.Context, c agentstart.AgentStartCommand) (Sta
 		return Started{}, errGoesOn
 	}
 	if on.Name != "" {
-		return startOn(ctx, p, on, c, first)
+		out, err := startOn(ctx, p, on, c, first)
+		if why != "" && len(out.lines) > 0 {
+			out.lines[0].Detail += " (" + why + ")"
+		}
+		if err == nil {
+			out.Why = why
+		}
+		return out, err
 	}
 	if p.Starter == nil {
 		return Started{}, apperrors.With(apperrors.ErrUnavailable, "starting agents is not available on this service (demo mode)")
@@ -169,12 +185,15 @@ func (s *Starts) Start(ctx context.Context, c agentstart.AgentStartCommand) (Sta
 		id, err = p.Starter.Create(controller.CreateOpts{Dir: c.Folder, Title: c.Title, Tool: tool, Account: c.Account})
 	}
 	line := bus.Line{Action: "start agent", Status: statusOK, Detail: tool + " " + id}
+	if why != "" {
+		line.Detail += " (" + why + ")"
+	}
 	if err != nil {
 		line.Status = statusBadRequest
 		return Started{lines: []bus.Line{line}}, err
 	}
 	line.To = id
-	out := Started{ID: id, Tool: tool, Project: proj, Folder: folder, Prompt: first, lines: []bus.Line{line}}
+	out := Started{ID: id, Tool: tool, Project: proj, Folder: folder, Prompt: first, Why: why, lines: []bus.Line{line}}
 	if c.SendFirst && first != "" && p.First != nil {
 		p.First(id, first, c.Caller)
 		out.Prompt, out.Prompted = "", true
@@ -182,74 +201,87 @@ func (s *Starts) Start(ctx context.Context, c agentstart.AgentStartCommand) (Sta
 	return out, nil
 }
 
-// where is the other machine a start goes to: the one it names, else,
-// for a project with no folder here (or a folder it names on another
-// machine only), the first machine with one that can be reached now.
-// Zero: here. A project whose machines with a folder are all out of reach
-// is refused, naming them and since when.
-func where(p StartParts, c agentstart.AgentStartCommand) (Machine, error) {
+// where is the other machine a start goes to, and why when no machine
+// was named: the one the start names; else, for a project, the machine
+// the placement rules pick among those with the folder asked for (or any
+// of its folders), this one among them (domain/placement). Zero: here. A
+// project whose machines with a folder are all out of reach is refused,
+// naming them and since when. A start another machine sent runs here,
+// whatever the rules say: it never goes on to a third machine.
+func where(p StartParts, c agentstart.AgentStartCommand) (Machine, string, error) {
 	if c.Machine != "" {
 		if p.Machines == nil || p.Machines.Self() == "" {
-			return Machine{}, apperrors.With(apperrors.ErrMissing, "no machine called "+c.Machine+": this machine is in no workspace")
+			return Machine{}, "", apperrors.With(apperrors.ErrMissing, "no machine called "+c.Machine+": this machine is in no workspace")
 		}
 		if strings.EqualFold(c.Machine, p.Machines.Self()) {
-			return Machine{}, nil
+			return Machine{}, "", nil
 		}
 		m, ok := p.Machines.Where(c.Machine)
 		if !ok {
-			return Machine{}, apperrors.With(apperrors.ErrMissing, "no machine called "+c.Machine+" in this workspace: agentctl machines lists them")
+			return Machine{}, "", apperrors.With(apperrors.ErrMissing, "no machine called "+c.Machine+" in this workspace: agentctl machines lists them")
 		}
 		if m.Name == p.Machines.Self() {
-			return Machine{}, nil // this machine, by a tag the others give it
+			return Machine{}, "", nil // this machine, by a tag the others give it
 		}
-		return m, nil
+		return m, "", nil
 	}
 	if c.Project == "" || p.Projects == nil || p.Machines == nil || p.Machines.Self() == "" {
-		return Machine{}, nil
+		return Machine{}, "", nil
 	}
 	info, ok := p.Projects.FindProject(c.Project)
 	if !ok {
-		return Machine{}, nil // the start here says there is no such project
+		return Machine{}, "", nil // the start here says there is no such project
 	}
-	var on []string // the machines with the folder, or with any folder
-	if c.Folder != "" {
-		for _, f := range info.Folders {
-			if filepath.Clean(f) == filepath.Clean(c.Folder) {
-				return Machine{}, nil
-			}
-		}
-		for _, f := range info.Elsewhere {
-			if filepath.Clean(f.Folder) == filepath.Clean(c.Folder) && !slices.Contains(on, f.Machine) {
-				on = append(on, f.Machine)
-			}
-		}
-	} else if len(info.Folders) == 0 {
-		for _, f := range info.Elsewhere {
-			if !slices.Contains(on, f.Machine) {
-				on = append(on, f.Machine)
-			}
-		}
+	self := p.Machines.Self()
+	same := func(f string) bool { return c.Folder == "" || filepath.Clean(f) == filepath.Clean(c.Folder) }
+	var load map[string]int
+	if p.Load != nil {
+		load = p.Load()
 	}
-	var away []string
-	for _, name := range on {
-		m, ok := p.Machines.Where(name)
-		switch {
-		case !ok:
+	here := placement.Machine{Name: self, Self: true, Reachable: true, Agents: load[self]}
+	for _, f := range info.Folders {
+		here.Folder = here.Folder || same(f)
+	}
+	cands := []placement.Machine{here}
+	known := map[string]Machine{}
+	for _, f := range info.Elsewhere {
+		if !same(f.Folder) || f.Machine == self {
+			continue
+		}
+		if _, seen := known[f.Machine]; seen {
+			continue
+		}
+		m, ok := p.Machines.Where(f.Machine)
+		if !ok || m.Name == self {
 			continue // no longer in the workspace
-		case m.Reachable:
-			return m, nil
 		}
-		w := m.Name
-		if !m.AwaySince.IsZero() {
-			w += " since " + m.AwaySince.Local().Format("15:04")
+		known[m.Name] = m
+		cands = append(cands, placement.Machine{Name: m.Name, Reachable: m.Reachable, AwaySince: m.AwaySince, Folder: true, Agents: load[m.Name]})
+	}
+	if c.Caller.FromMachine {
+		// Sent by another machine: here, whatever the rules say; a project
+		// with a folder only on other machines is refused (never sent on).
+		if !here.Folder && len(cands) > 1 {
+			return Machine{}, "", errGoesOn
 		}
-		away = append(away, w)
+		return Machine{}, "", nil
 	}
-	if len(away) > 0 {
-		return Machine{}, apperrors.Refuse(statusUnavailable, info.Name+" has no folder on this machine, and the machines with one are out of reach ("+
-			strings.Join(away, ", ")+"), so no agent was started. Start it again when one is back")
+	var rules placement.Rules
+	if p.Placement != nil {
+		rules = p.Placement()
 	}
-	return Machine{}, nil
+	choice, err := placement.Choose(info.Name, info.Tags, rules, cands)
+	if err != nil {
+		var r *placement.Refused
+		if errors.As(err, &r) {
+			return Machine{}, "", apperrors.Refuse(statusUnavailable, r.Error())
+		}
+		return Machine{}, "", err
+	}
+	if choice.Machine == "" || choice.Self {
+		return Machine{}, choice.Why, nil
+	}
+	return known[choice.Machine], choice.Why, nil
 }
 
 // startOn starts the agent on machine m: the same start, sent there with

@@ -177,6 +177,9 @@ func (s deckCalls) call(d devices.Device, m bus.Message, body any) (int, []byte)
 				if r.Machine != "" {
 					out["machine"], note = r.Machine, note+" on "+r.Machine
 				}
+				if r.Why != "" {
+					out["why"], note = r.Why, note+" ("+r.Why+")"
+				}
 				return http.StatusAccepted, out, note
 			})
 	case sessionsrestore.SessionsRestoreCommand:
