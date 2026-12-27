@@ -12,6 +12,7 @@
 package handover
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"path"
@@ -157,4 +158,18 @@ func ProjectDir(cwd string) string {
 		}
 	}
 	return b.String()
+}
+
+type busyKey struct{}
+
+// WithBusy gives ctx a check git work runs before each step: true stops
+// it (an agent of this deck got into the folder's repository).
+func WithBusy(ctx context.Context, busy func() bool) context.Context {
+	return context.WithValue(ctx, busyKey{}, busy)
+}
+
+// Busy is ctx's check (WithBusy); false when it has none.
+func Busy(ctx context.Context) bool {
+	f, _ := ctx.Value(busyKey{}).(func() bool)
+	return f != nil && f()
 }

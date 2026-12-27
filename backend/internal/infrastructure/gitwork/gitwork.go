@@ -165,18 +165,27 @@ func programKey(key string) bool {
 
 // syncer runs git on the real repository of the folder it syncs.
 type syncer struct {
-	r      reader
-	dir    string
-	tmp    string // an empty HOME
-	env    []string
-	url    string // origin's URL, read once
-	common string
-	rd     repoDirs
-	empty  string // the empty tree's id: every run's --attr-source
+	r   reader
+	dir string
+	tmp string // an empty HOME
+	env []string
+	// treeEnv runs git on a git folder of the sync's own (gd), with the
+	// repository's objects and index: every run that reads or writes the
+	// folder's files. Its config is the checked one and it has no
+	// info/attributes, so nothing in the repository's git folder, even
+	// changed and changed back within one run, names a program for those.
+	treeEnv []string
+	gd      string
+	url     string // origin's URL, read once
+	common  string
+	rd      repoDirs
+	empty   string // the empty tree's id: every run's --attr-source
 	// seen is what the checked files held (nil: absent): config,
 	// config.worktree, info/attributes. Each git run is checked against
 	// it before and after; changed is set at the first difference.
 	seen    map[string][]byte
+	busy    bool        // an agent of this deck got into the repository: git stopped
+	dot     os.FileInfo // <top>/.git as checked: a folder must stay the same folder
 	changed bool
 }
 
@@ -184,14 +193,26 @@ type syncer struct {
 // were checked.
 var errChanged = errors.New("the repository's config changed while the folder was being synced")
 
+// errBusy: an agent of this deck started in the repository during the sync.
+var errBusy = errors.New("an agent here started working in the repository")
+
 // watched are the files whose change stops a sync.
-func watched(rd repoDirs) [][2]string {
-	return [][2]string{{rd.common, "config"}, {rd.gitDir, "config.worktree"}, {rd.gitDir, filepath.Join("info", "attributes")}, {rd.common, filepath.Join("info", "attributes")}}
+func watched(rd repoDirs, gd string) [][2]string {
+	if gd != "" { // the sync's own git folder too
+		return append(watched(rd, ""), [2]string{gd, "config"}, [2]string{gd, filepath.Join("info", "attributes")})
+	}
+	return [][2]string{{rd.common, "config"}, {rd.gitDir, "config.worktree"}, {rd.gitDir, "commondir"}, {rd.top, ".git"}, {rd.gitDir, filepath.Join("info", "attributes")}, {rd.common, filepath.Join("info", "attributes")}}
 }
 
-func snapshot(rd repoDirs) map[string][]byte {
+func snapshot(rd repoDirs, gd string) map[string][]byte {
 	out := map[string][]byte{}
-	for _, f := range watched(rd) {
+	for _, f := range watched(rd, gd) {
+		if f[1] == ".git" {
+			if st, err := os.Lstat(filepath.Join(f[0], f[1])); err == nil && st.IsDir() {
+				out[filepath.Join(f[0], f[1])] = []byte("\x00folder") // its identity: syncer.dot
+				continue
+			}
+		}
 		b, err := readFile(f[0], f[1], maxConfig)
 		if err != nil && !errors.Is(err, os.ErrNotExist) {
 			b = []byte("\x00unreadable: " + err.Error())
@@ -206,7 +227,14 @@ func (s *syncer) same() bool {
 	if s.changed {
 		return false
 	}
-	now := snapshot(s.rd)
+	now := snapshot(s.rd, s.gd)
+	if s.dot != nil {
+		st, err := os.Lstat(filepath.Join(s.rd.top, ".git"))
+		if err != nil || !os.SameFile(st, s.dot) {
+			s.changed = true
+			return false
+		}
+	}
 	for k, v := range s.seen {
 		if string(now[k]) != string(v) || (now[k] == nil) != (v == nil) {
 			s.changed = true
@@ -262,7 +290,10 @@ func newSyncer(ctx context.Context, folder string) (*syncer, bool, error) {
 	if err != nil {
 		return nil, true, err
 	}
-	s := &syncer{r: r, dir: root, tmp: tmp, common: rd.common, rd: rd, seen: snapshot(rd)}
+	s := &syncer{r: r, dir: root, tmp: tmp, common: rd.common, rd: rd, seen: snapshot(rd, "")}
+	if st, err := os.Lstat(filepath.Join(rd.top, ".git")); err == nil && st.IsDir() {
+		s.dot = st
+	}
 	if err := os.MkdirAll(filepath.Join(tmp, "home"), 0o700); err != nil {
 		s.close()
 		return nil, true, err
@@ -301,10 +332,29 @@ func newSyncer(ctx context.Context, folder string) (*syncer, bool, error) {
 		}
 	}
 	s.url = conf["remote.origin.url"]
-	s.env = append(r.bareEnv(tmp), "GIT_CONFIG_COUNT="+strconv.Itoa(len(syncFixed)))
-	for i, p := range syncFixed {
-		s.env = append(s.env, fmt.Sprintf("GIT_CONFIG_KEY_%d=%s", i, p[0]), fmt.Sprintf("GIT_CONFIG_VALUE_%d=%s", i, p[1]))
+	if conf["core.sparsecheckout"] == "true" || conf["core.splitindex"] == "true" {
+		s.close()
+		return nil, true, errors.New("the folder is a sparse checkout or has a split index, which Sync doesn't handle")
 	}
+	if err := s.privateDir(conf); err != nil {
+		s.close()
+		return nil, true, err
+	}
+	for k, v := range snapshot(rd, s.gd) {
+		if _, ok := s.seen[k]; !ok { // the sync's own git folder's files
+			s.seen[k] = v
+		}
+	}
+	fixed := []string{"GIT_CONFIG_COUNT=" + strconv.Itoa(len(syncFixed))}
+	for i, p := range syncFixed {
+		fixed = append(fixed, fmt.Sprintf("GIT_CONFIG_KEY_%d=%s", i, p[0]), fmt.Sprintf("GIT_CONFIG_VALUE_%d=%s", i, p[1]))
+	}
+	// The repository as checked, pinned: no run finds it again from the
+	// folder, so a .git file or commondir pointed elsewhere later changes
+	// nothing git reads (and stops the sync: both are watched).
+	s.env = append(append(r.bareEnv(tmp), "GIT_DIR="+rd.gitDir, "GIT_COMMON_DIR="+rd.common, "GIT_WORK_TREE="+rd.top), fixed...)
+	s.treeEnv = append(append(r.bareEnv(tmp), "GIT_DIR="+s.gd, "GIT_OBJECT_DIRECTORY="+filepath.Join(rd.common, "objects"),
+		"GIT_INDEX_FILE="+filepath.Join(rd.gitDir, "index"), "GIT_WORK_TREE="+rd.top), fixed...)
 	empty, err := r.exec(ctx, root, s.env, 256, "hash-object", "-t", "tree", os.DevNull)
 	if s.empty = strings.TrimSpace(string(empty)); err != nil || !isHash(s.empty, "sha1") && !isHash(s.empty, "sha256") {
 		s.close()
@@ -319,12 +369,68 @@ func newSyncer(ctx context.Context, folder string) (*syncer, bool, error) {
 
 func (s *syncer) close() { _ = os.RemoveAll(s.tmp) }
 
+// treeKeys are the checked config's keys the sync's own git folder takes:
+// how files are written out, and the object format. None runs a program.
+var treeKeys = []string{"core.repositoryformatversion", "extensions.objectformat", "core.filemode", "core.symlinks",
+	"core.ignorecase", "core.precomposeunicode", "core.autocrlf", "core.eol", "core.safecrlf", "core.checkstat",
+	"core.trustctime", "core.protecthfs", "core.protectntfs"}
+
+// privateDir makes the sync's own git folder: HEAD (set before each run),
+// an empty refs folder and treeKeys of the checked config.
+func (s *syncer) privateDir(conf map[string]string) error {
+	s.gd = filepath.Join(s.tmp, "gd")
+	if err := os.MkdirAll(filepath.Join(s.gd, "refs"), 0o700); err != nil {
+		return err
+	}
+	var b strings.Builder
+	for _, k := range treeKeys {
+		v, ok := conf[k]
+		if !ok {
+			continue
+		}
+		sec, name, _ := strings.Cut(k, ".")
+		v = strings.NewReplacer("\\", "\\\\", "\"", "\\\"", "\n", "").Replace(v)
+		fmt.Fprintf(&b, "[%s]\n\t%s = \"%s\"\n", sec, name, v)
+	}
+	return os.WriteFile(filepath.Join(s.gd, "config"), []byte(b.String()), 0o600)
+}
+
+// tree runs git on the folder's files from the sync's own git folder,
+// HEAD there at head (the commit the folder is on; "" for none yet).
+func (s *syncer) tree(ctx context.Context, head string, args ...string) (string, error) {
+	if !s.same() {
+		return "", errChanged
+	}
+	if handover.Busy(ctx) {
+		s.busy = true
+		return "", errBusy
+	}
+	ref := head
+	if head == "" {
+		ref = "ref: refs/heads/none"
+	}
+	if err := os.WriteFile(filepath.Join(s.gd, "HEAD"), []byte(ref+"\n"), 0o600); err != nil {
+		return "", err
+	}
+	r := s.r
+	r.Timeout = quick
+	out, err := r.exec(ctx, s.dir, s.treeEnv, 1<<20, append([]string{"--no-lazy-fetch", "--attr-source=" + s.empty}, args...)...)
+	if !s.same() {
+		return "", errChanged
+	}
+	return strings.TrimSpace(string(out)), err
+}
+
 // git runs git in the folder; the output trimmed. Attributes come from
 // the empty tree (no .gitattributes picks a filter or driver), and nothing
 // runs once the watched files changed: checked before and after each run.
 func (s *syncer) git(ctx context.Context, limit time.Duration, args ...string) (string, error) {
 	if !s.same() {
 		return "", errChanged
+	}
+	if handover.Busy(ctx) {
+		s.busy = true
+		return "", errBusy
 	}
 	r := s.r
 	r.Timeout = limit
@@ -342,10 +448,14 @@ func (s *syncer) last(ctx context.Context, args ...string) error {
 	if !s.same() {
 		return errChanged
 	}
+	if handover.Busy(ctx) {
+		s.busy = true
+		return errBusy
+	}
 	r := s.r
 	r.Timeout = quick
 	_, err := r.exec(ctx, s.dir, s.env, 1<<20, append([]string{"--no-lazy-fetch", "--attr-source=" + s.empty}, args...)...)
-	s.seen = snapshot(s.rd)
+	s.seen = snapshot(s.rd, s.gd)
 	return err
 }
 
@@ -386,6 +496,8 @@ func Sync(ctx context.Context, folder string, w handover.Work, from string) stri
 	left := func(why string) string {
 		if s != nil && s.changed {
 			why = errChanged.Error() + " (something else wrote to it), and git stopped"
+		} else if s != nil && s.busy {
+			why = errBusy.Error() + ", and git stopped"
 		}
 		return why + ", so it was left as it is: the agent's work is on " + where + " (from " + from + ")"
 	}
@@ -425,7 +537,11 @@ func Sync(ctx context.Context, folder string, w handover.Work, from string) stri
 		}
 		return ""
 	}
-	if status, err := s.git(ctx, quick, "status", "--porcelain", "--untracked-files=no"); err != nil || status != "" {
+	// Runs on the repository's own git folder only read or move refs and
+	// fetch; every run that reads or writes the folder's files is a tree
+	// run, on the sync's own git folder.
+	head, _ := s.git(ctx, quick, "rev-parse", "--verify", "--quiet", "HEAD")
+	if status, err := s.tree(ctx, head, "status", "--porcelain", "--untracked-files=no"); err != nil || status != "" {
 		return left("the folder here has changes of its own")
 	}
 	if !has() {
@@ -436,18 +552,29 @@ func Sync(ctx context.Context, folder string, w handover.Work, from string) stri
 			return left("the commit isn't here even after git fetch (is it pushed?)")
 		}
 	}
-	head, _ := s.git(ctx, quick, "rev-parse", "HEAD")
 	cur, _ := s.git(ctx, quick, "symbolic-ref", "--short", "-q", "HEAD")
 	behind := func(rev string) bool {
 		_, err := s.git(ctx, quick, "merge-base", "--is-ancestor", rev, w.Commit)
 		return err == nil
 	}
-	ff := func() string {
-		if head, _ := s.git(ctx, quick, "rev-parse", "HEAD"); head == w.Commit {
-			return ""
+	msg := "agents deck: handover from " + from
+	// move puts the folder's files on the commit (a two-way merge from
+	// head, which keeps nothing of its own: the folder is clean), then ref
+	// on it, from old ("" while it doesn't exist): put back when the ref
+	// moved meanwhile.
+	move := func(ref, old string) string {
+		args := []string{"read-tree", "-m", "-u", w.Commit}
+		if head != "" {
+			args = []string{"read-tree", "-m", "-u", head, w.Commit}
 		}
-		if _, err := s.git(ctx, quick, "merge", "--ff-only", "--quiet", w.Commit); err != nil {
-			return "git merge --ff-only failed (" + err.Error() + ")"
+		if _, err := s.tree(ctx, head, args...); err != nil {
+			return "git read-tree failed (" + err.Error() + ")"
+		}
+		if _, err := s.git(ctx, quick, "update-ref", "-m", msg, ref, w.Commit, old); err != nil {
+			if head != "" {
+				_, _ = s.tree(ctx, w.Commit, "read-tree", "-m", "-u", w.Commit, head)
+			}
+			return "git update-ref failed (" + err.Error() + ")"
 		}
 		return ""
 	}
@@ -457,10 +584,13 @@ func Sync(ctx context.Context, folder string, w handover.Work, from string) stri
 			return left("the agent's folder wasn't on a branch there")
 		}
 	case cur == w.Branch:
+		if head == w.Commit {
+			break
+		}
 		if !behind("HEAD") {
 			return left("branch " + w.Branch + " here can't fast-forward to it")
 		}
-		if why := ff(); why != "" {
+		if why := move("refs/heads/"+w.Branch, head); why != "" {
 			return left(why)
 		}
 	default:
@@ -469,11 +599,17 @@ func Sync(ctx context.Context, folder string, w handover.Work, from string) stri
 			if !behind("refs/heads/" + w.Branch) {
 				return left("branch " + w.Branch + " here can't fast-forward to it")
 			}
-			if _, err := s.git(ctx, quick, "switch", "--quiet", w.Branch); err != nil {
-				return left("git switch failed (" + err.Error() + ")")
+			if local != w.Commit {
+				if why := move("refs/heads/"+w.Branch, local); why != "" {
+					return left(why)
+				}
+			} else if head != w.Commit {
+				if _, err := s.tree(ctx, head, append([]string{"read-tree", "-m", "-u"}, nonEmpty(head, w.Commit)...)...); err != nil {
+					return left("git read-tree failed (" + err.Error() + ")")
+				}
 			}
-			if why := ff(); why != "" {
-				return left(why)
+			if _, err := s.git(ctx, quick, "symbolic-ref", "-m", msg, "HEAD", "refs/heads/"+w.Branch); err != nil {
+				return left("git symbolic-ref failed (" + err.Error() + ")")
 			}
 			break
 		}
@@ -486,14 +622,31 @@ func Sync(ctx context.Context, folder string, w handover.Work, from string) stri
 		if remote != w.Commit {
 			return left("there is no branch " + w.Branch + " here, and origin's isn't at that commit")
 		}
-		if err := s.last(ctx, "switch", "--quiet", "-c", w.Branch, "--track", "origin/"+w.Branch); err != nil {
-			return left("git switch failed (" + err.Error() + ")")
+		if why := move("refs/heads/"+w.Branch, ""); why != "" {
+			return left(why)
+		}
+		if _, err := s.git(ctx, quick, "symbolic-ref", "-m", msg, "HEAD", "refs/heads/"+w.Branch); err != nil {
+			return left("git symbolic-ref failed (" + err.Error() + ")")
+		}
+		if err := s.last(ctx, "branch", "--quiet", "--set-upstream-to=origin/"+w.Branch, w.Branch); err != nil {
+			return left("git branch --set-upstream-to failed (" + err.Error() + ")")
 		}
 	}
 	if !s.same() {
 		return left("")
 	}
 	return "the folder here is on " + where + ", as it was on " + from
+}
+
+// nonEmpty is the revisions given that aren't "".
+func nonEmpty(revs ...string) []string {
+	var out []string
+	for _, r := range revs {
+		if r != "" {
+			out = append(out, r)
+		}
+	}
+	return out
 }
 
 // Git is this package as the agent service asks for it (agent.GitWork).

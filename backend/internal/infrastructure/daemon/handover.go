@@ -50,7 +50,7 @@ func (d *Daemon) Arrive(a controller.Arriving) (string, error) {
 			acc = x
 		}
 	}
-	return l.StartResumed(a.SessionID, a.Cwd, a.Title, a.AITitle, a.LastPrompt, launcher.Account(acc), a.Transcript)
+	return l.StartArrived(a.SessionID, a.Cwd, a.Title, a.AITitle, a.LastPrompt, launcher.Account(acc), a.Transcript)
 }
 
 type errNoAccount string
@@ -88,6 +88,12 @@ func (d *Daemon) Busy(folder string) bool {
 		}
 	}
 	return false
+}
+
+// Land holds folder's repository for a handover landing in it: no agent
+// starts there until release (ok false: another handover holds it).
+func (d *Daemon) Land(folder string) (release func(), ok bool) {
+	return d.lifecycle().Landing.Hold(d.FolderKey(folder))
 }
 
 // FolderKey is folder's git common folder, or the folder resolved outside

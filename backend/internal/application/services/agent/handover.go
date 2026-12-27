@@ -103,7 +103,6 @@ type Moves struct {
 	mu       sync.Mutex
 	exported map[string]exported
 	arriving map[string]bool // sessions being written here now
-	folders  map[string]bool // folder keys (Mover.FolderKey) a handover is putting an agent in now
 }
 
 type exported struct {
@@ -120,7 +119,7 @@ const exportFor = 10 * time.Minute
 
 // NewMoves is the moves over the parts parts gives when one runs.
 func NewMoves(parts func() MoveParts) *Moves {
-	return &Moves{parts: parts, exported: map[string]exported{}, arriving: map[string]bool{}, folders: map[string]bool{}}
+	return &Moves{parts: parts, exported: map[string]exported{}, arriving: map[string]bool{}}
 }
 
 // RegisterMoveCalls puts the calls another machine sends on b (export,
@@ -428,23 +427,20 @@ func (m *Moves) Here(ctx context.Context, c agenthandover.MoveHereCommand) (Move
 	}
 	// From here until the agent runs, the folder's repository is this
 	// handover's alone, and no agent of this deck may work in it.
-	key := p.Mover.FolderKey(folder)
-	m.mu.Lock()
-	if m.folders[key] {
-		m.mu.Unlock()
+	release, ok := p.Mover.Land(folder)
+	if !ok {
 		undo()
 		return Moved{}, apperrors.Refuse(409, "another handover is putting an agent in "+folder+" now"+stays)
 	}
-	m.folders[key] = true
-	m.mu.Unlock()
-	defer func() { m.mu.Lock(); delete(m.folders, key); m.mu.Unlock() }()
+	defer release()
 	if state.Busy(folder) {
 		undo()
 		return Moved{}, apperrors.Refuse(409, "an agent here is working in "+folder+" now: stop it first, or give another folder"+stays)
 	}
 	work := ""
 	if p.Work != nil {
-		work = p.Work.Sync(ctx, folder, mf.Work, from)
+		// Checked again before each git run: git stops if an agent got in.
+		work = p.Work.Sync(handover.WithBusy(ctx, func() bool { return state.Busy(folder) }), folder, mf.Work, from)
 	}
 	id, err := p.Mover.Arrive(controller.Arriving{SessionID: mf.SessionID, Transcript: transcript, Account: account, Cwd: folder,
 		Title: clean(mf.Title, ""), AITitle: clean(mf.AITitle, ""), LastPrompt: clean(mf.LastPrompt, "")})

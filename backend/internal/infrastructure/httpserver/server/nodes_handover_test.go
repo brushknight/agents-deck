@@ -28,6 +28,7 @@ type moveCtl struct {
 	cwd      string // the agent's folder (the leaving side)
 	session  string
 
+	landing   agentsvc.Landing
 	hmu       sync.Mutex
 	stopped   []string
 	arrived   []controller.Arriving
@@ -82,6 +83,9 @@ func (c *moveCtl) HasSession(session string) bool {
 func (c *moveCtl) Busy(string) bool { return false }
 
 func (c *moveCtl) FolderKey(f string) string { return f }
+func (c *moveCtl) Land(f string) (func(), bool) {
+	return c.landing.Hold(f)
+}
 
 func (c *moveCtl) Dismiss(id string) error {
 	c.hmu.Lock()

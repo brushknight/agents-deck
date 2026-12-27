@@ -36,6 +36,8 @@ func (d *Daemon) lifecycle() *agentsvc.Lifecycle {
 	d.lifeOnce.Do(func() {
 		d.life = &agentsvc.Lifecycle{
 			Store:       d.Store,
+			Landing:     &d.landing,
+			FolderKey:   d.FolderKey,
 			Locks:       &d.agents,
 			Server:      tmuxServer{},
 			Commands:    commands{d},

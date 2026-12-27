@@ -13,7 +13,12 @@ import (
 	"github.com/brushknight/agents-deck/backend/internal/domain/handover"
 )
 
-type p9mover struct{ dismissed []string }
+type p9mover struct {
+	dismissed []string
+	landing   Landing
+}
+
+func (m *p9mover) Land(f string) (func(), bool) { return m.landing.Hold(f) }
 
 func (m *p9mover) Leaving(string) (controller.Leaving, error) {
 	return controller.Leaving{SessionID: "0f6c1e2a-aaaa", Transcript: "/p/x/0f6c1e2a-aaaa.jsonl", ProjectsDir: "/p", Cwd: "/w/shop"}, nil

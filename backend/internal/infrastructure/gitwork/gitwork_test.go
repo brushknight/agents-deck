@@ -130,6 +130,22 @@ func TestSyncOnlyFastForwards(t *testing.T) {
 		git(t, b, "rev-parse", "HEAD") != pushed {
 		t.Errorf("a new branch at origin's: %s", s)
 	}
+	if up := git(t, b, "rev-parse", "--abbrev-ref", "feat@{upstream}"); up != "origin/feat" {
+		t.Errorf("the new branch's upstream: %q", up)
+	}
+	if st := git(t, b, "status", "--porcelain"); st != "" {
+		t.Errorf("the folder after the move: %q", st)
+	}
+	// An existing branch here, behind: checked out and moved on.
+	git(t, b, "switch", "--quiet", "main")
+	git(t, b, "update-ref", "refs/heads/feat", pushed+"~1")
+	if s := Sync(ctx, b, handover.Work{Branch: "feat", Commit: pushed}, "attic"); !strings.Contains(s, "is on feat") ||
+		git(t, b, "rev-parse", "HEAD") != pushed || git(t, b, "symbolic-ref", "--short", "HEAD") != "feat" {
+		t.Errorf("a branch here behind: %s", s)
+	}
+	if st := git(t, b, "status", "--porcelain"); st != "" {
+		t.Errorf("the folder after the move: %q", st)
+	}
 	git(t, b, "switch", "--quiet", "--detach", "main")
 	if s := Sync(ctx, b, handover.Work{Commit: pushed}, "attic"); !strings.Contains(s, "wasn't on a branch") {
 		t.Errorf("detached: %s", s)

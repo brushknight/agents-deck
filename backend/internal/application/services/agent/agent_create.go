@@ -26,6 +26,9 @@ func (d *Lifecycle) Create(o controller.CreateOpts) (string, error) {
 	if st, err := os.Stat(abs); err != nil || !st.IsDir() {
 		return "", fmt.Errorf("not a directory: %s", abs)
 	}
+	if err := d.landing(abs); err != nil {
+		return "", err
+	}
 	if tool == "" {
 		tool = "claude"
 	}

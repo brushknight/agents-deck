@@ -59,7 +59,8 @@ type Config struct {
 }
 
 type Daemon struct {
-	Store *store.Store
+	landing agentsvc.Landing // repositories handovers are landing in (handover.go)
+	Store   *store.Store
 	// Deck is the state the screens show (readmodel/deck): agent titles
 	// are kept apart from it, and the tmux headers draw it. nil: the
 	// store's agents with no other source.

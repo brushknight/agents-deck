@@ -240,6 +240,10 @@ type Mover interface {
 	// folder itself, resolved, outside one: handovers into folders with one
 	// key run one at a time.
 	FolderKey(folder string) string
+	// Land holds folder's repository (FolderKey) for a handover landing
+	// in it: no agent starts there, by any path, until release; ok false
+	// while another handover holds it.
+	Land(folder string) (release func(), ok bool)
 }
 
 // Leaving is an agent as it leaves this machine.

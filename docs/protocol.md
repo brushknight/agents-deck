@@ -999,8 +999,21 @@ never waits for one out of reach:
    after `git fetch`. The fetch goes only to origin's URL, read once, over https or ssh. Nothing
    changes when the folder has changes of its own, or when the move can't be done: the answer says
    where the work is. git runs with no system or global config, an empty HOME, no hooks and
-   attributes from the empty tree (no `.gitattributes` picks a filter or driver), and stops when the
-   repository's config or attributes change between its runs. A
+   attributes from the empty tree (no `.gitattributes` picks a filter or driver), on the repository
+   found at the check: its git folder, common folder and work tree are given to every run, so a
+   `.git` file or `commondir` pointed elsewhere later changes nothing git reads. The runs that read
+   or write the folder's files (status, and the checkout itself, by `git read-tree`) use a private
+   git folder with the repository's objects and index but none of its config or
+   `info/attributes`; the runs on the repository's own git folder only read or move refs, fetch and
+   set the new branch's upstream. git stops when the repository's config, attributes, `.git` or
+   `commondir` change between its runs. While the folder is put in place, its repository is held:
+   no agent starts there on this machine, by any path (start, resume, restore, restart, or a start
+   another machine asks for), with "a handover is landing in this repository: try again in a
+   minute"; auto-restore tries such an agent again later. Before every git run the handover checks
+   again that no agent of this deck works in the repository. What this doesn't stop: a process
+   outside the deck that changes the repository's config and attributes and changes them back
+   within one of the runs on its own git folder. Such a process already runs as the user, with
+   their power over the folder, so the deck accepts that. A
    repository whose own config names a program (filters, diff or merge drivers, upload or receive
    pack, credential helpers, `core.sshCommand`, `core.fsmonitor`, `core.hooksPath`, includes, URL
    rewrites, `protocol.*`) or that has `.git/info/attributes` isn't touched. On the machine the agent
