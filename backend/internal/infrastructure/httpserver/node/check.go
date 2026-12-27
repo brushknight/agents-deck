@@ -45,7 +45,7 @@ func (m *Manager) Check(ctx context.Context, address, code string) (Checked, err
 	defer probe.CloseIdleConnections()
 	resp, err := get(ctx, probe, "https://"+addr+"/node/v1/ca", &ca)
 	if err != nil {
-		return Checked{}, fmt.Errorf("can't reach %s: %w", addr, err)
+		return Checked{}, reachErr(addr, err)
 	}
 	theirCA, err := parseCert([]byte(ca.CA))
 	if err != nil {

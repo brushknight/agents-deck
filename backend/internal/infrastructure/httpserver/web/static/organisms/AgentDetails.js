@@ -336,7 +336,7 @@ function build(p, body, self) {
       petBtn.setAttribute('aria-label', petBtn.title);
     } else setSprite(spr, poseOf(x), x.tool, x.hat, { bubble: false });
     const remote = remoteOf(x);
-    const gone = remote && awayOf(x) && !!q.away;
+    const gone = remote && awayOf(x); // grey from the agent alone; the word is text only
     put(meta, remote ? [MachineLetter({ name: x.machine, color: x.machineColor || 0, off: gone, size: 'sm' }).el, ` ${x.machine} · `] : null,
       TOOL_NAMES[x.tool] || x.tool || '', x.account ? [' · ', acctSwatch(x.account), x.account.name] : null,
       x.branch ? h('span', { class: 'dimx' }, ` · ${x.branch}`) : null);
@@ -344,7 +344,7 @@ function build(p, body, self) {
     const st = { running: 'working', waiting: 'needs you', error: 'error', idle: x.unseen ? 'hungry' : 'idle', starting: 'starting', exited: 'ended' }[x.status] || x.status;
     // Its machine out of reach: the away word stands for the status (what it
     // asks is still below); the machine's name is on the line above.
-    tag.textContent = `${gone ? q.away : st}${since ? ` · ${since}` : ''}`;
+    tag.textContent = `${gone && q.away ? q.away : st}${since ? ` · ${since}` : ''}`;
     tag.className = `abtag${!gone && (['running', 'waiting', 'error'].includes(x.status) || x.unseen) ? '' : ' off'}`;
     const s2 = x.aiTitle && x.aiTitle !== agentName(x) ? x.aiTitle : '';
     sum.textContent = s2;

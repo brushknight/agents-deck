@@ -378,7 +378,7 @@ func (m *Manager) Join(ctx context.Context, address, code string) (Machine, erro
 	}}}
 	resp, err := get(ctx, probe, base+"/node/v1/ca", &ca)
 	if err != nil {
-		return Machine{}, fmt.Errorf("can't reach %s: %w", addr, err)
+		return Machine{}, reachErr(addr, err)
 	}
 	theirCA, err := parseCert([]byte(ca.CA))
 	if err != nil {

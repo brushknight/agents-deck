@@ -29,9 +29,37 @@ export const machineOf = (a, ms) => a.machine || ms?.name || '';
 // the service's word (words.away), never one of the page's own.
 export const awayWord = (ms) => ms?.words?.away || '';
 
-// inWorkspace: this machine is in a workspace with others: it knows other
-// machines. Then it has a workspace to leave rather than one to join.
-export const inWorkspace = (ms) => (ms?.machines || []).length > 0;
+// inWorkspace: this machine is in a workspace with others: it is linked
+// with another machine, or an introduction to one is under way (a member
+// it is joining, or one introduced to it). Then it has a workspace to
+// leave rather than one to join. A member only on another machine's list
+// doesn't count: that list can outlive a leave.
+export const inWorkspace = (ms) => (ms?.machines || []).length > 0
+  || (ms?.members || []).some((x) => x.state === 'joining' || x.state === 'expected');
+
+// rttText: a machine's round trip as the list says it ("38 ms"), or ""
+// when the service sent no rttMs: it sends none before a heartbeat
+// measured it, nor for 0 ms, so the list claims no time it doesn't know.
+export const rttText = (m) => (m?.rttMs > 0 ? `${m.rttMs} ms` : '');
+
+// memberNotes: what this machine saw about a machine's CA, newest last,
+// with the command that settles it ({ text, cmd }; cmd "" when there is
+// nothing to run). when(iso) words a time. From the row's returned,
+// conflicts and disputed (GET /admin/v1/machines).
+export function memberNotes(row, when = (iso) => iso) {
+  const out = [];
+  const name = row?.name || '';
+  for (const r of row?.returned || []) {
+    out.push({ text: `${name} came back with another CA, introduced by ${r.by} (${when(r.at)}). If you didn't set it up again, take it out:`, cmd: `agentctl machines remove ${name}` });
+  }
+  if (row?.disputed) {
+    out.push({ text: `${name} was offered with two CAs (${when(row.disputed)}): what is written in its name is left out until you keep one. Its CA is on the first line of agentctl machines there; then here:`, cmd: `agentctl machines resolve ${name} --ca <fingerprint>` });
+  }
+  for (const c of row?.conflicts || []) {
+    out.push({ text: `${c.by} sent a record with another CA for ${name} (${fpShort(c.caFingerprint)}), refused (${when(c.at)}). Nothing to do unless ${name} really has a new CA: then remove it and invite it again.`, cmd: '' });
+  }
+  return out;
+}
 
 // machineList: every machine of the workspace, this one first ({ name,
 // color, reachable, self, ... }), then the others by name.

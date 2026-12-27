@@ -35,6 +35,33 @@ test('in a workspace: it knows another machine', () => {
   assert.equal(m.inWorkspace(null), false);
   assert.equal(m.inWorkspace({ name: 'studio', machines: [] }), false);
   assert.equal(m.inWorkspace(ms), true);
+  // An introduction under way counts; a record on another machine's list alone doesn't.
+  assert.equal(m.inWorkspace({ name: 'studio', machines: [], members: [{ name: 'loft', state: 'joining', by: 'attic' }] }), true);
+  assert.equal(m.inWorkspace({ name: 'studio', machines: [], members: [{ name: 'loft', state: 'expected', by: 'attic' }] }), true);
+  assert.equal(m.inWorkspace({ name: 'studio', machines: [], members: [{ name: 'loft', state: 'member' }] }), false);
+});
+
+test('a round trip only once it was measured', () => {
+  assert.equal(m.rttText({ rttMs: 38 }), '38 ms');
+  assert.equal(m.rttText({}), '', 'not measured (or 0 ms) claimed a time');
+  assert.equal(m.rttText({ rttMs: 0 }), '');
+});
+
+test('notes on a machine\'s CA, each with what to run', () => {
+  assert.deepEqual(m.memberNotes({ name: 'loft' }), []);
+  const ns = m.memberNotes({
+    name: 'loft',
+    returned: [{ by: 'attic', caFingerprint: 'sha256:aa', wasCA: 'sha256:bb', at: 'T1' }],
+    disputed: 'T2',
+    conflicts: [{ by: 'garage', caFingerprint: 'sha256:4f2a9c17b0e355d8ff', at: 'T3' }],
+  }, (iso) => `at ${iso}`);
+  assert.equal(ns.length, 3);
+  assert.match(ns[0].text, /^loft came back with another CA, introduced by attic \(at T1\)/);
+  assert.equal(ns[0].cmd, 'agentctl machines remove loft');
+  assert.match(ns[1].text, /two CAs \(at T2\)/);
+  assert.equal(ns[1].cmd, 'agentctl machines resolve loft --ca <fingerprint>');
+  assert.match(ns[2].text, /garage sent a record with another CA for loft \(sha256:4F2A 9C17 B0E3 55D8\), refused \(at T3\)/);
+  assert.equal(ns[2].cmd, '');
 });
 
 test('a machine is its letter, and the service says the away word', () => {
