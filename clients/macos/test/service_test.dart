@@ -120,6 +120,35 @@ void main() {
       },
     );
 
+    test(
+      'a service that answered and then stopped is not installed again',
+      () async {
+        final calls = <List<String>>[];
+        await serve((r) {
+          r.response
+            ..statusCode = 404
+            ..close();
+        });
+        final s = client(
+          agentctl: '/opt/deck/agentctl',
+          run: (exe, args) async {
+            calls.add([exe, ...args]);
+            return ProcessResult(0, 0, '', '');
+          },
+        );
+        addTearDown(s.dispose);
+        expect((await settled(s)).state, ServiceState.running);
+        // Stopped from outside, as an update does before it swaps the app.
+        await server!.close(force: true);
+        server = null;
+        await s.refresh();
+        await Future<void>.delayed(const Duration(milliseconds: 50));
+        final st = await settled(s);
+        expect(st.state, ServiceState.notRunning);
+        expect(calls, isEmpty);
+      },
+    );
+
     test('a failed install says why', () async {
       final s = client(
         agentctl: '/opt/deck/agentctl',

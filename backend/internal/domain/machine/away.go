@@ -1,8 +1,7 @@
 package machine
 
 // The away rule: what happens to a call for another machine's agent while
-// that machine is out of reach (Grigorii, decision 4, 26 Dec 2026, and the
-// brief's section 3).
+// that machine is out of reach.
 //
 // A call either waits in this machine's outbox and goes when the machine is
 // back, or is refused at once (503) with words that say which machine is out
@@ -11,13 +10,12 @@ package machine
 // has moved on. An answer may land on a question that is gone, a "now"
 // prompt on an agent that is busy again, an interrupt on a turn that ended
 // long ago, a stop (dismiss) or a resume a day after you asked. Focus and
-// handoff are not in the brief; they are refused too, since acting on them
-// a day late would surprise. A queued prompt is meant for later anyway, so
+// handoff are refused too, since acting on them a day late would surprise. A queued prompt is meant for later anyway, so
 // it waits.
 //
 // What still waits: queued prompts, a queue cancel, and the edits (rank,
 // project, hat, move, attention, pet/hatch), as in 0.8.0. Rank and project
-// stop going through the outbox once they are on the shared feed (P6).
+// stop going through the outbox once they are on the shared feed.
 
 import (
 	"encoding/json"
