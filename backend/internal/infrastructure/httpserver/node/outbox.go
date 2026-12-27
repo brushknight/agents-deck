@@ -587,9 +587,7 @@ func (m *Manager) seenPath(from string) string {
 // runs until it reads again, since a call that ran must not run twice.
 func (m *Manager) loadSeen(from string) (map[string]machines.Answer, error) {
 	seen := map[string]machines.Answer{}
-	err := filestore.ReadJSONKeep(m.seenPath(from), &seen)
-	var bad *filestore.BadError
-	if err != nil && !errors.Is(err, fs.ErrNotExist) && !errors.As(err, &bad) {
+	if o, err := filestore.Load(m.seenPath(from), &seen); o == filestore.NotNow {
 		log.Printf("node: calls from %s: which ran can't be read now: %v", from, briefErr(err))
 		return nil, errNotKept
 	}

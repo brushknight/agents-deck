@@ -154,14 +154,11 @@ func (m *Manager) loadIntros() *introFile {
 		return m.intros
 	}
 	f := &introFile{}
-	err := filestore.ReadJSONKeep(filepath.Join(m.stateDir(), introsFile), f)
-	var bad *filestore.BadError
-	switch {
-	case err == nil, os.IsNotExist(err):
-	case errors.As(err, &bad): // set aside: starts empty
+	switch o, err := filestore.Load(filepath.Join(m.stateDir(), introsFile), f); o {
+	case filestore.SetAsideNow: // starts empty
 		log.Printf("node: %s: %v", introsFile, briefErr(err))
 		f = &introFile{}
-	default:
+	case filestore.NotNow:
 		// Can't be read now: empty for this call only, never saved over
 		// (saveIntros refuses), read again next time; as machines.json.
 		log.Printf("node: %s can't be read now, so it is left as it is: %v", introsFile, briefErr(err))

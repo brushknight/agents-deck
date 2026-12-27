@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"log"
 	"strings"
 	"sync"
@@ -78,7 +79,10 @@ func (t *trust) load() {
 	}
 	m, err := t.file.Load()
 	if err != nil {
+		// None is trusted for now; read again next time, and not saved
+		// over meanwhile (change).
 		log.Printf("settings: the placement rules this machine trusts can't be read, so none is trusted: %v", err)
+		t.loaded = false
 		return
 	}
 	for k, v := range m {
@@ -91,6 +95,9 @@ func (t *trust) change(fn func(m map[string]Trusted)) error {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	t.load()
+	if !t.loaded {
+		return errors.New("the placement rules this machine trusts can't be read now, so they are left as they are")
+	}
 	fn(t.m)
 	if t.file == nil {
 		return nil

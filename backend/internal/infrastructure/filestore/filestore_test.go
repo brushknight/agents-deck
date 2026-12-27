@@ -386,3 +386,38 @@ func TestReadJSONKeep_OnlyWhatDoesntParseIsSetAside(t *testing.T) {
 		t.Fatalf("no file: %v", err)
 	}
 }
+
+// Load names the three outcomes: read (or no file), set aside, not now.
+func TestLoad_SaysWhatCameOfTheFile(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "members.json")
+	var m map[string]int
+	if o, err := Load(path, &m); o != Read || err != nil {
+		t.Fatalf("no file: %v %v", o, err)
+	}
+	if err := os.WriteFile(path, []byte(`{"studio":1}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if o, err := Load(path, &m); o != Read || err != nil || m["studio"] != 1 {
+		t.Fatalf("a good file: %v %v %v", o, err, m)
+	}
+	if err := os.WriteFile(path, []byte(`{"studio":`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	var bad *BadError
+	if o, err := Load(path, &m); o != SetAsideNow || !errors.As(err, &bad) {
+		t.Fatalf("cut short: %v %v", o, err)
+	}
+	if runtime.GOOS == "windows" || os.Getuid() == 0 {
+		return // needs a file the test can't read
+	}
+	if err := os.WriteFile(path, []byte(`{"studio":2}`), 0o000); err != nil {
+		t.Fatal(err)
+	}
+	if o, err := Load(path, &m); o != NotNow || err == nil || m["studio"] != 1 {
+		t.Fatalf("unreadable: %v %v %v", o, err, m)
+	}
+	if _, err := os.Stat(path); err != nil {
+		t.Fatalf("an unreadable file moved: %v", err)
+	}
+}
