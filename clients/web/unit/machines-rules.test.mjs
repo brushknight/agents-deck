@@ -31,6 +31,13 @@ test('machines show only once the workspace has another machine', () => {
   assert.equal(m.multiMachine(null, [{ id: 'x@a', machineTag: 'a' }]), true);
 });
 
+test('in a workspace: another machine, or one still joining', () => {
+  assert.equal(m.inWorkspace(null), false);
+  assert.equal(m.inWorkspace({ name: 'studio', machines: [] }), false);
+  assert.equal(m.inWorkspace(ms), true);
+  assert.equal(m.inWorkspace({ name: 'studio', machines: [], members: [{ name: 'attic', state: 'expected' }] }), true);
+});
+
 test('a machine is its letter, and the service says the away word', () => {
   assert.equal(m.letterOf('home-1'), 'H');
   assert.equal(m.letterOf(''), '?');

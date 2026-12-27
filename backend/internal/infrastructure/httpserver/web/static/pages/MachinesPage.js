@@ -5,7 +5,8 @@
 // a new code cancels any made before, and the line to run on the new
 // machine; the page keeps its code while it is good); Join a workspace (#machines/join: the address and the code
 // are checked as you type, and Join turns on only once the other machine's
-// fingerprint matches the code); and what Home does when a machine is out
+// fingerprint matches the code; this machine's row offers it only while
+// the machine is on its own, and Leave once it is in a workspace); and what Home does when a machine is out
 // of reach. Without a network listener it says why.
 //
 // It draws into its section's body (el, in settings.html). The page
@@ -24,6 +25,7 @@
 import { h, swap } from '../atoms/dom.js';
 import { Button } from '../atoms/Button.js';
 import { Chip } from '../atoms/Chip.js';
+import { TwoStepButton } from '../atoms/TwoStepButton.js';
 import { CopyButton } from '../atoms/CopyButton.js';
 import { PageHead } from '../atoms/PageHead.js';
 import { MachineLetter } from '../atoms/MachineLetter.js';
@@ -34,7 +36,7 @@ import { ChoiceGroup } from '../molecules/ChoiceGroup.js';
 import { Terminal, prompt } from '../molecules/Terminal.js';
 import { plural } from '../rules/words.js';
 import { whenAt } from '../rules/time.js';
-import { machineList, awayWord, accountsOn, agentsOn, fpShort } from '../rules/machines.js';
+import { machineList, awayWord, accountsOn, agentsOn, fpShort, inWorkspace } from '../rules/machines.js';
 import * as commands from '../data/commands.js';
 
 const btn = (text, onClick, cls = '', attrs = {}) => Button({ text, onClick, cls, attrs }).el;
@@ -79,11 +81,31 @@ export function MachinesPage({ el }) {
     return s;
   }
 
+  // selfAction: on this machine's row, Join a workspace while it is on its
+  // own, and Leave once it is in one (joining another means leaving first).
+  function selfAction() {
+    if (!inWorkspace(p.machines)) return link('Join a workspace', '#machines/join', '', { 'data-k': 'mn-join-link' });
+    const b = TwoStepButton({ label: 'Leave', confirm: 'Again: leave the workspace', run: doLeave }).el;
+    b.setAttribute('data-k', 'mn-leave');
+    return b;
+  }
+
+  async function doLeave() {
+    try {
+      await commands.machinesLeave();
+      p.toast('Left the workspace');
+      await p.reload();
+    } catch (e) {
+      if (e.status !== 401) p.toast(`Not left: ${e.message}`, true);
+    }
+    p.redraw(true);
+  }
+
   function rows(compact) {
     return blk(machineList(p.machines).map((m) => row(
       h('span', {}, m.name, m.self ? [' ', Chip({ text: thisLabel() }).el] : null),
       metaOf(m),
-      [status(m), m.self && !compact ? link('Join a workspace', '#machines/join', '', { 'data-k': 'mn-join-link' }) : null],
+      [status(m), m.self && !compact ? selfAction() : null],
       { pic: h('span', { class: 'ico mnico' }, MachineLetter({ name: m.name, color: m.color, off: !m.reachable, size: 'lg' }).el), id: `mn-${m.name}` },
     )));
   }
