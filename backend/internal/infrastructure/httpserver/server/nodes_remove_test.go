@@ -190,9 +190,12 @@ func TestRemovalReachesEveryMember(t *testing.T) {
 	if !gone(a, "garage") {
 		t.Fatal("a stale copy brought garage back on studio")
 	}
-	if log, _ := os.ReadFile(b.s.Audit.Path); !strings.Contains(string(log), "removed from the workspace by studio") {
-		t.Errorf("attic's audit log doesn't say who removed garage: %s", log)
-	}
+	// The removal's audit line is written as attic takes it in, which may
+	// come after the checks above.
+	waitFor(t, "attic's audit log to say who removed garage", 5*time.Second, func() bool {
+		log, _ := os.ReadFile(b.s.Audit.Path)
+		return strings.Contains(string(log), "removed from the workspace by studio")
+	})
 }
 
 // A member out of reach when a machine is removed learns it from the list
