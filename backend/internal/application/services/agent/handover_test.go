@@ -16,8 +16,8 @@ import (
 
 const hoSession = "0f6c1e2a-1111-2222-3333-444455556666"
 
-// hoMover is a Mover with moveState: ended until resumed, sessions and
-// busy folders as set.
+// hoMover is a Mover ended until resumed, with sessions and busy
+// folders as set.
 type hoMover struct {
 	p9mover
 	resumed   bool

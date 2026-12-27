@@ -62,6 +62,25 @@ func (c *moveCtl) Arrive(a controller.Arriving) (string, error) {
 	return "n3w1d0", nil
 }
 
+func (c *moveCtl) StillEnded(id string) bool {
+	c.hmu.Lock()
+	defer c.hmu.Unlock()
+	return id == "k3f9a2" && len(c.stopped) > 0 && len(c.dismissed) == 0
+}
+
+func (c *moveCtl) HasSession(session string) bool {
+	c.hmu.Lock()
+	defer c.hmu.Unlock()
+	for _, a := range c.arrived {
+		if a.SessionID == session {
+			return true
+		}
+	}
+	return false
+}
+
+func (c *moveCtl) Busy(string) bool { return false }
+
 func (c *moveCtl) Dismiss(id string) error {
 	c.hmu.Lock()
 	defer c.hmu.Unlock()

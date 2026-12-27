@@ -73,28 +73,18 @@ type HandedAway interface {
 	Clear(session string)
 }
 
-// moveState is what a Mover may also say (daemon.Daemon); a Mover without
-// it is taken as: the agent still ended, no session here, no folder busy.
-type moveState interface {
-	StillEnded(id string) bool
-	HasSession(session string) bool
-	Busy(folder string) bool
-}
-
-// filesBack is what SessionFiles may also do (sessionfiles.Files): write
-// over a copy set aside (an agent moving back), and take a written
-// conversation out again.
-type filesBack interface {
-	WriteBack(dir, cwd string, m handover.Manifest, fetch func(i int, off int64) ([]byte, error)) (string, error)
-	Undo(dir, cwd, session string) error
-	Keep(dir, cwd, session string) error
-}
-
 // SessionFiles reads and writes conversations' files (sessionfiles).
 type SessionFiles interface {
 	List(dir, transcript, session string) ([]handover.File, error)
 	Read(dir, transcript string, f handover.File, off int64) ([]byte, error)
+	// Write refuses a session that is here already.
 	Write(dir, cwd string, m handover.Manifest, fetch func(i int, off int64) ([]byte, error)) (string, error)
+	// WriteBack writes over a copy of the session here, set aside first
+	// (an agent moving back); Undo takes a written conversation out again
+	// and puts a copy set aside back; Keep drops the copy set aside.
+	WriteBack(dir, cwd string, m handover.Manifest, fetch func(i int, off int64) ([]byte, error)) (string, error)
+	Undo(dir, cwd, session string) error
+	Keep(dir, cwd, session string) error
 }
 
 // GitWork is where a folder's work stands in git, and putting a folder on
@@ -160,12 +150,7 @@ func (m *Moves) now() time.Time {
 }
 
 // stillEnded: agent id hasn't been resumed or restarted here.
-func stillEnded(p MoveParts, id string) bool {
-	if s, ok := p.Mover.(moveState); ok {
-		return s.StillEnded(id)
-	}
-	return true
-}
+func stillEnded(p MoveParts, id string) bool { return p.Mover.StillEnded(id) }
 
 // live is the export of agent id, while it holds: not past its time and
 // the agent still ended (else it is dropped).
@@ -303,11 +288,7 @@ func (m *Moves) Done(_ context.Context, c agenthandover.DoneCommand) (struct{}, 
 	if p.Away != nil {
 		p.Away.Mark(x.session)
 	}
-	dis, ok := p.Mover.(interface{ Dismiss(string) error })
-	if !ok {
-		return struct{}{}, nil
-	}
-	return struct{}{}, dis.Dismiss(c.AgentID)
+	return struct{}{}, p.Mover.Dismiss(c.AgentID)
 }
 
 // Moved is a move's answer: the agent's id here, the machine it left,
@@ -341,12 +322,12 @@ func (m *Moves) Here(ctx context.Context, c agenthandover.MoveHereCommand) (Move
 	if c.Folder == "" && !c.Yes {
 		return Moved{}, apperrors.Refuse(400, "say which folder here it resumes in (folder), or confirm its project's folder here (yes)")
 	}
-	state, _ := p.Mover.(moveState)
+	state := p.Mover
 	busy := func(folder string) error {
 		if !filepath.IsAbs(folder) {
 			return apperrors.Refuse(400, "the folder must be a full path")
 		}
-		if state != nil && state.Busy(folder) {
+		if state.Busy(folder) {
 			return apperrors.Refuse(409, "an agent here is working in "+folder+": stop it first, or give another folder")
 		}
 		return nil
@@ -409,14 +390,14 @@ func (m *Moves) Here(ctx context.Context, c agenthandover.MoveHereCommand) (Move
 	m.mu.Unlock()
 	defer func() { m.mu.Lock(); delete(m.arriving, mf.SessionID); m.mu.Unlock() }()
 
-	here := state != nil && state.HasSession(mf.SessionID)
+	here := state.HasSession(mf.SessionID)
 	if here {
 		cancel()
 		return Moved{}, apperrors.Refuse(409, "an agent here holds this conversation already"+stays)
 	}
-	fb, _ := p.Files.(filesBack)
+	fb := p.Files
 	write := p.Files.Write
-	if fb != nil && p.Away != nil && state != nil && p.Away.Was(mf.SessionID) {
+	if p.Away != nil && p.Away.Was(mf.SessionID) {
 		write = fb.WriteBack // moving back: this machine's old copy is set aside
 	}
 	fetch := func(i int, off int64) ([]byte, error) {
@@ -440,9 +421,7 @@ func (m *Moves) Here(ctx context.Context, c agenthandover.MoveHereCommand) (Move
 		return Moved{}, apperrors.Refuse(502, "the conversation didn't arrive ("+err.Error()+")"+stays)
 	}
 	undo := func() {
-		if fb != nil {
-			_ = fb.Undo(dir, folder, mf.SessionID)
-		}
+		_ = fb.Undo(dir, folder, mf.SessionID)
 		cancel()
 	}
 	work := ""
@@ -455,9 +434,7 @@ func (m *Moves) Here(ctx context.Context, c agenthandover.MoveHereCommand) (Move
 		undo()
 		return Moved{}, apperrors.Refuse(500, "Claude didn't start on the conversation here ("+err.Error()+"), so its files here were taken out again"+stays)
 	}
-	if fb != nil {
-		_ = fb.Keep(dir, folder, mf.SessionID)
-	}
+	_ = fb.Keep(dir, folder, mf.SessionID)
 	if p.Away != nil {
 		p.Away.Clear(mf.SessionID)
 	}

@@ -225,6 +225,15 @@ type Mover interface {
 	ArriveIn(account string) (dir, name string, err error)
 	// Arrive resumes a moved conversation here as a new agent.
 	Arrive(a Arriving) (string, error)
+	// Dismiss takes agent id off this deck (a move is done).
+	Dismiss(id string) error
+	// StillEnded: agent id is here, ended, with no Claude running (not
+	// resumed or restarted since it was stopped for a move).
+	StillEnded(id string) bool
+	// HasSession: an agent of this deck, in any state, holds session.
+	HasSession(session string) bool
+	// Busy: an agent of this deck that isn't ended works in folder.
+	Busy(folder string) bool
 }
 
 // Leaving is an agent as it leaves this machine.

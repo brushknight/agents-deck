@@ -21,6 +21,9 @@ func (m *p9mover) Leaving(string) (controller.Leaving, error) {
 func (m *p9mover) StopForMove(string) error                   { return nil }
 func (m *p9mover) ArriveIn(string) (string, string, error)    { return "", "", nil }
 func (m *p9mover) Arrive(controller.Arriving) (string, error) { return "", nil }
+func (m *p9mover) StillEnded(string) bool                     { return true }
+func (m *p9mover) HasSession(string) bool                     { return false }
+func (m *p9mover) Busy(string) bool                           { return false }
 func (m *p9mover) Dismiss(id string) error                    { m.dismissed = append(m.dismissed, id); return nil }
 
 type p9files struct{}
@@ -34,6 +37,11 @@ func (p9files) Read(string, string, handover.File, int64) ([]byte, error) {
 func (p9files) Write(string, string, handover.Manifest, func(int, int64) ([]byte, error)) (string, error) {
 	return "", nil
 }
+func (p9files) WriteBack(string, string, handover.Manifest, func(int, int64) ([]byte, error)) (string, error) {
+	return "", nil
+}
+func (p9files) Undo(string, string, string) error { return nil }
+func (p9files) Keep(string, string, string) error { return nil }
 
 func p9machine(name string) access.Caller {
 	return access.Caller{Kind: access.KindDevice, Name: name, Scope: access.Admin, Via: access.Network, FromMachine: true}
