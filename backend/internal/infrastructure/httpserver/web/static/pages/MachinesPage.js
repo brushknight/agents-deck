@@ -82,7 +82,8 @@ export function MachinesPage({ el }) {
   }
 
   // selfAction: on this machine's row, Join a workspace while it is on its
-  // own, and Leave once it is in one (joining another means leaving first).
+  // own, and Leave once it knows another machine (joining another workspace
+// means leaving first).
   function selfAction() {
     if (!inWorkspace(p.machines)) return link('Join a workspace', '#machines/join', '', { 'data-k': 'mn-join-link' });
     const b = TwoStepButton({ label: 'Leave', confirm: 'Again: leave the workspace', run: doLeave }).el;
