@@ -1477,7 +1477,8 @@ workspace: any of them can add a folder of any project under its own name, and w
 starts to itself. And the name a rule shows as its writer, though proven by the rule's seal, is only who wrote it,
 not your consent. So **a rule only moves a start away from a project's folder on this machine when
 this machine trusts it**, and that trust is kept on this machine (`placement-trust.json` in the data
-folder, owner-only), never on the feed: a rule this machine wrote, or one the person here confirmed as
+folder, owner-only; one that doesn't parse is set aside and nothing is trusted, one that can't be read for
+the moment trusts nothing and isn't saved over), never on the feed: a rule this machine wrote, or one the person here confirmed as
 it was shown. `agentctl machines start-on --confirm` shows the rules and confirms exactly those it showed
 (`"confirmStartRules": [{"rule", "stamp"}]` in the patch, with each rule's `stamp` from `startRules`); a
 rule written again since it was shown is skipped and named in the answer (`skipped`). A rule is trusted
