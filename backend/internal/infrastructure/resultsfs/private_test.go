@@ -24,7 +24,7 @@ func rcgit(t *testing.T, dir string, args ...string) string {
 }
 
 // R1: a partial clone's lazy fetch would run remote.<name>.uploadpack.
-func TestRecheckLazyFetchUploadpack(t *testing.T) {
+func TestLazyFetchUploadpack(t *testing.T) {
 	top := t.TempDir()
 	rcgit(t, top, "init", "-q", "-b", "main")
 	write(t, filepath.Join(top, "a.txt"), "one\n")
@@ -58,7 +58,7 @@ func TestRecheckLazyFetchUploadpack(t *testing.T) {
 
 // R2: a config swapped in while a read runs (and info/attributes) is never
 // read: git reads its own private config.
-func TestRecheckConfigRace(t *testing.T) {
+func TestConfigRace(t *testing.T) {
 	top := t.TempDir()
 	rcgit(t, top, "init", "-q", "-b", "main")
 	write(t, filepath.Join(top, "a.txt"), "one\n")

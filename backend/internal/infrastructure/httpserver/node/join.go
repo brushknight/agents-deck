@@ -288,6 +288,10 @@ func (m *Manager) ServeLeave(w http.ResponseWriter, r *http.Request, d devices.D
 	why := "left the workspace (told by " + d.Name + ")"
 	if b.Why == leaveRemoved {
 		why = "removed this machine from the workspace"
+	} else if r, ok := m.listed(d.Name); ok && r.Removed && r.AddedBy != d.Name {
+		// A removed machine says goodbye after its removal record came in:
+		// say who removed it, as acting on the record would have.
+		why = "removed from the workspace by " + r.AddedBy
 	}
 	if err := m.forget(d.Name, why); err != nil {
 		writeErr(w, http.StatusServiceUnavailable, err.Error())

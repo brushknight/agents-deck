@@ -1,6 +1,6 @@
 package node
 
-// Recheck proofs for PR #366 (feed CAs from member records). Package node.
+// Feed CAs come from member records, each for its own name.
 
 import (
 	"encoding/json"
@@ -21,7 +21,7 @@ import (
 // not linked with studio, so the record is taken, and from then on evil
 // signs feed entries as studio and attic takes them in, as studio's.
 // It also replaces a genuine record of studio that honest garage wrote.
-func TestRecheckMemberInjectsCAForAnotherName(t *testing.T) {
+func TestMemberInjectsCAForAnotherName(t *testing.T) {
 	attic, garage, evil, studio := sealedNamed(t, "attic"), sealedNamed(t, "garage"), sealedNamed(t, "evil"), sealedNamed(t, "studio")
 	fake := sealedNamed(t, "studio") // a CA and feed key evil holds, in studio's name
 	attic.Devices = &devices.Registry{Path: filepath.Join(attic.Dir, "devices.json"), Files: filestore.JSON{}}

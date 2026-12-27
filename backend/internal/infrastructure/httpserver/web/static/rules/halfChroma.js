@@ -1,5 +1,5 @@
 // Half chroma: idle, and outside a filter, on the map.
-// Grigorii's rule: such an agent keeps its colours at half vibrancy, chroma x0.5 in OKLCH, never
+// The rule: such an agent keeps its colours at half vibrancy, chroma x0.5 in OKLCH, never
 // opacity, blur or grey. dim is the one function every such colour goes through. Pure: colours
 // in, colours out.
 

@@ -92,7 +92,8 @@ func TestIndexForgedRecordIgnored(t *testing.T) {
 	defer func(done <-chan struct{}) { cancel(); <-done }(b.s.RunNode(ctx))
 	studio, _ := b.s.Devices.Get("studio")
 	forged, _ := json.Marshal(model.Agent{ID: "mine01", Title: "taken over"})
-	body, _ := json.Marshal(map[string]any{"epoch": "e1", "seq": 1, "full": true, "agents": []json.RawMessage{forged}})
+	theirs, _ := json.Marshal(model.Agent{ID: "s7ud10", Title: "studio's own", Tool: "claude"})
+	body, _ := json.Marshal(map[string]any{"epoch": "e1", "seq": 1, "full": true, "agents": []json.RawMessage{forged, theirs}})
 	w := httptest.NewRecorder()
 	b.s.Node.ServeIndex(w, httptest.NewRequest("POST", "/node/v1/index", bytes.NewReader(body)), studio)
 	if w.Code != http.StatusOK {
@@ -102,6 +103,9 @@ func TestIndexForgedRecordIgnored(t *testing.T) {
 		if a.Title == "taken over" {
 			t.Fatalf("forged record shown: %+v", a)
 		}
+	}
+	if _, ok := remote(b, "s7ud10"); !ok {
+		t.Error("studio's own agent isn't shown: the index wasn't taken in at all")
 	}
 }
 

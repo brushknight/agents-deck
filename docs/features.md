@@ -533,6 +533,9 @@ on this computer only, never on the network.
 
 ## Machines in the browser
 
+Adding, removing and repairing machines, moving agents between them and choosing where new agents
+start: [machines.md](machines.md).
+
 In a workspace of more than one machine, the dashboard shows which machine each agent runs on:
 
 - Every tile and Needs you row has the machine's letter, in its colour. The colours come from the

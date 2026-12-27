@@ -525,7 +525,7 @@ The whole model, with its known limits: [docs/protocol.md](docs/protocol.md#devi
 
 ## Docs
 
-[Install](docs/install.md) · [Upgrading from 0.1.1](docs/install.md#upgrading-from-011) · [Devices](docs/devices.md) · [Flashing](docs/flashing.md) · [Features](docs/features.md) · [Protocol](docs/protocol.md) · [Deck Link](docs/link/protocol.md) · [New device](docs/link/new-device.md) · [Harnesses](docs/harnesses.md) · [Releasing](docs/releasing.md) · [Roadmap](docs/roadmap.md)
+[Install](docs/install.md) · [Upgrading from 0.1.1](docs/install.md#upgrading-from-011) · [Devices](docs/devices.md) · [Flashing](docs/flashing.md) · [Features](docs/features.md) · [Several machines](docs/machines.md) · [Protocol](docs/protocol.md) · [Deck Link](docs/link/protocol.md) · [New device](docs/link/new-device.md) · [Harnesses](docs/harnesses.md) · [Releasing](docs/releasing.md) · [Roadmap](docs/roadmap.md)
 
 | path | |
 |---|---|

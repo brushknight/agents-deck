@@ -1,6 +1,6 @@
 package node
 
-// Recheck 2 proofs (#366 at 9dea4daf), adapted: a record's CA is
+// A dispute over a name: a record's CA is
 // trust-on-first-use, and a dispute is kept in members.json.
 
 import (
@@ -19,7 +19,7 @@ import (
 // then conflicts and studio is disputed: no CA. But the dispute lives in
 // memory only: after attic restarts, studio's listed record (evil's, the
 // first) gives its CA again, until a conflicting record comes once more.
-func TestRC2DisputeForgottenOnRestart(t *testing.T) {
+func TestDisputeForgottenOnRestart(t *testing.T) {
 	attic, garage, evil, studio := sealedNamed(t, "attic"), sealedNamed(t, "garage"), sealedNamed(t, "evil"), sealedNamed(t, "studio")
 	fake := sealedNamed(t, "studio")
 	attic.Devices = &devices.Registry{Path: filepath.Join(attic.Dir, "devices.json"), Files: filestore.JSON{}}

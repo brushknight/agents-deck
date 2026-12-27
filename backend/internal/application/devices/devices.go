@@ -25,10 +25,9 @@ const (
 	Node    = "node"    // another machine of the workspace (multi-node): TLS with a client certificate, /node/v1 too
 )
 
-// NodeJoinScope is the scope a machine gets when it joins. Grigorii: "all
-// machines are trusted", read as full control at once (start, stop and move
-// agents). Still an open question ("admin on join"): if the answer is no,
-// this becomes Act and nothing else changes.
+// NodeJoinScope is the scope a machine gets when it joins: all machines of
+// a workspace are trusted, so full control at once (start, stop and move
+// agents). Making it Act instead changes nothing else.
 var NodeJoinScope = access.Admin
 
 // Device is one registry entry.

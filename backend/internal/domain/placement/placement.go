@@ -59,8 +59,8 @@ type Writer struct {
 
 // Words says whose rule it is as far as the feed says, when, and whether
 // this machine trusts it: "written as attic at 14:02, trusted here". The
-// name comes from the rule's stamp, which any machine of the workspace
-// can write until the feed's entries are signed: it is never proof.
+// name comes from the rule's stamp, which its seal proves; trust is this
+// machine's own consent, never the stamp.
 func (w Writer) Words() string {
 	if w.Machine == "" {
 		return ""

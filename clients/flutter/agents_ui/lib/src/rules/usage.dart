@@ -20,8 +20,7 @@ LimitWindow? weekOf(AgentLimits l) =>
 
 /// The two sources the deck's corner shows: the Claude account in use (the
 /// one most agents run in, busy ones first), then the other source closest
-/// to its limit. Pending Grigorii's answer on which two to show: change it
-/// here only.
+/// to its limit. To show two others, change it here only.
 List<AgentLimits> cornerSources(AgentsState state) {
   if (state.limits.isEmpty) return const [];
   int score(AgentLimits l) {

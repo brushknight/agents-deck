@@ -6,8 +6,8 @@
 // answers as pills. Measurements follow the design canvas "round: Orbit 2.8″
 // + Dial 2.1″" (every number in px on the 480 x 480 panel; angles clockwise
 // from 12 o'clock), with the owner's changes: the detail's context bar is a
-// partial arc over the top with the buttons on an arc under the text (V1),
-// and the prompt's answers are stacked pills (P1).
+// partial arc over the top with the buttons on an arc under the text,
+// and the prompt's answers are stacked pills.
 //
 // The detail's buttons and the prompt's pills each live in one place
 // (DetailStyle / detailButtons() and promptPills()) so a different variation
@@ -547,7 +547,7 @@ static inline float dotRadius(int n, bool waiting) {
   return r < 3 ? 3 : r;
 }
 
-// ---------------------------------------------------------------- the prompt (P1)
+// ---------------------------------------------------------------- the prompt
 
 struct Pill {
   int x, y, w, h;

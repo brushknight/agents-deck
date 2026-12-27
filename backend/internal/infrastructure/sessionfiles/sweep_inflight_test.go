@@ -1,6 +1,5 @@
 package sessionfiles
 
-// P9 recheck proofs (package sessionfiles).
 
 import (
 	"os"
@@ -14,12 +13,12 @@ import (
 // that starts on the same Claude account while a handover runs (a test
 // deck keeps its own data folder but the account's projects folder is
 // the real one) cuts that handover off.
-func TestP9RecheckSweepRemovesAHandoverInFlight(t *testing.T) {
+func TestSweepRemovesAHandoverInFlight(t *testing.T) {
 	dir := t.TempDir()
 	sid := "0f6c1e2a-1111-2222-3333-444455556666"
 	a, b := []byte("first part|"), []byte("second part")
 	all := append(append([]byte{}, a...), b...)
-	m := handover.Manifest{SessionID: sid, Files: []handover.File{{Path: "", Size: int64(len(all)), SHA256: p9sum(all)}}}
+	m := handover.Manifest{SessionID: sid, Files: []handover.File{{Path: "", Size: int64(len(all)), SHA256: sha256Hex(all)}}}
 	swept := false
 	path, err := Write(dir, "/work/shop", m, func(i int, off int64) ([]byte, error) {
 		if off == 0 {

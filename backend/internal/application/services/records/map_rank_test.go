@@ -20,14 +20,14 @@ import (
 // while fn runs.
 func oldMerge(fn func()) {
 	replica.RankBy(records.CollMap, func(replica.Entry) int { return 0 })
-	defer replica.RankBy(records.CollMap, records.SpotRankP6C)
+	defer replica.RankBy(records.CollMap, records.SpotRankEarlierBuild)
 	fn()
 }
 
-// P1: a peer on the earlier build (stamp-only merge) keeps a later
+// A peer on the earlier build (stamp-only merge) keeps a later
 // auto-placement over a hand tile. Once it is upgraded, nothing sends the
 // hand tile again, so the two machines disagree for good.
-func TestP6CUpgradeLeavesMachinesApart(t *testing.T) {
+func TestUpgradeLeavesMachinesApart(t *testing.T) {
 	a, b := newMachine(t, "studio", "attic"), newMachine(t, "attic", "studio")
 	hand := agentmap.Spot{X: -3300, Y: 12, Hand: true, Project: "warden"}
 	must(t, a.f.Do(feed.PutOp(records.CollMap, "spot/k3f9a2@studio", hand)))
@@ -47,12 +47,12 @@ func TestP6CUpgradeLeavesMachinesApart(t *testing.T) {
 	}
 }
 
-// P2: the reported install. studio already ran the earlier build when
+// The reported install. studio already ran the earlier build when
 // attic's feed arrived: attic's later spots (map-laid, with a project)
 // replaced studio's hand tiles in studio's own copy. The new build never
 // brings the hand tiles back: no entry anywhere still has them, and
 // RestoreHand leaves a spot with a project.
-func TestP6CDamagedInstallNotRepaired(t *testing.T) {
+func TestDamagedInstallNotRepaired(t *testing.T) {
 	a, b := newMachine(t, "studio", "attic"), newMachine(t, "attic", "studio")
 	hand := agentmap.Spot{X: -3300, Y: 12, Hand: true, Project: "warden"}
 	old := oldPositions(t, 1, map[string]agentmap.Spot{"k3f9a2": hand})
@@ -72,12 +72,12 @@ func TestP6CDamagedInstallNotRepaired(t *testing.T) {
 	}
 }
 
-// P3: Tidy up on studio while studio's deck doesn't list one of attic's
+// Tidy up on studio while studio's deck doesn't list one of attic's
 // agents yet (the feed brought the spot first) removes that spot at rank 2.
 // attic's own map places it again, but that write loses to the tombstone on
 // every machine: the agent has no tile on the feed until someone drags it
 // or tidies again. Before af369e92 attic's later placement won.
-func TestP6CTidyUpTombstoneBlocksPlacement(t *testing.T) {
+func TestTidyUpTombstoneBlocksPlacement(t *testing.T) {
 	a, b := newMachine(t, "studio", "attic"), newMachine(t, "attic", "studio")
 	must(t, b.pos.Place([]agentmap.Agent{{ID: "c3po00", Project: "garden"}}))
 	sync2(t, a, b)
@@ -102,7 +102,7 @@ func TestP6CTidyUpTombstoneBlocksPlacement(t *testing.T) {
 // writes (hand, laid, auto by owner or not, removes), random partial
 // delivery with duplicates and partitions, then a full mesh. The copies
 // end up the same, the stamps included.
-func TestP6CRandomConvergence(t *testing.T) {
+func TestRandomConvergence(t *testing.T) {
 	seeds := int64(8) // 200 ran clean once (about 6 minutes); each seed opens 4 feed files
 	if testing.Short() {
 		seeds = 3

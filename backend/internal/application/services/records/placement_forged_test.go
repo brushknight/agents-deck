@@ -24,7 +24,7 @@ func forgedChoose(t *testing.T, studio *machine) placement.Choice {
 
 // Peer evil sends studio a batch whose register stamp names studio's node:
 // Apply takes it in unchecked, so the rule counts as studio's own.
-func TestRecheckForgedWriterIsTrusted(t *testing.T) {
+func TestForgedWriterIsTrusted(t *testing.T) {
 	studio := newMachine(t, "studio", "evil")
 	v, _ := json.Marshal("evil")
 	ts := clock.Timestamp{Wall: start.UnixMilli() + 1000, Node: "studio"}
@@ -39,7 +39,7 @@ func TestRecheckForgedWriterIsTrusted(t *testing.T) {
 
 // Same with a forged confirmation: evil writes the rule as itself, and
 // startConfirm/studio/startOn stamped as studio.
-func TestRecheckForgedConfirmIsTrusted(t *testing.T) {
+func TestForgedConfirmIsTrusted(t *testing.T) {
 	studio := newMachine(t, "studio", "evil")
 	v, _ := json.Marshal("evil")
 	rule := clock.Timestamp{Wall: start.UnixMilli() + 1000, Node: "evil"}
@@ -57,7 +57,7 @@ func TestRecheckForgedConfirmIsTrusted(t *testing.T) {
 
 // Control: the same rule with evil's own stamp is not trusted, and a real
 // rewrite after a real confirmation needs confirming again.
-func TestRecheckRewriteNeedsConfirmAgain(t *testing.T) {
+func TestRewriteNeedsConfirmAgain(t *testing.T) {
 	studio, evil := newMachine(t, "studio", "evil"), newMachine(t, "evil", "studio")
 	must(t, evil.settings.SetStartOn("evil"))
 	sync2(t, studio, evil)

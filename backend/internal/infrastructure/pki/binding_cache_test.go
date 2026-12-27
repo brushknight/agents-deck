@@ -1,6 +1,6 @@
 package pki
 
-// Recheck proof for PR #365: the binding caches are keyed by the CA's
+// The binding caches are keyed by the CA's
 // Signature bytes, which a certificate's holder can set to anything
 // (x509.ParseCertificate doesn't check a self-signature). Package pki.
 
@@ -36,7 +36,7 @@ func withSignature(t *testing.T, der, sig []byte) []byte {
 // under the name), carrying a copy of studio's real CA's signature bytes:
 // its binding is cached as good, and stays good after studio's real CA is
 // pinned again.
-func TestRecheckBindingCacheKeyedBySignatureBytes(t *testing.T) {
+func TestBindingCacheKeyedBySignatureBytes(t *testing.T) {
 	_, real, _ := sealerFor(t, "studio")
 	evil, evilCA, _ := sealerFor(t, "studio")
 	crafted := pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: withSignature(t, evilCA.Cert.Raw, real.Cert.Signature)})

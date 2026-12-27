@@ -1,6 +1,6 @@
 package gitwork
 
-// P9 review proofs (package gitwork).
+// git never runs the folder's own programs.
 
 import (
 	"context"
@@ -13,7 +13,7 @@ import (
 	"github.com/brushknight/agents-deck/backend/internal/domain/handover"
 )
 
-func p9env(t *testing.T) {
+func gitTestEnv(t *testing.T) {
 	if _, err := exec.LookPath("git"); err != nil {
 		t.Skip("no git")
 	}
@@ -27,8 +27,8 @@ func p9env(t *testing.T) {
 
 // State (on the machine the agent leaves) runs a clean filter the agent's
 // folder configures: the daemon runs a command the folder chose.
-func TestP9StateRunsTheFoldersFilter(t *testing.T) {
-	p9env(t)
+func TestStateRunsTheFoldersFilter(t *testing.T) {
+	gitTestEnv(t)
 	dir := t.TempDir()
 	mark := filepath.Join(t.TempDir(), "filter-ran")
 	git(t, dir, "init", "--quiet", "-b", "main")
@@ -48,8 +48,8 @@ func TestP9StateRunsTheFoldersFilter(t *testing.T) {
 
 // Sync (on the machine the agent moves to) fetches with the folder's own
 // remote.origin.uploadpack: a command the folder's config names.
-func TestP9SyncFetchRunsTheFoldersUploadPack(t *testing.T) {
-	p9env(t)
+func TestSyncFetchRunsTheFoldersUploadPack(t *testing.T) {
+	gitTestEnv(t)
 	root := t.TempDir()
 	remote := filepath.Join(root, "remote.git")
 	git(t, root, "init", "--quiet", "--bare", "-b", "main", remote)
@@ -72,8 +72,8 @@ func TestP9SyncFetchRunsTheFoldersUploadPack(t *testing.T) {
 
 // Sync switches to the branch before it knows it can fast-forward, so a
 // refused move still leaves the folder on another branch.
-func TestP9SyncLeavesTheFolderOnAnotherBranch(t *testing.T) {
-	p9env(t)
+func TestSyncLeavesTheFolderOnAnotherBranch(t *testing.T) {
+	gitTestEnv(t)
 	dir := t.TempDir()
 	git(t, dir, "init", "--quiet", "-b", "main")
 	commit(t, dir, "base")

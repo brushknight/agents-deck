@@ -23,14 +23,14 @@ import (
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/pki"
 )
 
-// The attacks from the P3 review, each refused now.
+// Attacks on membership, each refused.
 
 // A token given while a name was free can't replace a machine linked under
 // that name since: another machine called garage joins studio with a code
 // (which spends every token for the name), and the first garage's token
 // join is refused. The linked garage keeps its place and its certificate
 // keeps working. A third garage, with a code, gets 409 too.
-func TestReviewTokenReplacesLinkedMachine(t *testing.T) {
+func TestTokenReplacesLinkedMachine(t *testing.T) {
 	fast(t)
 	ds := decks(t, "studio", "attic", "garage")
 	a, b, c := ds[0], ds[1], ds[2]
@@ -108,7 +108,7 @@ func postMembers(t *testing.T, a, b *deck, recs []workspace.Member) int {
 // A machine narrowed to act can't write the member list (403), and an admin
 // one can't add records it neither is nor introduced, nor date them ahead:
 // the list never fills, and an admin's introduction goes through.
-func TestReviewActMemberFloodsList(t *testing.T) {
+func TestActMemberFloodsList(t *testing.T) {
 	fast(t)
 	ds := decks(t, "studio", "attic", "loft", "garage")
 	a, b, l, g := ds[0], ds[1], ds[2], ds[3]
@@ -147,7 +147,7 @@ func readFile(p string) string { b, _ := os.ReadFile(p); return string(b) }
 // The token that answers an introduction is kept in the clear nowhere but
 // in the new member's introductions.json until it is used: not in the
 // introducer's outbox results, not in the member's outbox-seen.
-func TestReviewTokenNotKeptInTheClear(t *testing.T) {
+func TestTokenNotKeptInTheClear(t *testing.T) {
 	fast(t)
 	ds := decks(t, "studio", "attic", "garage")
 	a, b, c := ds[0], ds[1], ds[2]
@@ -175,7 +175,7 @@ func TestReviewTokenNotKeptInTheClear(t *testing.T) {
 // An introduction whose token can't be passed on to the new member (its
 // outbox can't be written) stays in the introducer's outbox and goes again;
 // once the token can be passed on, the new member joins.
-func TestReviewIntroductionStaysUntilTheTokenIsPassedOn(t *testing.T) {
+func TestIntroductionStaysUntilTheTokenIsPassedOn(t *testing.T) {
 	if runtime.GOOS == "windows" || os.Getuid() == 0 {
 		t.Skip("needs a folder the test can't write")
 	}
