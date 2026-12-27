@@ -27,6 +27,8 @@ type NodeDeps struct {
 	// machine's clock (nil: none, as in a demo).
 	Feed *feed.Service
 	HLC  *clock.HLC
+	// Keystore keeps the feed key (pki.LoadFeedSealer), next to the CA's.
+	Keystore pki.Keystore
 }
 
 // newNode lets other machines join this one's workspace, on the device
@@ -49,6 +51,17 @@ func newNode(r *runner, srv *server.Server, d NodeDeps, ca *pki.CA, port string)
 		}
 		if d.Feed != nil {
 			srv.Node.Feed = d.Feed
+			// This machine seals what it writes to the feed with its feed
+			// key, bound to its name by its CA. Without one (the key store
+			// can't be read), its writes stay unsealed and the others
+			// leave them out; it still checks theirs.
+			if d.Keystore != nil {
+				if s, err := pki.LoadFeedSealer(d.Keystore, ca, name); err != nil {
+					log.Printf("the shared feed: no feed key: %v", err)
+				} else {
+					srv.Node.FeedSealer = s
+				}
+			}
 		}
 		srv.Node.WireFeed()
 		srv.WireNode()

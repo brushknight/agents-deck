@@ -29,6 +29,7 @@ import (
 	"errors"
 	"fmt"
 	"sort"
+	"strings"
 	"time"
 	"unicode/utf8"
 
@@ -73,6 +74,12 @@ type Entry struct {
 	// latest when several removes saw it). Zero for registers: their Stamp
 	// is the removal.
 	Removed clock.Timestamp `json:"removed,omitzero"`
+	// Seal proves Stamp.Node wrote it; RmSeal, for a removed add, that
+	// Removed.Node removed it (seal.go). None on an entry written by a
+	// machine with no seal of its own yet (not in a workspace), or kept
+	// from before entries were sealed.
+	Seal   *Seal `json:"seal,omitempty"`
+	RmSeal *Seal `json:"rmSeal,omitempty"`
 }
 
 // ID names an entry: two entries with the same ID are versions of one
@@ -138,6 +145,10 @@ func Check(e Entry) error {
 		return bad(fmt.Sprintf("a value over %d bytes", MaxValue))
 	case len(e.Value) > 0 && !json.Valid(e.Value):
 		return bad("a value that isn't JSON")
+	case !checkSeal(e.Seal) || !checkSeal(e.RmSeal):
+		return bad("a seal of the wrong size")
+	case e.RmSeal != nil && (e.Kind != SetAdd || !e.Deleted):
+		return bad("a removal seal on an entry that isn't a removed add")
 	}
 	switch e.Kind {
 	case Register:
@@ -190,11 +201,13 @@ func ValueSize(v []byte) int {
 }
 
 // Rules numbers how entries merge, raised with each change to it: 1, the
-// later stamp wins; 2, map tiles rank first (RankBy). Copies merged under
+// later stamp wins; 2, map tiles rank first (RankBy); 3, entries carry
+// their writer's seal, and a sealed copy of a write replaces an unsealed
+// one. Copies merged under
 // older rules may each hold another winner and never send it again: a
 // feed kept under older rules is sent to every machine again, and takes
 // every machine's in again, once (feed.New).
-const Rules = 2
+const Rules = 3
 
 // Ranker ranks the writes of a collection's registers: the higher rank
 // wins before the stamps are compared (RankBy).
@@ -225,7 +238,10 @@ func rank(e Entry) int {
 // then the later stamp (ties can't happen between different writes: the
 // stamp names the machine, and one machine never makes the same stamp
 // twice). Adds: deleted once either side saw a remove, with the later
-// removal time.
+// removal time and its seal.
+//
+// The same write sealed, against one kept without a seal (from before
+// entries were sealed), takes the seal: copies end up sealed.
 func Merge(have *Entry, in Entry) (out Entry, changed bool) {
 	if have == nil {
 		return in, true
@@ -233,13 +249,20 @@ func Merge(have *Entry, in Entry) (out Entry, changed bool) {
 	switch in.Kind {
 	case SetAdd:
 		out = *have
+		if out.Seal == nil && in.Seal != nil {
+			out.Seal = in.Seal
+		}
 		if in.Deleted {
 			out.Deleted = true
-			if out.Removed.Before(in.Removed) {
-				out.Removed = in.Removed
+			switch {
+			case out.Removed.Before(in.Removed):
+				out.Removed, out.RmSeal = in.Removed, in.RmSeal
+			case out.Removed == in.Removed && out.RmSeal == nil:
+				out.RmSeal = in.RmSeal
 			}
 		}
-		return out, out.Deleted != have.Deleted || out.Removed != have.Removed
+		return out, out.Deleted != have.Deleted || out.Removed != have.Removed ||
+			(out.Seal != nil) != (have.Seal != nil) || (out.RmSeal != nil) != (have.RmSeal != nil)
 	default:
 		if rh, ri := rank(*have), rank(in); rh != ri {
 			if ri > rh {
@@ -248,6 +271,9 @@ func Merge(have *Entry, in Entry) (out Entry, changed bool) {
 			return *have, false
 		}
 		if have.Stamp.Before(in.Stamp) {
+			return in, true
+		}
+		if have.Stamp == in.Stamp && have.Seal == nil && in.Seal != nil {
 			return in, true
 		}
 		return *have, false
@@ -299,4 +325,64 @@ func Remove(adds []Entry, elem string, stamp clock.Timestamp) []Entry {
 // Live entries never go.
 func Collectable(e Entry, seenByAll bool, now time.Time, ttl time.Duration) bool {
 	return e.Deleted && seenByAll && now.Sub(e.DeletedAt()) >= ttl
+}
+
+// Who may write what: every key of the shared feed in use is in one of
+// two lists, by collection and key (an exact key, a prefix "…/" or a
+// suffix "/…"). AnyWriter is the keys whose meaning doesn't depend on
+// which machine wrote them; WriterMatters the keys whose do (a machine's
+// own folders, its tiles' rank, rules that decide where agents go). A key
+// in neither list counts as writer-matters: never vouched for by a machine
+// that didn't write it for sure. A new key goes in one of them (the
+// records' tests fail until it does).
+var (
+	anyWriter = []KeyRule{
+		{"project", "/name"}, {"project", "/tool"}, {"project", "/account"}, {"project", "/hat"},
+		{"project", "/made"}, {"project", "/tags"}, {"project", "alias/"},
+		{"link", "pairs"},
+	}
+	writerMatters = []KeyRule{
+		{"project", "/folders"},
+		{"map", "spot/"}, {"map", "view"},
+		{"setting", "onAway"},
+	}
+)
+
+// KeyRule is a collection and a key pattern: "/x" a suffix, "x/" a prefix,
+// otherwise the exact key.
+type KeyRule struct{ Collection, Key string }
+
+func (r KeyRule) match(coll, key string) bool {
+	switch {
+	case coll != r.Collection:
+		return false
+	case strings.HasPrefix(r.Key, "/"):
+		return strings.HasSuffix(key, r.Key)
+	case strings.HasSuffix(r.Key, "/"):
+		return strings.HasPrefix(key, r.Key)
+	}
+	return key == r.Key
+}
+
+func inRules(rules []KeyRule, coll, key string) bool {
+	for _, r := range rules {
+		if r.match(coll, key) {
+			return true
+		}
+	}
+	return false
+}
+
+// AnyWriter says whether an entry means the same whoever wrote it, so a
+// machine may vouch for one in its name it didn't make for sure (a
+// project's name, its tags, a link). Everything else, listed as
+// WriterMatters or not listed at all, may not.
+func AnyWriter(e Entry) bool {
+	return inRules(anyWriter, e.Collection, e.Key) && !inRules(writerMatters, e.Collection, e.Key)
+}
+
+// Classified says whether a collection's key is in one of the two lists
+// (AnyWriter or writer-matters).
+func Classified(collection, key string) bool {
+	return inRules(anyWriter, collection, key) || inRules(writerMatters, collection, key)
 }

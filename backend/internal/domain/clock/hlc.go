@@ -158,6 +158,9 @@ func (c *HLC) set(wall int64, logical uint32) Timestamp {
 	return c.last
 }
 
+// Node is the machine this clock stamps.
+func (c *HLC) Node() string { return c.node }
+
 // Now is a timestamp for an event on this machine (something written, or a
 // message sent). Each one is later than every timestamp this clock made or
 // took in before, even when the wall clock stepped back (and across

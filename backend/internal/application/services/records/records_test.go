@@ -78,6 +78,7 @@ func newMachineWith(t *testing.T, name, other string, first func(*machine)) *mac
 	if err != nil {
 		t.Fatal(err)
 	}
+	sealed(f, name)
 	t.Cleanup(func() { _ = f.Close() })
 	m.f = f
 	if first != nil {

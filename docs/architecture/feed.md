@@ -9,12 +9,13 @@ every machine. The wire format and the security are in [protocol.md](../protocol
 | layer | package | what |
 |---|---|---|
 | domain | `domain/clock` | the HLC that stamps every entry |
-| domain | `domain/replica` | an entry, the merge rules, the limits, when a tombstone may go |
+| domain | `domain/replica` | an entry, the merge rules, the limits, when a tombstone may go, what a seal signs (`seal.go`) |
 | application | `ports/repository` (`FeedRepository`) | what the feed needs from storage |
 | application | `services/feed` | the API below, and the exchange between machines |
 | application | `services/records` | the records on it: projects, links, the map, workspace settings |
 | infrastructure | `feeddb` | the SQLite file, `feed.db` in the data folder |
-| infrastructure | `httpserver/node` (`feed.go`) | `POST /node/v1/feed` over the link, collection of tombstones |
+| infrastructure | `pki` (`feedseal.go`) | this machine's feed key, sealing its writes, checking others' seals |
+| infrastructure | `httpserver/node` (`feed.go`) | `POST /node/v1/feed` over the link, collection of tombstones, the CAs seals are checked against |
 
 ## The API
 
@@ -29,13 +30,23 @@ key. Names are at most 256 bytes; a value is any JSON up to 64 KiB.
 | `Add(coll, key, elem)` | puts an element in a set; wins over a remove made elsewhere at the same time |
 | `Remove(coll, key, elem)` | takes an element out of a set, as far as this machine has seen it |
 | `Members(coll, key)` | the elements of a set, each once, in the order they were first added |
-| `MembersBy(coll, key)` | `Members`, with the machines whose adds keep each element in |
+| `MembersBy(coll, key)` | `Members`, with the machines whose adds keep each element in (only where the add is sealed, or made here) |
+| `ListStamped(coll)` | `List`, with each register's stamp and `Proven`: its stamp names the machine that wrote it (sealed, or written here) |
 | `Do(ops...)` | several of the changes above (`PutOp`, `DeleteOp`, `AddOp`, `RemoveOp`) in one transaction, each stamped after the one before |
+| `UseSeals(sealer, verifier)` | this machine seals what it writes and checks what it takes in (the node manager calls it) |
+| `OnLegacy(fn)` | a hook told, at each `UseSeals` while there are any, the live entries in this machine's name not on `replica.AnyWriter`'s list kept from before the feed knew where entries were made: it writes again what it can tell is its own (`records.RebuildOwn`). Entries on `replica.AnyWriter`'s list are sealed as they are and marked adopted |
 | `OnChange(fn)` | adds a listener, told which collections changed, here or from another machine (none after `Reset`: everything); it must not wait or write |
 | `Reset(why)` | empties the feed and starts a new copy; see below |
 | `ResetEpoch(epoch, why)` | `Reset(why)`, only if the copy is still `epoch`; says whether it did |
 | `OnBeforeReset(fn)` | adds a hook told why the feed is about to be emptied (`func(why feed.ResetReason)`), while writes wait: it reads what to carry |
 | `OnReset(fn)` | adds a hook told why the feed was emptied (`func(why feed.ResetReason)`), while readers wait: it writes back what it carries |
+
+Who wrote an entry is its stamp's machine (`Stamp.Node`). The feed seals every entry with its
+writer's key and checks every seal it takes in (protocol.md, "Seals on the shared feed"), so a
+record only one machine may write can trust the stamp: read it through `MembersBy` or
+`ListStamped(...).Proven`, never from an unsealed entry. A merge rule that ranks by writer
+(`replica.RankBy`) must look at `Entry.Seal != nil` too: every machine has to rank a write the same,
+and a sealed entry is one every machine checked.
 
 Pick the shape per field, not per record. A project's name and colour are two registers
 (`project`, `<id>/name` and `<id>/colour`), so renaming on one machine and recolouring on another both
