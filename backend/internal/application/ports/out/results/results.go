@@ -27,6 +27,9 @@ var (
 	// program of its own, its git folder can't be read as it is (alternates of
 	// its own, objects outside its folder), or git is older than 2.44.
 	ErrUnsafeRepo = errors.New("this repository's git settings could run a program, so its changes aren't read here: look on its machine")
+	// ErrPathOutside: the repository (its index, or a commit's tree) lists
+	// a file whose path leads outside its folder (a ".." or .git part).
+	ErrPathOutside = errors.New("this repository lists a file outside its folder, so its changes aren't read here: look on its machine")
 	// ErrNoRepo: the folder isn't in a git repository, so there is no diff.
 	ErrNoRepo = errors.New("the agent's folder isn't in a git repository: there is no diff")
 )

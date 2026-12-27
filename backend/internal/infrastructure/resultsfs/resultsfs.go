@@ -19,6 +19,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"time"
 
@@ -140,11 +141,11 @@ func (r Reader) Summary(ctx context.Context, dir string) (results.Summary, error
 			continue
 		}
 		if len(e) < 4 || !safePath(e[3:]) {
-			return s, port.ErrUnsafeRepo
+			return s, port.ErrPathOutside
 		}
 		if e[0] == 'R' || e[0] == 'C' {
 			if i++; i < len(parts) && !safePath(parts[i]) { // the old name
-				return s, port.ErrUnsafeRepo
+				return s, port.ErrPathOutside
 			}
 		}
 	}
@@ -225,36 +226,182 @@ func (r Reader) Diff(ctx context.Context, dir string) (results.Diff, error) {
 		return results.Diff{}, err
 	}
 	if !safeHeaders(string(out)) {
-		return results.Diff{}, port.ErrUnsafeRepo
+		return results.Diff{}, port.ErrPathOutside
 	}
 	return results.Diff{Text: hideSecrets(string(out)), Cut: cut}, nil
 }
 
 // safeHeaders: no file header of the diff names a path with a "..", "."
 // or .git part (the index was checked already; a tree from HEAD wasn't).
+// Only headers are read: after each "diff --git" line, the lines up to the
+// first hunk ("@@") or "Binary files"; the content after that may hold
+// anything ("-- a comment" removed reads "--- a comment"), and is skipped
+// until the next "diff --git".
 func safeHeaders(d string) bool {
+	inHeader := false
 	for _, l := range strings.Split(d, "\n") {
-		var names string
-		switch {
-		case strings.HasPrefix(l, "diff --git "):
-			names = l[len("diff --git "):]
-		case strings.HasPrefix(l, "--- "), strings.HasPrefix(l, "+++ "):
-			names = l[4:]
-		case strings.HasPrefix(l, "rename from "), strings.HasPrefix(l, "rename to "), strings.HasPrefix(l, "copy from "), strings.HasPrefix(l, "copy to "):
-			_, names, _ = strings.Cut(l[2:], " ")
-			_, names, _ = strings.Cut(names, " ")
-		default:
+		if strings.HasPrefix(l, "diff --git ") {
+			inHeader = true
+			if !safeGitLine(l[len("diff --git "):]) {
+				return false
+			}
 			continue
 		}
-		for _, w := range strings.Fields(strings.ReplaceAll(names, "\"", " ")) {
-			for _, part := range strings.Split(w, "/") {
-				if part == ".." || part == "." || dotGit(part) {
-					return false
-				}
-			}
+		if !inHeader {
+			continue
+		}
+		var name string
+		var prefixed bool
+		switch {
+		case strings.HasPrefix(l, "@@"), strings.HasPrefix(l, "Binary files "):
+			inHeader = false
+			continue
+		case strings.HasPrefix(l, "--- "), strings.HasPrefix(l, "+++ "):
+			name, prefixed = l[4:], true
+		case strings.HasPrefix(l, "rename from "), strings.HasPrefix(l, "copy from "):
+			name = l[strings.Index(l, " from ")+len(" from "):]
+		case strings.HasPrefix(l, "rename to "), strings.HasPrefix(l, "copy to "):
+			name = l[strings.Index(l, " to ")+len(" to "):]
+		default:
+			continue // index, mode, similarity lines
+		}
+		p, ok := headerName(name, prefixed)
+		if !ok || (p != "" && !safePath(p)) {
+			return false
 		}
 	}
 	return true
+}
+
+// headerName is the path a header names, as git writes it with
+// core.quotePath false (the private config): C-quoted when it holds a
+// control character, a quote or a backslash, else bare, followed by a tab
+// when it holds a space ("---" and "+++" lines). prefixed: an "a/" or
+// "b/" comes first, or the name is /dev/null (""). false: not a name git
+// writes.
+func headerName(s string, prefixed bool) (string, bool) {
+	if prefixed {
+		s, _, _ = strings.Cut(s, "\t")
+	}
+	if strings.HasPrefix(s, `"`) {
+		u, ok := cUnquote(s)
+		if !ok {
+			return "", false
+		}
+		s = u
+	}
+	if !prefixed {
+		return s, true
+	}
+	if s == "/dev/null" {
+		return "", true
+	}
+	if rest, ok := strings.CutPrefix(s, "a/"); ok {
+		return rest, true
+	}
+	if rest, ok := strings.CutPrefix(s, "b/"); ok {
+		return rest, true
+	}
+	return "", false
+}
+
+// cUnquote reads a C-quoted name as git writes it (octal escapes for
+// bytes, \t \n \" \\ and the like), where Go's Unquote would refuse it.
+func cUnquote(s string) (string, bool) {
+	if len(s) < 2 || s[0] != '"' || s[len(s)-1] != '"' {
+		return "", false
+	}
+	s = s[1 : len(s)-1]
+	var b strings.Builder
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		if c != '\\' {
+			b.WriteByte(c)
+			continue
+		}
+		if i++; i >= len(s) {
+			return "", false
+		}
+		switch c = s[i]; c {
+		case 'a':
+			b.WriteByte('\a')
+		case 'b':
+			b.WriteByte('\b')
+		case 'f':
+			b.WriteByte('\f')
+		case 'n':
+			b.WriteByte('\n')
+		case 'r':
+			b.WriteByte('\r')
+		case 't':
+			b.WriteByte('\t')
+		case 'v':
+			b.WriteByte('\v')
+		case '"', '\\':
+			b.WriteByte(c)
+		default:
+			if c < '0' || c > '3' || i+3 > len(s) {
+				return "", false
+			}
+			n, err := strconv.ParseUint(s[i:i+3], 8, 8)
+			if err != nil {
+				return "", false
+			}
+			b.WriteByte(byte(n))
+			i += 2
+		}
+	}
+	return b.String(), true
+}
+
+// safeGitLine checks a "diff --git" line's two names: both quoted, or both
+// bare and the same (a change without a rename: "a/x b/x"). Bare names
+// that differ are a rename or copy, whose "rename from/to" lines name
+// them; with no such lines, "---" and "+++" do. A line that splits no
+// way is refused.
+func safeGitLine(h string) bool {
+	if strings.HasPrefix(h, `"`) {
+		// Quoted first name: find its end, then the second name.
+		end := -1
+		for i := 1; i < len(h); i++ {
+			if h[i] == '\\' {
+				i++
+				continue
+			}
+			if h[i] == '"' {
+				end = i
+				break
+			}
+		}
+		if end < 0 || end+1 >= len(h) || h[end+1] != ' ' {
+			return false
+		}
+		a, ok := headerName(h[:end+1], true)
+		if !ok || (a != "" && !safePath(a)) {
+			return false
+		}
+		bn, ok := headerName(h[end+2:], true)
+		return ok && (bn == "" || safePath(bn))
+	}
+	if strings.HasSuffix(h, `"`) {
+		i := strings.LastIndex(h[:len(h)-1], ` "`)
+		for i >= 0 {
+			if a, ok := headerName(h[:i], true); ok {
+				bn, ok := headerName(h[i+1:], true)
+				return ok && (a == "" || safePath(a)) && (bn == "" || safePath(bn))
+			}
+			i = strings.LastIndex(h[:i], ` "`)
+		}
+		return false
+	}
+	// Both bare: the same name twice, "a/<n> b/<n>".
+	if len(h)%2 == 1 {
+		half := (len(h) - 1) / 2
+		if h[half] == ' ' && strings.HasPrefix(h, "a/") && strings.HasPrefix(h[half+1:], "b/") && h[2:half] == h[half+3:] {
+			return safePath(h[2:half])
+		}
+	}
+	return true // a rename or copy with bare names: its own lines are checked
 }
 
 // hideSecrets replaces each section of a diff whose header names a file
