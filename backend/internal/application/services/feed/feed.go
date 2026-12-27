@@ -209,7 +209,9 @@ func (s *Service) Resend(peer string) error {
 // doesn't depend on who wrote them (replica.AnyWriter: a project's name,
 // its tags, a link) are sealed as they are, stamps kept, and marked
 // adopted (not made here: repository.OwnEntry.Adopted): any machine could
-// have written them in its own name. The others never are: the OnLegacy
+// have written them in its own name, apart from a removed add (a tag or
+// link taken out), which may still show on other machines. The others
+// never are: the OnLegacy
 // hooks are told them, on every call while there are any, and write again, fresh, those
 // this machine can tell are its own. Call it once, before the feed is
 // used between machines.
@@ -229,7 +231,12 @@ func (s *Service) UseSeals(sealer Sealer, verifier Verifier) error {
 	if err == nil {
 		var free []replica.Entry
 		for _, e := range legacy {
-			if !replica.AnyWriter(e) {
+			// A removed add goes to the hooks, never adopted here: a tag or
+			// link taken out unsealed may still show on other machines, and
+			// sealing its removal would take it out there too. Only a hook
+			// that can tell (RebuildOwn, for this machine's own folders)
+			// seals one, with Adopt.
+			if !replica.AnyWriter(e) || (e.Kind == replica.SetAdd && e.Deleted) {
 				owned = append(owned, e)
 				continue
 			}
@@ -285,9 +292,9 @@ func (s *Service) resealOwn(sealer Sealer) (int, error) {
 	return s.repo.Reseal(fix)
 }
 
-// Legacy is the live entries in this machine's name, kept from before the
-// feed knew where entries were made, that are still unsealed and whose
-// meaning may depend on who wrote them: what OnLegacy hooks are told, as
+// Legacy is the entries in this machine's name, kept from before the feed
+// knew where entries were made, that are still unsealed and whose meaning
+// may depend on who wrote them (and every removed add, whatever its key): what OnLegacy hooks are told, as
 // it is now (nil while this machine doesn't seal). An entry written over
 // since (a tile moved, a folder taken out, a reset) is no longer one.
 func (s *Service) Legacy() ([]replica.Entry, error) {
@@ -303,7 +310,7 @@ func (s *Service) Legacy() ([]replica.Entry, error) {
 	}
 	var owned []replica.Entry
 	for _, e := range legacy {
-		if !replica.AnyWriter(e) {
+		if !replica.AnyWriter(e) || (e.Kind == replica.SetAdd && e.Deleted) { // as UseSeals tells the hooks
 			owned = append(owned, e)
 		}
 	}
@@ -315,8 +322,9 @@ func (s *Service) Legacy() ([]replica.Entry, error) {
 // marks them adopted (not made here for sure), so they go to every
 // machine again, sealed. For what an OnLegacy hook can tell is this
 // machine's but can't write again: a folder it removed is gone, and
-// removing it again changes nothing. Only an entry kept exactly so is
-// sealed; the count is how many were. Nothing while this machine doesn't
+// removing it again changes nothing. Only an entry this machine wrote
+// (and, removed, removed) that is kept exactly so, unsealed, with no
+// origin and not adopted already, is sealed; the count is how many were. Nothing while this machine doesn't
 // seal.
 func (s *Service) Adopt(es []replica.Entry) (int, error) {
 	x := s.seals.Load()
@@ -326,7 +334,9 @@ func (s *Service) Adopt(es []replica.Entry) (int, error) {
 	me := x.sealer.Name()
 	var mine []replica.Entry
 	for _, e := range es {
-		if e.Stamp.Node != me && e.Removed.Node != me {
+		// Its own entry, and for a removed add its own removal too: never
+		// another machine's, which only that machine seals.
+		if e.Stamp.Node != me || (e.Kind == replica.SetAdd && e.Deleted && e.Removed.Node != me) {
 			continue
 		}
 		x.sealer.Seal(&e)

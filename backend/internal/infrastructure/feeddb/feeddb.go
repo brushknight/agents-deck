@@ -597,8 +597,15 @@ func (d *DB) reseal(es []replica.Entry, adopt bool) (int, error) {
 	for _, e := range es {
 		id, t := e.ID(), e.ID().Tag
 		seq++
+		// Adopting takes only a row kept with no origin and no seal (nor a
+		// removal's seal): never one made here, adopted already, or sealed
+		// by another machine.
+		only := ""
+		if adopt {
+			only = ` AND seal IS NULL AND local = 0 AND adopted = 0 AND (deleted = 0 OR kind <> 'add' OR rm_seal IS NULL)`
+		}
 		r, err := tx.Exec(`UPDATE entries SET seal = ?, rm_seal = ?, seq = ?, adopted = (adopted OR ?) WHERE kind = ? AND coll = ? AND key = ? AND elem = ? AND tag_wall = ? AND tag_logical = ? AND tag_node = ?
-			AND wall = ? AND logical = ? AND node = ? AND rm_wall = ? AND rm_logical = ? AND rm_node = ?`,
+			AND wall = ? AND logical = ? AND node = ? AND rm_wall = ? AND rm_logical = ? AND rm_node = ?`+only,
 			sealCol(e.Seal), sealCol(e.RmSeal), seq, adopt, id.Kind, id.Collection, id.Key, id.Elem, t.Wall, t.Logical, t.Node,
 			e.Stamp.Wall, e.Stamp.Logical, e.Stamp.Node, e.Removed.Wall, e.Removed.Logical, e.Removed.Node)
 		if err != nil {
