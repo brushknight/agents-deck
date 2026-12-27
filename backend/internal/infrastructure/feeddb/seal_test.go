@@ -310,50 +310,41 @@ func TestSealMixedVersions(t *testing.T) {
 	}
 }
 
-// A merge of 10,000 sealed entries, every one checked, stays fast.
+// A merge of 10,000 sealed entries, every one checked, stays fast: about
+// as fast as the same merge without seals (CI runs with -race, which
+// slows both alike, so the bound is relative).
 func TestSealMerge10kStaysFast(t *testing.T) {
 	if testing.Short() {
 		t.Skip("short")
 	}
-	studio, attic := newSealed(t, "studio"), newSealed(t, "attic")
-	join(studio, attic)
 	const n = 10000
-	ops := make([]feed.Op, 0, 500)
-	for i := range n {
-		ops = append(ops, feed.PutOp("project", fmt.Sprintf("p%d/name", i), fmt.Sprintf("project %d", i)))
-		if len(ops) == cap(ops) {
-			must(t, studio.f.Do(ops...))
-			ops = ops[:0]
+	merge := func(sealed bool) time.Duration {
+		studio, attic := newSealed(t, "studio"), newSealed(t, "attic")
+		join(studio, attic)
+		if !sealed {
+			must(t, studio.f.UseSeals(nil, nil))
+			must(t, attic.f.UseSeals(nil, nil))
 		}
-	}
-	began := time.Now()
-	send(t, studio.machine, attic.machine)
-	took := time.Since(began)
-	if got := list(t, attic.machine, "project"); len(got) != n || len(attic.dropped) != 0 {
-		t.Fatalf("attic has %d entries, %d left out", len(got), len(attic.dropped))
-	}
-
-	// The checks alone, for the record.
-	es, _, _, err := func() ([]replica.Entry, []int64, int64, error) {
-		db, err := feeddb.Open(attic.path)
-		if err != nil {
-			return nil, nil, 0, err
+		ops := make([]feed.Op, 0, 500)
+		for i := range n {
+			ops = append(ops, feed.PutOp("project", fmt.Sprintf("p%d/name", i), fmt.Sprintf("project %d", i)))
+			if len(ops) == cap(ops) {
+				must(t, studio.f.Do(ops...))
+				ops = ops[:0]
+			}
 		}
-		defer db.Close()
-		return db.Since(0, n)
-	}()
-	must(t, err)
-	v := &pki.FeedVerifier{CAs: attic.cas}
-	began = time.Now()
-	for i, err := range v.Verify(es) {
-		if err != nil {
-			t.Fatalf("entry %d: %v", i, err)
+		began := time.Now()
+		send(t, studio.machine, attic.machine)
+		took := time.Since(began)
+		if got := list(t, attic.machine, "project"); len(got) != n || len(attic.dropped) != 0 {
+			t.Fatalf("attic has %d entries, %d left out", len(got), len(attic.dropped))
 		}
+		return took
 	}
-	checks := time.Since(began)
-	t.Logf("10k sealed entries: merged in %s, of which checking the seals about %s", took, checks)
-	if took > 30*time.Second {
-		t.Errorf("merging 10k sealed entries took %s", took)
+	plain, sealed := merge(false), merge(true)
+	t.Logf("10k entries merged: %s without seals, %s sealed and checked", plain, sealed)
+	if sealed > 2*plain+2*time.Second {
+		t.Errorf("checking seals made a 10k merge %s, against %s without", sealed, plain)
 	}
 }
 
