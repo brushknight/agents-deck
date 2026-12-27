@@ -797,10 +797,14 @@ the other (`POST /node/v1/members`) when it changed since it last went there, or
 the other's copy differs. Only a machine with `admin` scope may send it (`403` otherwise). The receiver
 takes a record only when the member itself wrote it, or the machine that introduced that member here,
 and only when it can check the signature (with its own CA, or the pinned CA of a machine it is linked
-with). A record from a machine it isn't linked with yet is skipped, and comes again. A record that
-names another CA for a machine it is linked with is refused, whoever signed it, and so is one dated
-more than 5 minutes ahead of this machine's clock. For one name, the member's own record wins over
-anyone else's, and otherwise the later record wins. The list holds at most 32 members; when it is full,
+with). A record from a machine it isn't linked with yet is skipped, and comes again. A record never
+changes the CA of a name the list holds: one that names another CA is refused, whoever signed it and
+whether or not this machine is linked with that name, and the record kept first stays. An introduction
+so refused gets `409`; in a list sent over, the record is skipped. Either way the audit log says so
+(`"action": "member-conflict"`, at most once every 10 minutes for each name and writer). A record
+dated more than 5 minutes ahead of this machine's clock is refused too. For one name and CA, the
+member's own record wins over anyone else's, and otherwise the later record wins. A brand-new name may
+be introduced by any member with `admin` scope. The list holds at most 32 members; when it is full,
 the oldest record of a member not linked here makes room, so a full list never refuses an
 introduction. The list says who is a
 member; it gives no access: only a node certificate does, from a join with a code or a token. A machine

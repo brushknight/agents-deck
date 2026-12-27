@@ -36,12 +36,15 @@ func TestMergeOtherCA(t *testing.T) {
 	if _, err := Merge(list, rec("attic", "bb", "garage", 20), "aa"); !errors.Is(err, ErrOtherCA) {
 		t.Fatalf("pinned: %v", err)
 	}
-	// Not linked: an older record with another CA loses, a later one wins.
-	if _, err := Merge(list, rec("attic", "bb", "garage", 5), ""); !errors.Is(err, ErrOtherCA) {
-		t.Fatalf("older, other CA: %v", err)
+	// Not linked: a record with another CA is refused too, older or later,
+	// even the member's own: a record never changes a name's CA.
+	for _, in := range []Member{rec("attic", "bb", "garage", 5), rec("attic", "bb", "garage", 20), rec("attic", "bb", "attic", 30)} {
+		if ch, err := Merge(list, in, ""); ch || !errors.Is(err, ErrOtherCA) {
+			t.Fatalf("other CA, written by %s at %v: %v %v", in.AddedBy, in.Added, ch, err)
+		}
 	}
-	if ch, err := Merge(list, rec("attic", "bb", "garage", 20), ""); !ch || err != nil {
-		t.Fatalf("later, other CA: %v %v", ch, err)
+	if list["attic"].CAFingerprint != "aa" {
+		t.Fatalf("the CA changed: %v", list["attic"])
 	}
 }
 

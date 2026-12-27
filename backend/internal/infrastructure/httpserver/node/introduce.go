@@ -384,7 +384,11 @@ func (m *Manager) serveIntroduce(from devices.Device, body []byte) (int, any) {
 		return http.StatusConflict, fmt.Errorf("a %s device is already called %q on %s", d.Kind, r.Name, m.Name)
 	}
 	// Kept only once the checks passed: a refused introduction leaves nothing.
-	if _, err := m.takeMember(r); err != nil {
+	if _, err := m.takeMember(r); errors.Is(err, workspace.ErrOtherCA) {
+		// Audited as member-conflict: a name keeps the CA it was first
+		// listed with here.
+		return http.StatusConflict, fmt.Errorf("%s is a member already, with another CA: the first one stays", r.Name)
+	} else if err != nil {
 		m.audit(from.Name, "introduce", http.StatusBadRequest, "introducing "+r.Name+": "+err.Error())
 		return http.StatusBadRequest, fmt.Errorf("%s's record: %w", r.Name, err)
 	}
