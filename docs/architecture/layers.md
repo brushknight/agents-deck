@@ -82,6 +82,7 @@ flowchart LR
     g_demo["demo"]
     g_infrastructure_gitwork["infrastructure/gitwork"]
     g_infrastructure_sessionfiles["infrastructure/sessionfiles"]
+    g_infrastructure_testkit["infrastructure/testkit"]
   end
   o_application["application"]
   o_domain["domain"]
@@ -216,3 +217,4 @@ flowchart LR
 | cmd tools | app | generators run by hand: gentokens, archdiagram | `cmd/archdiagram`, `cmd/gentokens` |  |
 | infrastructure/gitwork | infrastructure |  | `gitwork` | domain rules, this computer |
 | infrastructure/sessionfiles | infrastructure |  | `sessionfiles` | domain rules, files |
+| infrastructure/testkit | infrastructure |  | `testkit` |  |

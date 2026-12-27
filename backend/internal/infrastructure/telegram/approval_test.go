@@ -6,26 +6,16 @@ import (
 	"fmt"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/botapi"
 	chatrule "github.com/brushknight/agents-deck/backend/internal/domain/chat"
+	"github.com/brushknight/agents-deck/backend/internal/infrastructure/testkit"
 	"os"
 	"path/filepath"
 	"strings"
-	"sync"
 	"testing"
 	"time"
 )
 
 // clock is a test's time, moved by hand.
-type clock struct {
-	mu  sync.Mutex
-	now time.Time
-}
-
-func (c *clock) Now() time.Time { c.mu.Lock(); defer c.mu.Unlock(); return c.now }
-func (c *clock) add(d time.Duration) {
-	c.mu.Lock()
-	c.now = c.now.Add(d)
-	c.mu.Unlock()
-}
+type clock = testkit.Clock
 
 func inboxFiles(t *testing.T, inbox string) []string {
 	t.Helper()
@@ -44,7 +34,7 @@ func inboxFiles(t *testing.T, inbox string) []string {
 // minutes, and never logs the code or the text.
 func TestPendingKeepsNothing(t *testing.T) {
 	f := newFake(t)
-	clk := &clock{now: time.Date(2026, 12, 4, 10, 0, 0, 0, time.UTC)}
+	clk := testkit.NewClock(time.Date(2026, 12, 4, 10, 0, 0, 0, time.UTC))
 	h := newHarness(t, f, Config{ID: "default", PairCode: "ABCD2345", PairUntil: clk.Now().Add(time.Minute), Agent: "m4x8z1"})
 	h.Now = clk.Now
 	l := &logs{}
@@ -53,9 +43,9 @@ func TestPendingKeepsNothing(t *testing.T) {
 
 	must(t, h.handle(ctx, msg(1, 42, "/start ABCD-2345")))
 	must(t, h.handle(ctx, msg(2, 42, "made-up secret one")))
-	clk.add(9 * time.Minute)
+	clk.Add(9 * time.Minute)
 	must(t, h.handle(ctx, msg(3, 42, "/status")))
-	clk.add(time.Minute)
+	clk.Add(time.Minute)
 	m := msg(4, 42, "")
 	m.Document = &botapi.Document{FileID: "doc1", FileName: "made-up.pdf"}
 	must(t, h.handle(ctx, m))
@@ -302,14 +292,14 @@ func TestOlderBuildRewriteFailsClosed(t *testing.T) {
 // minutes, and nothing is posted in the group or kept.
 func TestLinkBeforeDirectChatApproved(t *testing.T) {
 	f := newFake(t)
-	clk := &clock{now: time.Date(2026, 12, 4, 10, 0, 0, 0, time.UTC)}
+	clk := testkit.NewClock(time.Date(2026, 12, 4, 10, 0, 0, 0, time.UTC))
 	h := newHarness(t, f, Config{ID: "default", PairCode: "ABCD2345", PairUntil: clk.Now().Add(time.Minute)})
 	h.Now = clk.Now
 	ctx := context.Background()
 	must(t, h.handle(ctx, msg(1, 42, "/start ABCD2345")))
 	must(t, h.handle(ctx, groupMsg(2, 42, "/link")))
 	must(t, h.handle(ctx, groupMsg(3, 42, "/link")))
-	clk.add(10 * time.Minute)
+	clk.Add(10 * time.Minute)
 	must(t, h.handle(ctx, groupMsg(4, 42, "/link")))
 	r, to := f.replies(), f.chatsSent()
 	if len(r) != 3 || r[1] != txtApproveDMFirst || r[2] != txtApproveDMFirst || to[1] != "42" || to[2] != "42" {

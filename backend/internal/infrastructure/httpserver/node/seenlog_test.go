@@ -1,8 +1,6 @@
 package node
 
 import (
-	"bytes"
-	"log"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -11,6 +9,7 @@ import (
 
 	"github.com/brushknight/agents-deck/backend/internal/application/devices"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/machines"
+	"github.com/brushknight/agents-deck/backend/internal/infrastructure/testkit"
 )
 
 // Calls from another machine that ran but couldn't be kept as run are said
@@ -24,11 +23,7 @@ func TestSeenSaveFailureLoggedOnce(t *testing.T) {
 	m.Dir = t.TempDir()
 	seen := filepath.Join(m.Dir, "outbox-seen")
 	os.MkdirAll(seen, 0o700)
-	var buf bytes.Buffer
-	log.SetOutput(&buf)
-	flags := log.Flags()
-	log.SetFlags(0)
-	t.Cleanup(func() { log.SetOutput(os.Stderr); log.SetFlags(flags) })
+	logged := testkit.CaptureLog(t)
 
 	from := devices.Device{Name: "studio-mac"}
 	os.Chmod(seen, 0o500)
@@ -40,12 +35,12 @@ func TestSeenSaveFailureLoggedOnce(t *testing.T) {
 	m.runOnce(from, map[string]machines.Answer{}, machines.Call{Key: "k3"})
 	m.rmu.Unlock()
 
-	lines := strings.Split(strings.TrimSpace(buf.String()), "\n")
+	lines := strings.Split(strings.TrimSpace(logged()), "\n")
 	if len(lines) != 2 ||
 		!strings.HasPrefix(lines[0], "node: calls from studio-mac: keeping which ran failed: open ") ||
 		!strings.HasSuffix(lines[0], ": permission denied") ||
 		strings.Contains(lines[0], "/") ||
 		lines[1] != "node: calls from studio-mac: kept again" {
-		t.Fatalf("log:\n%s", buf.String())
+		t.Fatalf("log:\n%s", logged())
 	}
 }

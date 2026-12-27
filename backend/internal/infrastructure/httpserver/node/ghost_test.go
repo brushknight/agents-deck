@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/notifier"
+	"github.com/brushknight/agents-deck/backend/internal/infrastructure/testkit"
 )
 
 // A machine removed while its loop is stuck in a dial doesn't come back as
@@ -102,11 +103,5 @@ func TestNoGhostAfterARemoval(t *testing.T) {
 
 func waitFor(t *testing.T, what string, ok func() bool) {
 	t.Helper()
-	end := time.Now().Add(10 * time.Second)
-	for !ok() {
-		if time.Now().After(end) {
-			t.Fatalf("no %s in 10 s", what)
-		}
-		time.Sleep(10 * time.Millisecond)
-	}
+	testkit.Eventually(t, what, 10*time.Second, ok)
 }

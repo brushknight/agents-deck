@@ -15,6 +15,7 @@ import (
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/botapi"
 	chatrule "github.com/brushknight/agents-deck/backend/internal/domain/chat"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/memory"
+	"github.com/brushknight/agents-deck/backend/internal/infrastructure/testkit"
 )
 
 // botHarness is the usual harness with the scripted Bot API in place of the
@@ -28,12 +29,7 @@ func botHarness(t *testing.T) (*harness, *memory.BotAPI) {
 
 func eventually(t *testing.T, what string, ok func() bool) {
 	t.Helper()
-	for end := time.Now().Add(5 * time.Second); !ok(); {
-		if time.Now().After(end) {
-			t.Fatalf("timed out waiting for %s", what)
-		}
-		time.Sleep(10 * time.Millisecond)
-	}
+	testkit.Eventually(t, what, 5*time.Second, ok)
 }
 
 func batchFiles(t *testing.T, inbox string) []string {

@@ -31,6 +31,7 @@ import (
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/decklink/linkpb"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/httpserver/server"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/pki"
+	"github.com/brushknight/agents-deck/backend/internal/infrastructure/testkit"
 )
 
 // withCA gives the test deck a CA and a network listener's identity, as
@@ -441,13 +442,7 @@ func (fakeLocal) HistoryJSON() any                                     { return 
 
 func waitFor(t *testing.T, ok func() bool) {
 	t.Helper()
-	for i := 0; i < 200; i++ {
-		if ok() {
-			return
-		}
-		time.Sleep(20 * time.Millisecond)
-	}
-	t.Fatal("timed out")
+	testkit.Eventually(t, "the condition", 4*time.Second, ok)
 }
 
 var _ = http.StatusOK

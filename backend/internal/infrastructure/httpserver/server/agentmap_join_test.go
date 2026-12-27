@@ -24,6 +24,7 @@ import (
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/filestore"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/httpserver"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/httpserver/node"
+	"github.com/brushknight/agents-deck/backend/internal/infrastructure/testkit"
 )
 
 // mapFileDeck is the test server with its positions in a positions.json that
@@ -165,12 +166,7 @@ func waitFrame(t *testing.T, frames <-chan [2]string, event, want string) string
 // waitUntil polls ok for up to 5 seconds.
 func waitUntil(t *testing.T, what string, ok func() bool) {
 	t.Helper()
-	for end := time.Now().Add(5 * time.Second); time.Now().Before(end); time.Sleep(5 * time.Millisecond) {
-		if ok() {
-			return
-		}
-	}
-	t.Fatalf("waited 5s for %s", what)
+	testkit.Eventually(t, what, 5*time.Second, ok)
 }
 
 // A new agent gets its spot when it joins the deck (saved), and every
