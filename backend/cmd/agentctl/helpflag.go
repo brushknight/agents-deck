@@ -1,6 +1,7 @@
 package main
 
 import (
+	"fmt"
 	"strings"
 )
 
@@ -15,15 +16,17 @@ var aliases = map[string]string{
 	"continue": "resume", "s": "sessions", "ble": "bluetooth", "machine": "machines",
 }
 
-// wantsHelp: -h or --help comes before any "--" in args. Every command
-// then prints its help and does nothing else: no call to the service, no
-// file written, no code made.
+// wantsHelp: -h, -help or --help comes before any "--" in args (-help is
+// how Go's flag package takes it). Every command then prints its help and
+// does nothing else: no call to the service, no file written, no code
+// made. After "--" help isn't shown; no command passes words on to the
+// tool it starts.
 func wantsHelp(args []string) bool {
 	for _, a := range args {
 		if a == "--" {
 			return false
 		}
-		if a == "-h" || a == "--help" {
+		if a == "-h" || a == "-help" || a == "--help" {
 			return true
 		}
 	}
@@ -54,4 +57,13 @@ func helpFor(cmd string) string {
 		return usage
 	}
 	return b.String()
+}
+
+// noArgs refuses any argument to a command that takes none (install,
+// uninstall), so a word it doesn't know never runs it.
+func noArgs(cmd string, args []string) error {
+	if len(args) > 0 {
+		return fmt.Errorf("agentctl %s takes no arguments (got %q): see agentctl %s --help", cmd, args[0], cmd)
+	}
+	return nil
 }

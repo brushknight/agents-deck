@@ -138,10 +138,10 @@ func TestHelpFlagNeverActs(t *testing.T) {
 
 	var runs [][]string
 	for _, c := range commandsInMain(t) {
-		if noHelpCheck[c] || c == "help" || c == "-h" || c == "--help" {
+		if noHelpCheck[c] || c == "help" || c == "-h" || c == "-help" || c == "--help" {
 			continue
 		}
-		runs = append(runs, []string{c, "--help"}, []string{c, "-h"})
+		runs = append(runs, []string{c, "--help"}, []string{c, "-h"}, []string{c, "-help"})
 		for _, s := range subcommands[c] {
 			runs = append(runs, []string{c, s, "--help"}, []string{c, s, "x", "-h"})
 		}
@@ -174,8 +174,8 @@ func TestHelpFlagNeverActs(t *testing.T) {
 			before = now
 		}
 	}
-	// The word after "--" is the command's own, and the shell's completion
-	// of --help still completes.
+	// After "--" help isn't shown, and the shell's completion of --help
+	// still completes.
 	if !wantsHelp([]string{"x", "--help"}) || wantsHelp([]string{"--", "--help"}) || !noHelpCheck["__complete"] {
 		t.Error("wantsHelp")
 	}
@@ -191,5 +191,23 @@ func TestHelpForACommand(t *testing.T) {
 	}
 	if h := helpFor("link"); !strings.Contains(h, "agentctl link wifi") {
 		t.Errorf("link:\n%s", h)
+	}
+}
+
+// -help, as Go's flag package takes it, is help too: install and uninstall
+// take no arguments, and "agentctl uninstall -help" uninstalled.
+func TestSingleDashHelp(t *testing.T) {
+	for _, a := range []string{"-help", "-h", "--help"} {
+		if !wantsHelp([]string{a}) {
+			t.Errorf("%s is not taken as help", a)
+		}
+	}
+	for _, cmd := range []string{"install", "uninstall"} {
+		if err := noArgs(cmd, []string{"--now"}); err == nil {
+			t.Errorf("%s takes an argument it doesn't know", cmd)
+		}
+		if err := noArgs(cmd, nil); err != nil {
+			t.Errorf("%s: %v", cmd, err)
+		}
 	}
 }
