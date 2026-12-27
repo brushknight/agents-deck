@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -112,7 +113,7 @@ func TestSafePath(t *testing.T) {
 	for p, ok := range map[string]bool{"web/a.txt": true, "a": true, ".gitignore": true, "x/.github/w.yml": true,
 		"": false, "/etc/passwd": false, "web/../x": false, "./a": false, "a//b": false, "a/.": false,
 		".git/config": false, "x/.GIT/config": false, ".git./x": false, "git~1/x": false, ".g‌it/x": false,
-		"a\\b": false, "a\x00b": false, "C:x": false} {
+		"a\\b": runtime.GOOS != "windows", "a\x00b": false, "C:x": false} { // a backslash divides a path on Windows only
 		if safePath(p) != ok {
 			t.Errorf("safePath(%q) = %v, want %v", p, !ok, ok)
 		}

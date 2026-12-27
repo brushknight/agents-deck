@@ -321,9 +321,10 @@ func (m *Manager) ServeLeave(w http.ResponseWriter, r *http.Request, d devices.D
 	why := "left the workspace (told by " + d.Name + ")"
 	if b.Why == leaveRemoved {
 		why = "removed this machine from the workspace"
-	} else if r, ok := m.listed(d.Name); ok && r.Removed && r.AddedBy != d.Name {
+	} else if r, ok := m.listed(d.Name); ok && r.Removed && r.AddedBy != d.Name && r.CAFingerprint == m.linkedCA(d.Name) {
 		// A removed machine says goodbye after its removal record came in:
-		// say who removed it, as acting on the record would have.
+		// say who removed it, as acting on the record would have. Only a
+		// removal of the machine as it is linked here (its CA) counts.
 		why = "removed from the workspace by " + r.AddedBy
 	}
 	if err := m.forget(d.Name, why); err != nil {
@@ -338,6 +339,13 @@ func (m *Manager) ServeLeave(w http.ResponseWriter, r *http.Request, d devices.D
 		m.applyRemovals(context.WithoutCancel(r.Context()))
 	}
 	w.WriteHeader(http.StatusNoContent)
+}
+
+// linkedCA is the CA fingerprint name is linked with here ("" when it
+// isn't linked).
+func (m *Manager) linkedCA(name string) string {
+	x, _ := m.Get(name)
+	return x.CAFingerprint
 }
 
 // forget takes a machine out here: its device first (its certificate stops

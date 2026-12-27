@@ -12,6 +12,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"time"
@@ -524,9 +525,18 @@ func CheckIndex(run func(max int, args ...string) ([]byte, bool, error)) error {
 
 // SafePath: a path git may read in the work tree, as git's own
 // verify_path has it: relative, no empty, "." or ".." part, no .git part
-// (in any case, nor its NTFS short name or HFS lookalikes), no backslash.
-func SafePath(p string) bool {
-	if p == "" || strings.HasPrefix(p, "/") || strings.ContainsAny(p, "\\\x00") || len(p) > 1 && p[1] == ':' {
+// (in any case, nor its NTFS short name or HFS lookalikes), no drive
+// letter. A backslash is refused on Windows, where it divides a path; on
+// other systems it is an ordinary character in a name, as git takes it.
+func SafePath(p string) bool { return safePathOn(p, runtime.GOOS == "windows") }
+
+// safePathOn is SafePath as it is on Windows (windows) or elsewhere.
+func safePathOn(p string, windows bool) bool {
+	bad := "\x00"
+	if windows {
+		bad = "\\\x00"
+	}
+	if p == "" || strings.HasPrefix(p, "/") || strings.ContainsAny(p, bad) || len(p) > 1 && p[1] == ':' {
 		return false
 	}
 	for _, part := range strings.Split(p, "/") {
