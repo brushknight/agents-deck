@@ -2,9 +2,11 @@ package app
 
 import (
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/brushknight/agents-deck/backend/internal/application/services/feed"
@@ -307,5 +309,233 @@ func TestFinishedRenameForgetsOldNames(t *testing.T) {
 	}
 	if fs, _ := m.Feed.Members("project", "p1/folders"); !slices.Equal(fs, []string{"studio:" + shop}) {
 		t.Fatalf("the other studio's folder: %v", fs)
+	}
+}
+
+// projects.json as a real deck keeps it: folders written with ~/, one in
+// full, ~ alone, one with a trailing slash, and one folder in two
+// projects (from before one project per folder). After the import every
+// project has its folders, in full; agents map to their projects through
+// them, and the map's hand-placed tiles stay where they were.
+const homeProjects = `{"projects": [
+  {"id": "pwarden1", "name": "Warden", "folders": ["~/dev/warden"], "folder": "~/dev/warden", "tool": "claude"},
+  {"id": "pvision1", "name": "Vision", "folders": [%q], "folder": %q},
+  {"id": "phomedir", "name": "Home", "folders": ["~"], "folder": "~"},
+  {"id": "psite001", "name": "Site", "folders": ["~/dev/site/", "~/dev/site-docs"], "folder": "~/dev/site/"},
+  {"id": "pmono001", "name": "Mono", "folders": ["~/dev/mono"], "folder": "~/dev/mono"},
+  {"id": "pmono002", "name": "Mono tools", "folders": ["~/dev/mono"], "folder": "~/dev/mono"},
+  {"name": "Old one", "folder": "~/dev/old"}
+]}`
+
+// homeFixture makes a home folder with the fixture's folders and writes
+// projects.json and positions.json; it gives the home and Vision's folder.
+func homeFixture(t *testing.T) (home, vision string) {
+	t.Helper()
+	t.Setenv("AGENTSTERM_HOME", t.TempDir())
+	if err := paths.Ensure(); err != nil {
+		t.Fatal(err)
+	}
+	home, vision = t.TempDir(), t.TempDir()
+	t.Setenv("HOME", home)
+	for _, d := range []string{"dev/warden", "dev/site", "dev/site-docs", "dev/mono", "dev/old"} {
+		if err := os.MkdirAll(filepath.Join(home, d), 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	files := map[string]string{
+		paths.Projects(): fmt.Sprintf(homeProjects, vision, vision),
+		paths.Positions(): `{"version": 1, "zoom": 1.5, "center": {"x": 3, "y": 4}, "agents": {
+			"k3f9a2": {"x": 120, "y": 40, "hand": true, "project": "warden"},
+			"m7q2xd": {"x": 300, "y": 80, "hand": true, "project": "mono"}}}`,
+	}
+	for path, body := range files {
+		if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return home, vision
+}
+
+// checkHomeProjects checks the list, the agents' projects and the map
+// after the import (and after a repair).
+func checkHomeProjects(t *testing.T, m *RecordsModule, pos *agentmap.Positions, home, vision string) {
+	t.Helper()
+	want := map[string][]string{
+		"Warden":     {filepath.Join(home, "dev/warden")},
+		"Vision":     {vision},
+		"Home":       {home},
+		"Site":       {filepath.Join(home, "dev/site"), filepath.Join(home, "dev/site-docs")},
+		"Mono":       {filepath.Join(home, "dev/mono")},
+		"Mono tools": {filepath.Join(home, "dev/mono")},
+		"Old one":    {filepath.Join(home, "dev/old")},
+	}
+	list := m.Projects.List()
+	if len(list) != len(want) {
+		t.Fatalf("%d projects on the feed, want %d: %+v", len(list), len(want), list)
+	}
+	for _, p := range list {
+		if !slices.Equal(p.Folders, want[p.Name]) || p.Folder != want[p.Name][0] {
+			t.Errorf("%s: folders %q (first %q), want %q", p.Name, p.Folders, p.Folder, want[p.Name])
+		}
+	}
+	adm := &admin.Admin{DataDir: paths.Data()}
+	m.admin(adm)
+	for cwd, name := range map[string]string{
+		filepath.Join(home, "dev/warden/backend"): "Warden",
+		filepath.Join(vision, "src"):              "Vision",
+		filepath.Join(home, "notes"):              "Home",
+		filepath.Join(home, "dev/site"):           "Site",
+		filepath.Join(home, "dev/site-docs/a"):    "Site",
+		filepath.Join(home, "dev/mono/app"):       "Mono", // the first in the list wins a folder two have
+		filepath.Join(home, "dev/old"):            "Old one",
+	} {
+		if p, _ := adm.ProjectOf(cwd); p == nil || p.Name != name {
+			t.Errorf("an agent in %s: project %v, want %s", cwd, p, name)
+		}
+	}
+	if p := adm.FolderProblem(); p != "" {
+		t.Errorf("folderProblem: %s", p)
+	}
+	spots := pos.Spots()
+	if s := spots["k3f9a2"]; s.X != 120 || s.Y != 40 || !s.Hand {
+		t.Errorf("k3f9a2's tile: %+v", s)
+	}
+	if s := spots["m7q2xd"]; s.X != 300 || s.Y != 80 || !s.Hand {
+		t.Errorf("m7q2xd's tile: %+v", s)
+	}
+}
+
+func TestMigrateWritesHomeFoldersInFull(t *testing.T) {
+	home, vision := homeFixture(t)
+	m := NewRecordsModule(RecordsDeps{MachineName: "studio"})
+	t.Cleanup(m.close)
+	m.openLinks()
+	pos := m.openPositions()
+	m.migrate(nil)
+	m.repairFolders()
+	checkHomeProjects(t, m, pos, home, vision)
+	// On the feed itself, in full: another machine reads them as written.
+	if fs, _ := m.Feed.Members("project", "pwarden1/folders"); !slices.Equal(fs, []string{"studio:" + filepath.Join(home, "dev/warden")}) {
+		t.Errorf("Warden's folders on the feed: %q", fs)
+	}
+}
+
+// A feed an earlier build wrote with ~/ folders (and feed-import.json, so
+// nothing is brought in again) is repaired on the next start, once:
+// every project gets its folders back, in their order.
+func TestStartRepairsHomeFoldersOnTheFeed(t *testing.T) {
+	home, vision := homeFixture(t)
+	m := NewRecordsModule(RecordsDeps{MachineName: "studio"})
+	m.Projects.Home = "" // as the earlier build: folders kept as written
+	m.openLinks()
+	m.openPositions()
+	m.migrate(nil)
+	if fs, _ := m.Feed.Members("project", "psite001/folders"); !slices.Equal(fs, []string{"studio:~/dev/site/", "studio:~/dev/site-docs"}) {
+		t.Fatalf("the earlier build's feed: %q", fs)
+	}
+	adm := &admin.Admin{DataDir: paths.Data()}
+	m.admin(adm)
+	if p := adm.FolderProblem(); !strings.Contains(p, "Warden: ~/dev/warden isn't a full path") || !strings.Contains(p, "and ") {
+		t.Errorf("folderProblem before the repair: %q", p)
+	}
+	m.close()
+
+	m = NewRecordsModule(RecordsDeps{MachineName: "studio"})
+	t.Cleanup(m.close)
+	m.openLinks()
+	pos := m.openPositions()
+	m.migrate(nil) // feed-import.json is there: nothing comes in again
+	m.repairFolders()
+	checkHomeProjects(t, m, pos, home, vision)
+	if n, err := m.Projects.RepairFolders(); n != 0 || err != nil {
+		t.Errorf("a second repair: %d, %v", n, err)
+	}
+}
+
+// The map module reads the project list while the app is wired, before the
+// records come in (an empty feed, or folders not yet repaired), and the
+// map places tiles as soon as the app runs. So the records settle first:
+// once settle returns, the project index already has the projects, and
+// placing the deck moves no hand-placed tile.
+func TestSettleReadsProjectsBeforeTheMapPlaces(t *testing.T) {
+	home, _ := homeFixture(t)
+	m := NewRecordsModule(RecordsDeps{MachineName: "studio"})
+	t.Cleanup(m.close)
+	adm := &admin.Admin{DataDir: paths.Data()}
+	m.admin(adm)
+	m.openLinks()
+	pos := m.openPositions()
+	adm.Projects() // as NewMapModule does, before the records are in
+	m.settle(adm, nil)
+
+	var agents []agentmap.Agent
+	for id, cwd := range map[string]string{"k3f9a2": filepath.Join(home, "dev/warden"), "m7q2xd": filepath.Join(home, "dev/mono/app")} {
+		p, _ := adm.ProjectOf(cwd)
+		if p == nil {
+			t.Fatalf("%s in %s: no project once the records settled", id, cwd)
+		}
+		agents = append(agents, agentmap.Agent{ID: id, Project: p.Name})
+	}
+	before := pos.Spots()
+	if err := pos.Place(agents); err != nil {
+		t.Fatal(err)
+	}
+	for id, s := range pos.Spots() {
+		if s != before[id] {
+			t.Errorf("%s moved from %+v to %+v", id, before[id], s)
+		}
+	}
+}
+
+// A feed an earlier build damaged: it placed the map before it had the
+// projects, so a hand-placed tile went to the place for agents with none,
+// saved without hand. The next start puts it back from positions.json,
+// once; a tile moved by hand since the import stays where it was put.
+func TestRestoreSpotsPutsBackMovedHandTiles(t *testing.T) {
+	_, _ = homeFixture(t)
+	m := NewRecordsModule(RecordsDeps{MachineName: "studio"})
+	t.Cleanup(m.close)
+	m.openLinks()
+	pos := m.openPositions()
+	m.migrate(nil) // the earlier build: imported, then the map moved tiles
+	if err := m.Feed.Do(
+		feed.PutOp("map", "spot/k3f9a2@studio", agentmap.Spot{X: 3948, Y: -708}),                            // moved by the map
+		feed.PutOp("map", "spot/m7q2xd@studio", agentmap.Spot{X: 500, Y: 500, Hand: true, Project: "mono"}), // moved by hand since
+	); err != nil {
+		t.Fatal(err)
+	}
+	if err := m.positions.Reload(); err != nil {
+		t.Fatal(err)
+	}
+	m.restoreSpots()
+	s := pos.Spots()
+	if got := s["k3f9a2"]; got != (agentmap.Spot{X: 120, Y: 40, Hand: true, Project: "warden"}) {
+		t.Errorf("k3f9a2 not put back: %+v", got)
+	}
+	if got := s["m7q2xd"]; got.X != 500 || got.Y != 500 || !got.Hand {
+		t.Errorf("m7q2xd, moved by hand since the import, was changed: %+v", got)
+	}
+	var mk feedImport
+	raw, _ := os.ReadFile(paths.FeedImport())
+	if json.Unmarshal(raw, &mk) != nil || mk.HandRestored == nil {
+		t.Fatalf("feed-import.json doesn't say the tiles were checked: %s", raw)
+	}
+	// The map can't move it by itself now: a spot placed by hand ranks
+	// above one the map placed (records.spotRank).
+	if err := m.Feed.Do(feed.PutOp("map", "spot/k3f9a2@studio", agentmap.Spot{X: 7, Y: 7})); err != nil {
+		t.Fatal(err)
+	}
+	_ = m.positions.Reload()
+	if got := pos.Spots()["k3f9a2"]; got.X != 120 {
+		t.Errorf("the map moved a restored hand tile by itself: %+v", got)
+	}
+	// Once only: a tile moved later stays moved.
+	if err := m.Feed.Do(feed.PutOp("map", "spot/k3f9a2@studio", agentmap.Spot{X: 1, Y: 1, Hand: true, Project: "other"})); err != nil {
+		t.Fatal(err)
+	}
+	_ = m.positions.Reload()
+	m.restoreSpots()
+	if got := pos.Spots()["k3f9a2"]; got.X != 1 {
+		t.Errorf("restored a second time: %+v", got)
 	}
 }

@@ -77,6 +77,11 @@ type Hello struct {
 	// Addresses is where it listens for other machines, "host:port" each
 	// (addresses.go). Absent from a machine from before.
 	Addresses []string `json:"addresses,omitempty"`
+	// Started is when its service started, in Unix milliseconds: a new
+	// value says it restarted (perhaps on another version), so what this
+	// machine held back from it is tried again at once (feed.go). Absent
+	// from older versions.
+	Started int64 `json:"started,omitempty"`
 }
 
 // ---- the member's side (served on the device listener only) -----------------------------------

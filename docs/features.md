@@ -417,10 +417,12 @@ tile's status badge, and its corners are always full, even curves. Drag a tile a
 - **Where tiles go:** the first time, the agents are grouped by project, one cluster each, plus one
   for the agents with no project. After that a tile stays where it is: a new link or rank moves
   nothing. A new agent lands next to its project's tiles. When an agent's project changes, its tile
-  moves next to the new project's, even if you dragged it. Removing an agent takes its tile away.
+  moves next to the new project's, unless you dragged it there: a tile you dragged only moves when you
+  drag it again (or Re-arrange all). Removing an agent takes its tile away.
 - **Tidy up** puts every tile you didn't drag back in order; **Re-arrange all** moves every tile.
-  Positions, zoom and centre are kept on the workspace's shared feed, so every machine of a
-  workspace shows the same map, and so are the links ([The agent map](protocol.md#the-agent-map)).
+  Positions are kept on the workspace's shared feed, so every machine of a workspace shows the same
+  tiles, and so are the links; a tile the map placed by itself never replaces one you dragged or
+  laid out, on any machine. Zoom and centre are each machine's own ([The agent map](protocol.md#the-agent-map)).
 - **The wall** (W, or the wall button) shows the map alone, full screen, for a screen on the wall,
   on a dark or light ground. It only watches: nothing is selected or moved there. Esc leaves it.
 - **Linking agents on the map:** drag from a dot on a tile's edge to another tile, or Option-drag

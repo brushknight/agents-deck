@@ -104,8 +104,15 @@ func OpenHLC(name, dir string, now func() time.Time) *clock.HLC {
 // hello is what this machine says in GET /node/v1/hello: its name, version,
 // CA, a fresh reading of its clocks and where it listens (addresses.go).
 func (m *Manager) hello() Hello {
+	now := m.clock()
+	m.lmu.Lock()
+	if m.started.IsZero() { // a hello before Run: Run keeps this one
+		m.started = now
+	}
+	started := m.started
+	m.lmu.Unlock()
 	h := Hello{Name: m.Name, Version: m.Version, Fingerprint: m.CA.Fingerprint(),
-		Clock: m.HLC().Now(), Wall: m.clock().UnixMilli()}
+		Clock: m.HLC().Now(), Wall: now.UnixMilli(), Started: started.UnixMilli()}
 	if m.Announce != nil {
 		h.Addresses = cleanAddresses(m.Announce())
 	}

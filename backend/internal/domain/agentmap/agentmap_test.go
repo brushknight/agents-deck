@@ -120,16 +120,31 @@ func TestReadAddsOnly(t *testing.T) {
 func TestProjectChangeMoves(t *testing.T) {
 	p := mem(t)
 	placed(t, p, deck("g1:Garden", "g2:Garden", "w1:Weather", "w2:Weather"), nil)
-	// Dragged far away, then given another project: it moves all the same.
-	if err := p.Apply(Move{Nodes: map[string]Point{"g2": {3000, 3000}}}, nil); err != nil {
-		t.Fatal(err)
-	}
+	// Given another project, a tile the map placed moves beside it.
 	placed(t, p, deck("g1:Garden", "g2:Weather", "w1:Weather", "w2:Weather"), nil)
 	s := p.Spots()
 	if g := s["g2"]; g.Project != "weather" || g.Hand || g.Y < s["w1"].Y || (g.X != s["w1"].X && g.X != s["w2"].X) {
 		t.Errorf("g2 should sit with weather now: %+v (w1 %+v)", g, s["w1"])
 	}
 	keepsAir(t, s)
+	// One dragged by hand stays where it was put: only a drag moves it.
+	if err := p.Apply(Move{Nodes: map[string]Point{"g1": {3000, 3000}}}, nil); err != nil {
+		t.Fatal(err)
+	}
+	dragged := p.Spots()["g1"]
+	placed(t, p, deck("g1:Weather", "g2:Weather", "w1:Weather", "w2:Weather"), nil)
+	if g := p.Spots()["g1"]; g != dragged {
+		t.Errorf("a dragged tile moved with its project: %+v, want %+v", g, dragged)
+	}
+	// One laid out by Tidy up moves with its project, and stays laid out.
+	all := deck("g1:Weather", "g2:Weather", "w1:Weather", "w2:Weather")
+	if err := p.Apply(Move{Arrange: true}, all); err != nil {
+		t.Fatal(err)
+	}
+	placed(t, p, deck("g1:Weather", "g2:Garden", "w1:Weather", "w2:Weather"), nil)
+	if g := p.Spots()["g2"]; g.Project != "garden" || !g.Laid || g.Hand {
+		t.Errorf("a laid out tile given another project: %+v", g)
+	}
 }
 
 func TestFirstOfItsProjectGoesRight(t *testing.T) {
@@ -193,12 +208,15 @@ func TestTidyUp(t *testing.T) {
 		t.Errorf("Tidy up moved a dragged tile: %+v", s["g3"])
 	}
 	keepsAir(t, s)
-	// Re-arrange all: every tile back in order, none dragged.
+	// Re-arrange all: every tile back in order, none dragged, each laid out
+	// because you asked (Laid).
 	if err := p.Apply(Move{Arrange: true, All: true}, agents); err != nil {
 		t.Fatal(err)
 	}
 	for id, sp := range p.Spots() {
-		if sp != laid[id] {
+		want := laid[id]
+		want.Laid = true
+		if sp != want {
 			t.Errorf("Re-arrange all: %s at %+v, laid out at %+v", id, sp, laid[id])
 		}
 	}
@@ -393,5 +411,37 @@ func TestPositionsReload(t *testing.T) {
 	}
 	if err := p.Reload(func() ([]byte, error) { return []byte(`{"version": 9}`), nil }); err != ErrNotPositions {
 		t.Fatalf("another version: %v", err)
+	}
+}
+
+// A tile placed by hand in a project stays where it is while its agent
+// shows no project: at start the project list may not be read yet, and a
+// project that is gone leaves the tile where it was put. Nor does a change
+// to another project: only a drag moves a tile placed by hand.
+func TestHandTileStaysWhileTheProjectIsUnknown(t *testing.T) {
+	p := mem(t)
+	agents := deck("g1:Garden", "g2:Garden", "r1:Recipes")
+	placed(t, p, agents, nil)
+	if err := p.Apply(Move{Nodes: map[string]Point{"g1": {-600, 300}}}, agents); err != nil {
+		t.Fatal(err)
+	}
+	want := p.Spots()["g1"]
+	unknown := deck("g1:", "g2:", "r1:")
+	if m := p.Map(unknown, nil); m.Nodes[0].X != want.X || m.Nodes[0].Y != want.Y {
+		t.Errorf("shown at %+v while the project is unknown, want %+v", m.Nodes[0], want)
+	}
+	if err := p.Place(unknown); err != nil {
+		t.Fatal(err)
+	}
+	if got := p.Spots()["g1"]; got != want {
+		t.Fatalf("g1 moved while its project was unknown: %+v, want %+v", got, want)
+	}
+	// Moved to another project, a tile placed by hand still stays: only
+	// another drag moves it.
+	if err := p.Place(deck("g1:Recipes", "g2:Garden", "r1:Recipes")); err != nil {
+		t.Fatal(err)
+	}
+	if got := p.Spots()["g1"]; got != want {
+		t.Fatalf("g1 moved with its project: %+v, want %+v", got, want)
 	}
 }

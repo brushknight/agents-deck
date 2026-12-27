@@ -27,6 +27,9 @@ func (x statusFacts) Status() deckfacts.Status {
 	a := x.a
 	st := deckfacts.Status{Version: a.Version, Platform: a.Platform, Install: a.Install, Started: a.Started,
 		ConfigProblem: a.ConfigProblem, FeedProblem: a.FeedProblem}
+	if a.FolderProblem != nil {
+		st.FolderProblem = a.FolderProblem()
+	}
 	for _, d := range a.deviceRows() {
 		st.Boards = append(st.Boards, statusBoard(d))
 	}

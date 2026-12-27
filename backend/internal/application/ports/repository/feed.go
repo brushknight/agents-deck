@@ -32,7 +32,10 @@ type FeedRepository interface {
 	// (replica.Merge), in one transaction: each one that changed gets the
 	// next Seq. With from (entries from another machine), what this machine
 	// has of that machine's feed is set (Received) in the same
-	// transaction. It returns how many changed.
+	// transaction, and a register kept here that wins over the one from
+	// there, and isn't the same, gets the next Seq too: that machine holds
+	// another value, so it is sent this one again. It returns how many
+	// changed or were set to go again.
 	Merge(entries []replica.Entry, from *FeedSource) (changed int, err error)
 	// Since is the entries changed after seq after, in the order they
 	// changed, at most limit, with the Seq of each; upto is the Seq of the
@@ -62,6 +65,14 @@ type FeedRepository interface {
 	// a file that went back in time (restored, or its last commits lost),
 	// whose numbers the others may have confirmed already.
 	NewEpoch() error
+	// Rules is the merge rules (replica.Rules) this file was last opened
+	// with (0: from before they were kept); SetRules keeps them.
+	Rules() (int, error)
+	SetRules(n int) error
+	// Resend sets every other machine's Acked to 0 and what this machine
+	// has of each one's copy (Received) to nothing in that copy: each is
+	// sent everything again and sends everything again. Epochs are kept.
+	Resend() error
 	// Reset drops every entry and everything known of other machines, and
 	// names the copy anew: this machine starts with an empty feed.
 	Reset() error

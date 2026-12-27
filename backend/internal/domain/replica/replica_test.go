@@ -231,3 +231,30 @@ func TestValueSizeCountsHTMLEscapesAsCharacters(t *testing.T) {
 		t.Fatalf("a value at the limit, escaped: %v", err)
 	}
 }
+
+// A ranked collection: the higher rank wins whatever the stamps, then the
+// later stamp, still in any order and any number of times.
+func TestRankedRegisters(t *testing.T) {
+	RankBy("ranked", func(e Entry) int {
+		if e.Deleted || strings.Contains(string(e.Value), "hand") {
+			return 1
+		}
+		return 0
+	})
+	t.Cleanup(func() { delete(rankers, "ranked") })
+	r := func(v string, t clock.Timestamp) Entry {
+		return Entry{Kind: Register, Collection: "ranked", Key: "k", Stamp: t, Value: json.RawMessage(v)}
+	}
+	hand := r(`"hand at 1"`, ts(100, 0, "studio"))
+	auto := r(`"auto at 3"`, ts(300, 0, "attic"))
+	hand2 := r(`"hand at 2"`, ts(200, 0, "attic"))
+	all := []Entry{hand, auto, hand2}
+	want := mergeAll(all...)
+	if got := want[hand.ID()]; string(got.Value) != `"hand at 2"` {
+		t.Fatalf("got %s, want the later hand write over the later automatic one", got.Value)
+	}
+	perm(all, func(order []Entry) {
+		same(t, want, mergeAll(order...))
+		same(t, want, mergeAll(append(append([]Entry{}, order...), order...)...))
+	})
+}

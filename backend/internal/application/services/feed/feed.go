@@ -131,7 +131,31 @@ func New(repo repository.FeedRepository, clk Clock, now func() time.Time) (*Serv
 	if !latest.IsZero() {
 		clk.Restore(latest)
 	}
+	// Kept under older merge rules: two copies may each hold another
+	// winner and never send it again. Every machine is sent everything
+	// again and sends everything again, once.
+	rules, err := repo.Rules()
+	if err != nil {
+		return nil, err
+	}
+	if rules < replica.Rules {
+		if err := repo.Resend(); err != nil {
+			return nil, err
+		}
+		if err := repo.SetRules(replica.Rules); err != nil {
+			return nil, err
+		}
+	}
 	return &Service{repo: repo, clk: clk, now: now, TTL: replica.TombstoneTTL}, nil
+}
+
+// Resend has peer sent everything of this machine's feed again: for a
+// machine that now runs another version, whose merge rules may differ
+// (replica.Rules), so it hears every winner here again once.
+func (s *Service) Resend(peer string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.repo.SetAcked(peer, 0)
 }
 
 // OnChange adds fn to what is told, after a change was kept, which
@@ -344,6 +368,32 @@ func (s *Service) List(collection string) (map[string]json.RawMessage, error) {
 	for _, e := range es {
 		if !e.Deleted {
 			out[e.Key] = e.Value
+		}
+	}
+	return out, nil
+}
+
+// Stamped is a register's value and when it was written.
+type Stamped struct {
+	Value json.RawMessage
+	Stamp clock.Timestamp
+}
+
+// ListStamped is List with when each register was written.
+func (s *Service) ListStamped(collection string) (map[string]Stamped, error) {
+	if err := s.inHook(afterReset, readInOnReset); err != nil {
+		return nil, err
+	}
+	s.gate.RLock()
+	defer s.gate.RUnlock()
+	es, err := s.repo.Registers(collection)
+	if err != nil {
+		return nil, err
+	}
+	out := map[string]Stamped{}
+	for _, e := range es {
+		if !e.Deleted {
+			out[e.Key] = Stamped{Value: e.Value, Stamp: e.Stamp}
 		}
 	}
 	return out, nil

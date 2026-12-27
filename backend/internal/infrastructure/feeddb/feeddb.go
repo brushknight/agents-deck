@@ -339,6 +339,18 @@ func (d *DB) Merge(entries []replica.Entry, from *repository.FeedSource) (int, e
 		}
 		out, ok := replica.Merge(prev, in)
 		if !ok {
+			// The sender holds another value than the one kept here, which
+			// wins: send it this one again (and the others, at once). A
+			// copy merged under older rules (replica.Rules) may hold a
+			// winner it would otherwise never hear of again.
+			if from != nil && prev != nil && in.Kind == replica.Register && !sameRegister(*prev, in) {
+				seq++
+				changed++
+				if _, err := tx.Exec(`UPDATE entries SET seq = ? WHERE kind = ? AND coll = ? AND key = ? AND elem = ? AND tag_wall = ? AND tag_logical = ? AND tag_node = ?`,
+					seq, id.Kind, id.Collection, id.Key, id.Elem, t.Wall, t.Logical, t.Node); err != nil {
+					return 0, err
+				}
+			}
 			continue
 		}
 		seq++
@@ -374,6 +386,32 @@ func (d *DB) Merge(entries []replica.Entry, from *repository.FeedSource) (int, e
 		}
 	}
 	return changed, tx.Commit()
+}
+
+// sameRegister: two writes of one register are the same write.
+func sameRegister(a, b replica.Entry) bool {
+	return a.Stamp == b.Stamp && a.Deleted == b.Deleted && string(a.Value) == string(b.Value)
+}
+
+// Rules is the merge rules this file was last opened with (0: none kept).
+func (d *DB) Rules() (int, error) {
+	v, ok, err := getMeta(d.db, "rules")
+	if err != nil || !ok {
+		return 0, err
+	}
+	n, _ := strconv.Atoi(v)
+	return n, nil
+}
+
+// SetRules keeps the merge rules this file is opened with.
+func (d *DB) SetRules(n int) error { return setMeta(d.db, "rules", strconv.Itoa(n)) }
+
+// Resend: every machine is sent everything again, and sends everything
+// again (what this machine has of its copy goes to nothing, its epoch
+// kept).
+func (d *DB) Resend() error {
+	_, err := d.db.Exec(`UPDATE peers SET acked = 0, recv_seq = 0`)
+	return err
 }
 
 // Since is the entries changed after seq after, in order, at most limit.

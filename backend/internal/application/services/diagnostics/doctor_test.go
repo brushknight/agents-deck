@@ -273,3 +273,17 @@ func TestDoctorFeedProblem(t *testing.T) {
 		t.Errorf("the feed opened, yet:\n%s", got)
 	}
 }
+
+func TestDoctorFolderProblem(t *testing.T) {
+	h := host()
+	h.FolderProblem = func() string {
+		return "project folders left out of the project list, so agents there are in no project: shop: ~/dev/shop isn't a full path"
+	}
+	if got := check(t, h); !strings.Contains(got, "project folders: project folders left out of the project list, so agents there are in no project: shop: ~/dev/shop isn't a full path / fix: on the dashboard") {
+		t.Errorf("got:\n%s", got)
+	}
+	h.FolderProblem = func() string { return "" }
+	if got := check(t, h); strings.Contains(got, "project folders:") {
+		t.Errorf("every folder can be used, yet:\n%s", got)
+	}
+}

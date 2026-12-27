@@ -67,6 +67,9 @@ type doctorEnv struct {
 	// feedProblem: the service's feedProblem (GET /admin/v1/system): its
 	// shared feed can't be opened.
 	feedProblem func() string
+	// folderProblem: the service's folderProblem (GET /admin/v1/system):
+	// project folders of this machine it leaves out.
+	folderProblem func() string
 }
 
 func doctor(args []string) error {
@@ -136,6 +139,15 @@ func doctor(args []string) error {
 			}
 			return r.FeedProblem
 		},
+		folderProblem: func() string {
+			var r struct {
+				FolderProblem string `json:"folderProblem"`
+			}
+			if callTimeout("GET", "/admin/v1/system", nil, &r, 3*time.Second) != nil {
+				return ""
+			}
+			return r.FolderProblem
+		},
 		login: m.Registration(), cfg: loadConfig(), separate: paths.Separate(),
 	}
 	if sd, ok := m.(*service.Systemd); ok {
@@ -159,7 +171,7 @@ func doctorChecks(e doctorEnv) []check {
 		Config: hostcheck.Config{LocalAddr: e.cfg.LocalAddr, DeviceAddr: e.cfg.DeviceAddr, Broken: e.cfg.Broken != nil,
 			Problem: e.cfg.problem()},
 		Separate: e.separate, AwayWord: node.AwayWord, TmuxProblem: e.tmuxProblem,
-		ClockProblem: e.clockProblem, FeedProblem: e.feedProblem,
+		ClockProblem: e.clockProblem, FeedProblem: e.feedProblem, FolderProblem: e.folderProblem,
 	}
 	if e.machines != nil {
 		host.Machines = func() []hostcheck.Machine {

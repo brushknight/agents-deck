@@ -52,6 +52,7 @@ func Config() string          { return filepath.Join(Data(), "config.json") }
 func Links() string           { return filepath.Join(Data(), "links.json") }       // links between agents (the agent map)
 func Positions() string       { return filepath.Join(Data(), "positions.json") }   // where tiles sit on the agent map
 func MapViews() string        { return filepath.Join(Data(), "map-views.json") }   // the map's older positions, read once
+func MapView() string         { return filepath.Join(Data(), "map-view.json") }    // where this machine's map opens (zoom, centre), beside the shared feed
 func Projects() string        { return filepath.Join(Data(), "projects.json") }    // projects, before the shared feed (kept as it was)
 func FeedImport() string      { return filepath.Join(Data(), "feed-import.json") } // when the files above went onto the shared feed
 func MachineName() string     { return filepath.Join(Data(), "machine.json") }     // this machine's name, kept from the first start with the shared feed

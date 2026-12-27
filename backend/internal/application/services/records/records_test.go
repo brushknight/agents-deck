@@ -89,7 +89,7 @@ func newMachineWith(t *testing.T, name, other string, first func(*machine)) *mac
 	if m.links, m.linksRec, err = records.OpenLinks(f, ids); err != nil {
 		t.Fatal(err)
 	}
-	if m.pos, m.posRec, err = records.OpenPositions(f, ids); err != nil {
+	if m.pos, m.posRec, err = records.OpenPositions(f, ids, nil); err != nil {
 		t.Fatal(err)
 	}
 	m.settings = records.NewSettings(f)
