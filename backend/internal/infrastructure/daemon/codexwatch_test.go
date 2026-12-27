@@ -106,9 +106,9 @@ func TestCodexQuietIdleThreadUnchanged(t *testing.T) {
 // no -wal file: a real one, from a scratch database.
 func exit14(t *testing.T) error {
 	t.Helper()
-	bin, err := exec.LookPath("sqlite3")
-	if err != nil {
-		t.Skip("no sqlite3")
+	bin := "/usr/bin/sqlite3" // the one the watcher prefers (codex.sqlite3)
+	if _, err := os.Stat(bin); err != nil {
+		t.Skip("no /usr/bin/sqlite3")
 	}
 	db := filepath.Join(t.TempDir(), "state_5.sqlite")
 	if out, err := exec.Command(bin, db, "pragma journal_mode=wal; create table threads (id text);").CombinedOutput(); err != nil {
@@ -116,9 +116,9 @@ func exit14(t *testing.T) error {
 	}
 	os.Remove(db + "-wal") // as Codex leaves it closed (macOS's sqlite3 keeps both)
 	os.Remove(db + "-shm")
-	err = exec.Command(bin, "-readonly", "-json", db, "select id from threads").Run()
-	if err == nil || err.Error() != "exit status 14" {
-		t.Fatalf("read: %v, want exit status 14", err)
+	err := exec.Command(bin, "-readonly", "-json", db, "select id from threads").Run()
+	if err == nil || err.Error() != "exit status 14" { // some SQLite builds open it fine
+		t.Skipf("this sqlite3 reads it: %v", err)
 	}
 	return err
 }
