@@ -93,6 +93,12 @@ func (s *FeedSealer) Seal(e *replica.Entry) {
 	}
 }
 
+// Current says whether seal is one this sealer makes: its key, bound by
+// the CA it has now.
+func (s *FeedSealer) Current(seal *replica.Seal) bool {
+	return seal != nil && bytes.Equal(seal.Key, s.pub) && bytes.Equal(seal.Bind, s.bind)
+}
+
 func (s *FeedSealer) seal(msg []byte) *replica.Seal {
 	return &replica.Seal{Key: s.pub, Bind: s.bind, Sig: ed25519.Sign(s.key, msg)}
 }
@@ -106,7 +112,15 @@ type FeedVerifier struct {
 
 	parsed sync.Map // PEM → *x509.Certificate
 	bound  sync.Map // binding checked: CA, name, key and binding → true
+
+	failMu sync.Mutex
+	failed map[string]bool // bindings that didn't check, at most maxFailedBindings
 }
+
+// maxFailedBindings bounds the bindings remembered as bad: past it, the
+// memory starts over (a sender making new bad bindings costs one CA check
+// each, which is what checking them costs anyway).
+const maxFailedBindings = 1024
 
 // Verify says, for each entry, whether its seals are from the machines it
 // names: nil, or replica.ErrUnsealed, ErrUnknownWriter or ErrBadSeal.
@@ -161,7 +175,18 @@ func (v *FeedVerifier) check(ca *x509.Certificate, name string, s *replica.Seal,
 	// The binding is the same in every seal a machine makes: checked once.
 	k := string(ca.Signature) + "\x00" + name + "\x00" + string(s.Key) + "\x00" + string(s.Bind)
 	if _, ok := v.bound.Load(k); !ok {
-		if err := Verify(ca, PurposeFeedKey, feedKeyBinding(name, s.Key), s.Bind); err != nil {
+		v.failMu.Lock()
+		bad := v.failed[k]
+		v.failMu.Unlock()
+		if bad || Verify(ca, PurposeFeedKey, feedKeyBinding(name, s.Key), s.Bind) != nil {
+			if !bad {
+				v.failMu.Lock()
+				if v.failed == nil || len(v.failed) >= maxFailedBindings {
+					v.failed = map[string]bool{}
+				}
+				v.failed[k] = true
+				v.failMu.Unlock()
+			}
 			return fmt.Errorf("%w: %s (its key isn't bound by its CA)", replica.ErrBadSeal, name)
 		}
 		v.bound.Store(k, true)

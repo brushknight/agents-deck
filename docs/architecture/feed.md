@@ -33,6 +33,8 @@ key. Names are at most 256 bytes; a value is any JSON up to 64 KiB.
 | `MembersBy(coll, key)` | `Members`, with the machines whose adds keep each element in (only where the add is sealed, or made here) |
 | `ListStamped(coll)` | `List`, with each register's stamp and `Proven`: its stamp names the machine that wrote it (sealed, or written here) |
 | `Do(ops...)` | several of the changes above (`PutOp`, `DeleteOp`, `AddOp`, `RemoveOp`) in one transaction, each stamped after the one before |
+| `UseSeals(sealer, verifier)` | this machine seals what it writes and checks what it takes in (the node manager calls it) |
+| `OnFirstSeal(fn)` | a hook told, the first time this machine seals, the live entries in its name kept from before the feed knew where entries were made: it writes again what it can tell is its own (`records.RebuildOwn`) |
 | `OnChange(fn)` | adds a listener, told which collections changed, here or from another machine (none after `Reset`: everything); it must not wait or write |
 | `Reset(why)` | empties the feed and starts a new copy; see below |
 | `ResetEpoch(epoch, why)` | `Reset(why)`, only if the copy is still `epoch`; says whether it did |

@@ -56,9 +56,12 @@ type Clock interface {
 
 // Sealer seals this machine's writes (pki.FeedSealer): what in an entry
 // this machine wrote, its stamp or an add's removal, and isn't sealed yet.
+// Current says whether a seal is one it makes now (its key, bound by the
+// CA it has now).
 type Sealer interface {
 	Name() string
 	Seal(e *replica.Entry)
+	Current(s *replica.Seal) bool
 }
 
 // Verifier checks the seals of a batch's entries from another machine
@@ -129,6 +132,7 @@ type Service struct {
 	mu           sync.Mutex            // one change at a time: a write here, or a batch in
 	seals        atomic.Pointer[seals] // nil: none set (UseSeals); readers look without the lock
 	dropped      func(peer string, why error, e replica.Entry)
+	firstSeal    []func(legacy []replica.Entry)
 	changed      []func(collections []string)
 	peerReset    func(peer string)
 	reported     map[string]int64 // what each machine last said it has of this copy (Batch.Have)
@@ -190,29 +194,84 @@ func (s *Service) Resend(peer string) error {
 }
 
 // UseSeals has this machine seal what it writes (sealer; nil: unsealed)
-// and check the seals of what it takes in (verifier; nil: no check). Its
-// own entries kept unsealed (written before it had a seal: before it was
-// in a workspace, or by an earlier build) are sealed now, and go to every
-// machine again. Call it once, before the feed is used between machines.
+// and check the seals of what it takes in (verifier; nil: no check).
+//
+// Entries this machine made itself (repository.Own: written or removed
+// here, as the feed has kept since entries were sealed) that have no seal,
+// or one it no longer makes (its CA or key changed since), are sealed now
+// and go to every machine again. Nothing else is ever sealed with its key:
+// an entry kept from before the feed knew where entries were made may have
+// been forged in this machine's name. The first time, the OnFirstSeal hooks
+// are told the live ones of those (repository.Legacy): they write again,
+// fresh and sealed, what this machine can tell is its own. Call it once,
+// before the feed is used between machines.
 func (s *Service) UseSeals(sealer Sealer, verifier Verifier) error {
 	s.mu.Lock()
-	defer s.mu.Unlock()
 	s.seals.Store(&seals{sealer: sealer, verifier: verifier})
 	if sealer == nil {
+		s.mu.Unlock()
 		return nil
 	}
-	es, err := s.repo.Unsealed(sealer.Name())
-	if err != nil || len(es) == 0 {
+	n, err := s.resealOwn(sealer)
+	var legacy []replica.Entry
+	first := false
+	if err == nil {
+		if first, err = s.repo.FirstSeal(); first && err == nil {
+			legacy, err = s.repo.Legacy(sealer.Name())
+		}
+	}
+	hooks := s.firstSeal
+	s.mu.Unlock()
+	if n > 0 {
+		log.Printf("feed: %d entries this machine made are sealed now (written before it sealed them, or under another key)", n)
+	}
+	if err != nil || !first {
 		return err
 	}
-	for i := range es {
-		sealer.Seal(&es[i])
+	for _, fn := range hooks {
+		fn(legacy)
 	}
-	n, err := s.repo.Merge(es, nil)
-	if err == nil && n > 0 {
-		log.Printf("feed: %d entries this machine wrote before it sealed them are sealed now", n)
+	return nil
+}
+
+// resealOwn seals the entries this machine made that have no seal, or
+// one it no longer makes. mu held.
+func (s *Service) resealOwn(sealer Sealer) (int, error) {
+	own, err := s.repo.Own(sealer.Name())
+	if err != nil {
+		return 0, err
 	}
-	return err
+	var fix []replica.Entry
+	for _, o := range own {
+		e, change := o.Entry, false
+		if o.Wrote && (e.Seal == nil || !sealer.Current(e.Seal)) {
+			e.Seal, change = nil, true
+		}
+		if o.Removed && e.Kind == replica.SetAdd && e.Deleted && (e.RmSeal == nil || !sealer.Current(e.RmSeal)) {
+			e.RmSeal, change = nil, true
+		}
+		if !change {
+			continue
+		}
+		sealer.Seal(&e)
+		fix = append(fix, e)
+	}
+	if len(fix) == 0 {
+		return 0, nil
+	}
+	return s.repo.Reseal(fix)
+}
+
+// OnFirstSeal adds a hook told, the first time this machine seals
+// (UseSeals), the live entries in its name kept from before the feed knew
+// where entries were made. They stay unsealed (the other machines leave
+// them out); the hook writes again, fresh, those this machine can tell
+// are its own from what it holds itself. It runs after the feed's lock is
+// let go, and may write. Add hooks before UseSeals.
+func (s *Service) OnFirstSeal(fn func(legacy []replica.Entry)) {
+	s.mu.Lock()
+	s.firstSeal = append(s.firstSeal, fn)
+	s.mu.Unlock()
 }
 
 // OnDropped sets what is told of each entry Apply leaves out because its
@@ -855,20 +914,10 @@ func (s *Service) Apply(peer string, b Batch) (have int64, err error) {
 		s.mu.Unlock()
 		return seq, nil
 	}
-	var latest clock.Timestamp
 	for _, e := range b.Entries {
 		if err := replica.Check(e); err != nil {
 			s.mu.Unlock()
 			return seq, fmt.Errorf("%w: %v", ErrBadBatch, err)
-		}
-		if latest.Before(e.Last()) {
-			latest = e.Last()
-		}
-	}
-	if !latest.IsZero() {
-		if _, err := s.clk.Observe(latest); errors.Is(err, clock.ErrTooFarAhead) {
-			s.mu.Unlock()
-			return seq, ErrClockAhead
 		}
 	}
 	// Each entry's seals are checked against the machines it names; one
@@ -888,6 +937,21 @@ func (s *Service) Apply(peer string, b Batch) (have int64, err error) {
 				continue
 			}
 			keep = append(keep, e)
+		}
+	}
+	// The clock moves only for entries taken in: a dropped entry's stamp
+	// (forged, or from a machine not known here) says nothing of real
+	// time.
+	var latest clock.Timestamp
+	for _, e := range keep {
+		if latest.Before(e.Last()) {
+			latest = e.Last()
+		}
+	}
+	if !latest.IsZero() {
+		if _, err := s.clk.Observe(latest); errors.Is(err, clock.ErrTooFarAhead) {
+			s.mu.Unlock()
+			return seq, ErrClockAhead
 		}
 	}
 	n, err := s.repo.Merge(keep, &repository.FeedSource{Peer: peer, Epoch: b.Epoch, Seq: b.Upto})

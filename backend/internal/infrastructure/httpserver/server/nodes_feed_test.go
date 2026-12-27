@@ -123,9 +123,11 @@ func TestFeedRouteRefusesAndCorrects(t *testing.T) {
 		_ = json.NewDecoder(resp.Body).Decode(&out)
 		return resp.StatusCode, out
 	}
-	ahead := clock.Timestamp{Wall: time.Now().Add(10 * time.Minute).UnixMilli(), Node: "attic"}
-	code, _ := postFeed(feed.Batch{Epoch: fb.Epoch(), Upto: 1, Entries: []replica.Entry{
-		{Kind: replica.Register, Collection: "project", Key: "k", Stamp: ahead, Value: []byte(`1`)}}})
+	// Sealed by attic: only an entry taken in moves the clock.
+	ahead := replica.Entry{Kind: replica.Register, Collection: "project", Key: "k", Value: []byte(`1`),
+		Stamp: clock.Timestamp{Wall: time.Now().Add(10 * time.Minute).UnixMilli(), Node: "attic"}}
+	b.s.Node.FeedSealer.Seal(&ahead)
+	code, _ := postFeed(feed.Batch{Epoch: fb.Epoch(), Upto: 1, Entries: []replica.Entry{ahead}})
 	if code != http.StatusConflict {
 		t.Fatalf("a batch 10 minutes ahead: %d, want 409", code)
 	}

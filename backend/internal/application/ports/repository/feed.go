@@ -73,10 +73,20 @@ type FeedRepository interface {
 	// has of each one's copy (Received) to nothing in that copy: each is
 	// sent everything again and sends everything again. Epochs are kept.
 	Resend() error
-	// Unsealed is the entries with a part node wrote and no seal on it:
-	// its stamp, or an add's removal (replica.Seal). Merging them back
-	// sealed keeps the seals.
-	Unsealed(node string) ([]replica.Entry, error)
+	// Own is the entries whose write (Wrote) or add's removal (Removed)
+	// was made on this machine in node's name: the only ones it seals.
+	Own(node string) ([]OwnEntry, error)
+	// Legacy is the live entries that name node, unsealed, kept from
+	// before entries had an origin: maybe written here, maybe forged in
+	// node's name by another machine.
+	Legacy(node string) ([]replica.Entry, error)
+	// Reseal keeps the seals of entries already kept (same identity,
+	// stamp and removal), each with the next Seq, so they go out again.
+	// It returns how many it changed.
+	Reseal(entries []replica.Entry) (int, error)
+	// FirstSeal is true the first time it is asked on this file, then
+	// false for good.
+	FirstSeal() (bool, error)
 	// Refetch sets what this machine has of each other machine's copy
 	// (Received) to nothing in that copy: each sends everything again.
 	// Acked and epochs are kept.
@@ -86,6 +96,13 @@ type FeedRepository interface {
 	Reset() error
 	// Close closes the file.
 	Close() error
+}
+
+// OwnEntry is an entry with what of it this machine made (Own).
+type OwnEntry struct {
+	Entry   replica.Entry
+	Wrote   bool // its stamp's write
+	Removed bool // an add's removal
 }
 
 // FeedSource is where a batch came from: the machine, the epoch of its

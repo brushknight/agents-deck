@@ -170,6 +170,24 @@ func TestSealForgedEntryFromPeerIsDropped(t *testing.T) {
 	}
 }
 
+// A dropped entry doesn't move the receiver's clock: a forged stamp a
+// minute ahead leaves attic's next write stamped by attic's own time.
+func TestSealDroppedEntryDoesNotMoveTheClock(t *testing.T) {
+	evil, attic := newSealed(t, "evil"), newSealed(t, "attic")
+	join(evil, attic)
+	ahead := start.Add(time.Minute).UnixMilli()
+	must(t, evil.f.Put("setting", "x", 1))
+	apply(t, evil.machine, attic.machine, func(b *feed.Batch) {
+		b.Entries[0].Stamp.Node, b.Entries[0].Stamp.Wall = "studio", ahead // studio isn't known here
+	})
+	must(t, attic.f.Put("setting", "y", 2))
+	st, err := attic.f.ListStamped("setting")
+	must(t, err)
+	if w := st["y"].Stamp.Wall; w >= ahead {
+		t.Errorf("attic's clock followed a dropped entry: %d >= %d", w, ahead)
+	}
+}
+
 // An entry relayed by a third machine keeps its writer's seal, and the
 // receiver checks it against the writer, not the relay.
 func TestSealRelayedEntryVerifies(t *testing.T) {
@@ -349,9 +367,11 @@ func TestSealMerge10kStaysFast(t *testing.T) {
 }
 
 // An older build that changes a sealed entry leaves the seal of the
-// version it replaced: the next start of this build drops the seals of
-// every entry changed since it last wrote, has the machine seal its own
-// again, and asks every machine for theirs.
+// version it replaced, and doesn't keep where the change was made: the
+// next start of this build drops the seals and the origin of every entry
+// changed since it last wrote, and asks every machine for theirs. Those
+// entries stay unsealed: one may be another machine's, forged in this
+// machine's name.
 func TestSealsAnOlderBuildLeftStaleAreDropped(t *testing.T) {
 	studio, attic := newSealed(t, "studio"), newSealed(t, "attic")
 	join(studio, attic)
@@ -374,24 +394,23 @@ func TestSealsAnOlderBuildLeftStaleAreDropped(t *testing.T) {
 	must(t, db.Close())
 
 	studio.open(t)
-	unsealed, err := func() ([]replica.Entry, error) {
+	studio.seal(t)
+	es, _, _, err := func() ([]replica.Entry, []int64, int64, error) {
 		d, err := feeddb.Open(studio.path)
 		if err != nil {
-			return nil, err
+			return nil, nil, 0, err
 		}
 		defer d.Close()
-		es, _, _, err := d.Since(0, 10)
-		return es, err
+		return d.Since(0, 10)
 	}()
 	must(t, err)
-	for _, e := range unsealed {
+	for _, e := range es {
 		if e.Seal != nil {
-			t.Errorf("%s kept a seal an older build left stale", e.Key)
+			t.Errorf("%s kept or got a seal after an older build changed it", e.Key)
 		}
 	}
-	studio.seal(t)
 	send(t, studio.machine, attic.machine)
-	if got := list(t, attic.machine, "setting"); got["a"] != "9" {
-		t.Errorf("studio's own entry, sealed again, didn't reach attic: %v (%v)", got, attic.dropped)
+	if got := list(t, attic.machine, "setting"); got["a"] != "1" || got["b"] != "2" {
+		t.Errorf("attic took in an entry an older build changed: %v", got)
 	}
 }

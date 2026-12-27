@@ -12,6 +12,8 @@ type testSealer string
 
 func (s testSealer) Name() string { return string(s) }
 
+func (s testSealer) Current(seal *replica.Seal) bool { return seal != nil }
+
 func (s testSealer) Seal(e *replica.Entry) {
 	seal := &replica.Seal{Key: make([]byte, replica.SealKey), Bind: []byte{1}, Sig: make([]byte, replica.SealSig)}
 	if e.Stamp.Node == string(s) && e.Seal == nil {

@@ -131,3 +131,39 @@ func TestFeedRemovalSealedByTheRemover(t *testing.T) {
 		t.Errorf("a removal without its seal: %v", err)
 	}
 }
+
+// A binding that doesn't check is remembered, so a stream of entries with
+// it costs one CA check, not one each; the memory is bounded.
+func TestFeedBadBindingsRemembered(t *testing.T) {
+	studio, studioCA, _ := sealerFor(t, "studio")
+	attic, atticCA, _ := sealerFor(t, "attic")
+	v := verifierOf(map[string]*CA{"studio": studioCA, "attic": atticCA})
+	es := make([]replica.Entry, 50)
+	for i := range es {
+		e := replica.Entry{Kind: replica.Register, Collection: "setting", Key: "k",
+			Stamp: clock.Timestamp{Wall: int64(100 + i), Node: "studio"}, Value: json.RawMessage(`1`)}
+		studio.Seal(&e)
+		s := *e.Seal
+		s.Bind = attic.bind // attic's binding, under studio's name
+		e.Seal = &s
+		es[i] = e
+	}
+	for i, err := range v.Verify(es) {
+		if !errors.Is(err, replica.ErrBadSeal) {
+			t.Fatalf("entry %d: %v", i, err)
+		}
+	}
+	if len(v.failed) != 1 {
+		t.Errorf("%d bad bindings remembered, want 1", len(v.failed))
+	}
+	for i := range maxFailedBindings + 10 {
+		e := es[0]
+		s := *e.Seal
+		s.Bind = append([]byte{byte(i), byte(i >> 8)}, attic.bind...)
+		e.Seal = &s
+		_ = verify(v, e)
+	}
+	if len(v.failed) > maxFailedBindings {
+		t.Errorf("%d bad bindings remembered, more than %d", len(v.failed), maxFailedBindings)
+	}
+}

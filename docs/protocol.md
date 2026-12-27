@@ -856,11 +856,25 @@ entry with no seal (from an older version, or passed on by one), or one from a m
 know: not met yet, or removed, so a removed machine's new entries are left out wherever it is no longer
 trusted. Each is a line in the audit log (`feed-drop`) and the service log, at most once every 10
 minutes for each machine and reason, with how many were left out since. The rest of the batch is
-taken in as usual. A relayed entry keeps its writer's seal and is checked against the writer, not the
-relay. When a machine learns a new member (a join), every machine sends it everything again, so what
-it left out for not knowing the writer comes in. A machine's entries from before it had a feed key
-(written before it was in a workspace, or by an earlier version) are sealed on its first start with
-one, and go to every machine again; a sealed copy of a write replaces an unsealed one. In a workspace
+taken in as usual, and only the entries taken in move this machine's clock. A relayed entry keeps its
+writer's seal and is checked against the writer, not the relay, so it is taken in only where the
+writer's CA is known: a machine passes on the entries of a machine the receiver hasn't joined, but the
+receiver leaves them out until it knows that machine. When a machine learns a new member (a join),
+every machine sends it everything again, so what it left out for not knowing the writer comes in.
+
+`feed.db` keeps which entries (and which removals of adds) were made on this machine, and a machine
+seals only those with its key: entries it wrote before it had a feed key (before it was in a
+workspace) are sealed when it gets one, and entries it sealed under a CA or key it no longer has
+(after `agentctl devices reset`) are sealed again; either way they go to every machine again, and a
+sealed copy of a write replaces an unsealed one. Entries kept from before an upgrade to this version
+have no such mark, whatever machine they name: one may have been forged in this machine's name by
+another member while no one checked. They are never sealed. On its first start with a key, a machine
+writes again, fresh and sealed, what it can tell is its own: its project folders that are folders on
+this computer, and its map tiles that its own `positions.json` still has at the same place. The rest
+of what it wrote before the upgrade stays unsealed; the other machines keep the copies they already
+have but count none of it as that machine's, and the next change supersedes it. What is left: a folder
+forged in this machine's name before the upgrade, naming a folder that does exist on it, is written
+again as its own. In a workspace
 with an older version, the older machine still takes in what the others write; the others leave out
 what it writes until it is updated. A record only one machine may write (its own folders in a project)
 and the agent map's "placed by the agent's own machine" rank count a write as that machine's only
