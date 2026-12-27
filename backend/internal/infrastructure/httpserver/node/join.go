@@ -354,7 +354,6 @@ func (m *Manager) Join(ctx context.Context, address, code string) (Machine, erro
 	if _, _, err := net.SplitHostPort(addr); err != nil {
 		addr = net.JoinHostPort(strings.Trim(addr, "[]"), DefaultPort)
 	}
-	base := "https://" + addr
 
 	if devices.Reserved(m.Name) {
 		return Machine{}, errorf("this machine is called %q, a name kept for the deck itself: set another machineName in config.json (its projects' folders, links and map tiles move to the new name at the restart), restart and join again", m.Name)
@@ -372,29 +371,12 @@ func (m *Manager) Join(ctx context.Context, address, code string) (Machine, erro
 	m.clearIntros()
 
 	// 1. Its CA, checked against the code; its listener must be signed by it.
-	var ca caAnswer
 	probe := &http.Client{Timeout: 10 * time.Second, Transport: &http.Transport{TLSClientConfig: &tls.Config{
-		MinVersion: tls.VersionTLS13, InsecureSkipVerify: true, // checked below against the code
+		MinVersion: tls.VersionTLS13, InsecureSkipVerify: true, // checked by checkCA against the code
 	}}}
-	resp, err := get(ctx, probe, base+"/node/v1/ca", &ca)
-	if err != nil {
-		return Machine{}, reachErr(addr, err)
-	}
-	theirCA, err := parseCert([]byte(ca.CA))
-	if err != nil {
-		return Machine{}, fmt.Errorf("%s sent no CA: %w", addr, err)
-	}
-	if caShort(theirCA.Raw) != fp {
-		return Machine{}, errorf("%s isn't the machine that made this code (its CA fingerprint differs): check the address", addr)
-	}
-	if resp.TLS == nil || len(resp.TLS.PeerCertificates) == 0 || checkServer(resp.TLS.PeerCertificates[0], theirCA) != nil {
-		return Machine{}, errorf("%s answers with a certificate its CA didn't sign: not joining", addr)
-	}
-	if devices.Reserved(ca.Name) { // before the code is sent: it stays good, and nothing is added on either side
-		return Machine{}, errorf("%s is called %q, a name kept for the deck itself: set another machineName in its config.json (its folders, links and map tiles move with it), restart it and make a new code", addr, ca.Name)
-	}
-	if ca.Name == m.Name {
-		return Machine{}, errorf("%s has this machine's name, %q: give one of them another name (machineName in config.json, then restart it: its folders, links and map tiles move to the new name)", addr, m.Name)
+	ca, theirCA, err := m.checkCA(ctx, probe, addr, fp)
+	if err != nil { // before the code is sent: it stays good, and nothing is added on either side
+		return Machine{}, err
 	}
 
 	// 2 to 4: join with the code.
@@ -548,6 +530,39 @@ func pinnedTLS(ca *x509.Certificate, certs []tls.Certificate) *tls.Config {
 			return checkServer(leaf, ca)
 		},
 	}
+}
+
+// checkCA is the first step of joining, the same for Join and for the
+// dashboard's Check: it fetches the CA of the machine at addr, compares it
+// with the fingerprint in the code, wants its listener to answer with a
+// server certificate of that CA that hasn't expired (checkServer), and
+// refuses a name that can't join here. The code is never sent.
+func (m *Manager) checkCA(ctx context.Context, probe *http.Client, addr, fp string) (caAnswer, *x509.Certificate, error) {
+	var ca caAnswer
+	resp, err := get(ctx, probe, "https://"+addr+"/node/v1/ca", &ca)
+	if err != nil {
+		return ca, nil, reachErr(addr, err) // said from the user's side
+	}
+	theirCA, err := parseCert([]byte(ca.CA))
+	if err != nil {
+		return ca, nil, fmt.Errorf("%s sent no CA: %w", addr, err)
+	}
+	if caShort(theirCA.Raw) != fp {
+		return ca, nil, errorf("%s isn't the machine that made this code (its CA fingerprint differs): check the address", addr)
+	}
+	if resp.TLS == nil || len(resp.TLS.PeerCertificates) == 0 {
+		return ca, nil, errorf("%s answers with no certificate: don't join it", addr)
+	}
+	if err := checkServer(resp.TLS.PeerCertificates[0], theirCA); err != nil {
+		return ca, nil, errorf("%s: %v: don't join it", addr, err)
+	}
+	switch {
+	case devices.Reserved(ca.Name):
+		return ca, nil, errorf("%s is called %q, a name kept for the deck itself: set another machineName in its config.json (its folders, links and map tiles move with it), restart it and make a new code", addr, ca.Name)
+	case ca.Name == m.Name:
+		return ca, nil, errorf("%s has this machine's name, %q: give one of them another name (machineName in config.json, then restart it: its folders, links and map tiles move to the new name)", addr, m.Name)
+	}
+	return ca, theirCA, nil
 }
 
 // checkServer: leaf may answer as the machine whose CA is ca. Signed by
