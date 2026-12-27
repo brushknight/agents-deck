@@ -66,10 +66,11 @@ type MoveParts struct {
 	Now  func() time.Time
 }
 
-// HandedAway is the sessions this machine handed over, kept on this machine.
+// HandedAway is the sessions this machine handed over, and the machine
+// each went to, kept on this machine.
 type HandedAway interface {
-	Mark(session string)
-	Was(session string) bool
+	Mark(session, machine string)
+	Was(session, machine string) bool
 	Clear(session string)
 }
 
@@ -102,6 +103,7 @@ type Moves struct {
 	mu       sync.Mutex
 	exported map[string]exported
 	arriving map[string]bool // sessions being written here now
+	folders  map[string]bool // folder keys (Mover.FolderKey) a handover is putting an agent in now
 }
 
 type exported struct {
@@ -118,7 +120,7 @@ const exportFor = 10 * time.Minute
 
 // NewMoves is the moves over the parts parts gives when one runs.
 func NewMoves(parts func() MoveParts) *Moves {
-	return &Moves{parts: parts, exported: map[string]exported{}, arriving: map[string]bool{}}
+	return &Moves{parts: parts, exported: map[string]exported{}, arriving: map[string]bool{}, folders: map[string]bool{}}
 }
 
 // RegisterMoveCalls puts the calls another machine sends on b (export,
@@ -286,7 +288,7 @@ func (m *Moves) Done(_ context.Context, c agenthandover.DoneCommand) (struct{}, 
 		return struct{}{}, nil
 	}
 	if p.Away != nil {
-		p.Away.Mark(x.session)
+		p.Away.Mark(x.session, x.by)
 	}
 	return struct{}{}, p.Mover.Dismiss(c.AgentID)
 }
@@ -397,7 +399,7 @@ func (m *Moves) Here(ctx context.Context, c agenthandover.MoveHereCommand) (Move
 	}
 	fb := p.Files
 	write := p.Files.Write
-	if p.Away != nil && p.Away.Was(mf.SessionID) {
+	if p.Away != nil && p.Away.Was(mf.SessionID, from) { // only back from the machine it went to
 		write = fb.WriteBack // moving back: this machine's old copy is set aside
 	}
 	fetch := func(i int, off int64) ([]byte, error) {
@@ -423,6 +425,22 @@ func (m *Moves) Here(ctx context.Context, c agenthandover.MoveHereCommand) (Move
 	undo := func() {
 		_ = fb.Undo(dir, folder, mf.SessionID)
 		cancel()
+	}
+	// From here until the agent runs, the folder's repository is this
+	// handover's alone, and no agent of this deck may work in it.
+	key := p.Mover.FolderKey(folder)
+	m.mu.Lock()
+	if m.folders[key] {
+		m.mu.Unlock()
+		undo()
+		return Moved{}, apperrors.Refuse(409, "another handover is putting an agent in "+folder+" now"+stays)
+	}
+	m.folders[key] = true
+	m.mu.Unlock()
+	defer func() { m.mu.Lock(); delete(m.folders, key); m.mu.Unlock() }()
+	if state.Busy(folder) {
+		undo()
+		return Moved{}, apperrors.Refuse(409, "an agent here is working in "+folder+" now: stop it first, or give another folder"+stays)
 	}
 	work := ""
 	if p.Work != nil {

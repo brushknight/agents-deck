@@ -81,6 +81,8 @@ func (c *moveCtl) HasSession(session string) bool {
 
 func (c *moveCtl) Busy(string) bool { return false }
 
+func (c *moveCtl) FolderKey(f string) string { return f }
+
 func (c *moveCtl) Dismiss(id string) error {
 	c.hmu.Lock()
 	defer c.hmu.Unlock()

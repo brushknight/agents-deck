@@ -61,9 +61,15 @@ func (f *hoFiles) Keep(string, string, string) error { f.kept++; return nil }
 
 type hoAway map[string]bool
 
-func (a hoAway) Mark(s string)     { a[s] = true }
-func (a hoAway) Was(s string) bool { return a[s] }
-func (a hoAway) Clear(s string)    { delete(a, s) }
+func (a hoAway) Mark(s, m string)     { a[s+" "+m] = true }
+func (a hoAway) Was(s, m string) bool { return a[s+" "+m] }
+func (a hoAway) Clear(s string) {
+	for k := range a {
+		if strings.HasPrefix(k, s+" ") {
+			delete(a, k)
+		}
+	}
+}
 
 // hoPair: studio asks, attic gives; the link is a direct call into
 // attic's Moves, as studio's machine.
@@ -145,11 +151,18 @@ func TestHandoverBack(t *testing.T) {
 		t.Fatalf("held here: %v", err)
 	}
 	delete(hm.sessions, hoSession)
-	away.Mark(hoSession)
+	away.Mark(hoSession, "cellar") // handed to another machine: not back from attic over the copy
 	if _, err := hoHere(here, "/w/shop"); err != nil {
 		t.Fatal(err)
 	}
-	if hf.back != 1 || hf.plain != 0 || hf.kept != 1 || away.Was(hoSession) {
+	if hf.back != 0 || hf.plain != 1 {
+		t.Fatalf("back from a machine it didn't go to: back %d plain %d", hf.back, hf.plain)
+	}
+	away.Mark(hoSession, "attic")
+	if _, err := hoHere(here, "/w/shop"); err != nil {
+		t.Fatal(err)
+	}
+	if hf.back != 1 || hf.plain != 1 || away.Was(hoSession, "attic") || away.Was(hoSession, "cellar") {
 		t.Fatalf("back %d plain %d kept %d away %v", hf.back, hf.plain, hf.kept, away)
 	}
 }

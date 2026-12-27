@@ -17,6 +17,8 @@ import (
 	"path"
 	"path/filepath"
 	"strings"
+	"sync"
+	"time"
 
 	"github.com/brushknight/agents-deck/backend/internal/domain/handover"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/filestore"
@@ -189,6 +191,56 @@ const (
 	backupPrefix = ".handover-bak-" // + session: this machine's old copy, during a move back
 )
 
+// lockName is the lock file in a staging folder and in a copy set aside:
+// held for as long as the handover that made it runs, so Sweep (this
+// deck's or another's on the same Claude account) leaves it alone.
+const lockName = ".lock"
+
+var errBusy = errors.New("in use")
+
+// held are the locks on copies set aside by moves back still running here
+// (by the copy's full path), let go by Undo or Keep.
+var (
+	heldMu sync.Mutex
+	held   = map[string]*os.File{}
+)
+
+func hold(path string, f *os.File) {
+	heldMu.Lock()
+	held[path] = f
+	heldMu.Unlock()
+}
+
+func letGo(path string) {
+	heldMu.Lock()
+	f := held[path]
+	delete(held, path)
+	heldMu.Unlock()
+	if f != nil {
+		f.Close()
+	}
+}
+
+// dropLocked removes the folder name under root, whose lock file lk this
+// process holds: everything but the lock first, then the lock (Windows
+// can't delete an open file), then the folder.
+func dropLocked(root *os.Root, name string, lk *os.File) {
+	if d, err := root.Open(name); err == nil {
+		ents, _ := d.ReadDir(-1)
+		d.Close()
+		for _, e := range ents {
+			if e.Name() != lockName {
+				removeAll(root, filepath.Join(name, e.Name()))
+			}
+		}
+	}
+	if lk != nil {
+		lk.Close()
+	}
+	_ = root.Remove(filepath.Join(name, lockName))
+	_ = root.Remove(name)
+}
+
 // ErrExists: the session is on this machine already.
 var ErrExists = errors.New("a conversation with this session id is already on this machine, so it wasn't overwritten")
 
@@ -238,7 +290,12 @@ func write(dir, cwd string, m handover.Manifest, back bool, fetch func(i int, of
 	if err := root.Mkdir(stage, 0o700); err != nil {
 		return "", err
 	}
-	defer removeAll(root, stage)
+	lk, err := lockFile(filepath.Join(dir, stage, lockName))
+	if err != nil {
+		_ = root.Remove(stage)
+		return "", err
+	}
+	defer dropLocked(root, stage, lk)
 	in := Source{Dir: dir, Rel: filepath.Join(stage, m.SessionID+".jsonl")}
 	for i, f := range m.Files {
 		if err := arrive(root, in.disk(f.Path), stage, f, func(off int64) ([]byte, error) { return fetch(i, off) }); err != nil {
@@ -255,6 +312,12 @@ func write(dir, cwd string, m handover.Manifest, back bool, fetch func(i int, of
 		if err := root.Mkdir(bak, 0o700); err != nil {
 			return "", err
 		}
+		blk, err := lockFile(filepath.Join(dir, bak, lockName))
+		if err != nil {
+			_ = root.Remove(bak)
+			return "", err
+		}
+		hold(filepath.Join(dir, bak), blk) // until Undo or Keep
 		for _, name := range here {
 			if err := rename(root, dir, filepath.Join(proj, name), filepath.Join(bak, name)); err != nil {
 				_ = restore(root, dir, proj, m.SessionID) // nothing new is placed yet
@@ -265,6 +328,10 @@ func write(dir, cwd string, m handover.Manifest, back bool, fetch func(i int, of
 	for _, name := range []string{m.SessionID + ".jsonl", m.SessionID} {
 		from := filepath.Join(stage, name)
 		if _, err := root.Lstat(from); errors.Is(err, fs.ErrNotExist) {
+			if name == m.SessionID+".jsonl" { // the transcript is always there: something took it
+				_ = Undo(dir, cwd, m.SessionID)
+				return "", errors.New("the conversation's transcript went missing before it was put in place")
+			}
 			continue
 		}
 		if err := rename(root, dir, from, filepath.Join(proj, name)); err != nil {
@@ -374,11 +441,19 @@ func restore(root *os.Root, dir, proj, session string) error {
 		return err
 	}
 	for _, e := range ents {
+		if e.Name() == lockName {
+			continue
+		}
 		if err := rename(root, dir, filepath.Join(bak, e.Name()), filepath.Join(proj, e.Name())); err != nil {
 			return err
 		}
 	}
-	return root.Remove(bak)
+	heldMu.Lock()
+	lk := held[filepath.Join(dir, bak)]
+	delete(held, filepath.Join(dir, bak))
+	heldMu.Unlock()
+	dropLocked(root, bak, lk)
+	return nil
 }
 
 // Keep drops the copy a move back set aside: the move is done.
@@ -391,13 +466,25 @@ func Keep(dir, cwd, session string) error {
 		return err
 	}
 	defer root.Close()
-	removeAll(root, filepath.Join(handover.ProjectDir(cwd), backupPrefix+session))
+	bak := filepath.Join(handover.ProjectDir(cwd), backupPrefix+session)
+	heldMu.Lock()
+	lk := held[filepath.Join(dir, bak)]
+	delete(held, filepath.Join(dir, bak))
+	heldMu.Unlock()
+	if _, err := root.Lstat(bak); err == nil {
+		dropLocked(root, bak, lk)
+	} else if lk != nil {
+		lk.Close()
+	}
 	return nil
 }
 
 // Sweep tidies the projects folder dir after a crash: files still
 // arriving go, and a copy set aside by a move back goes back into place
-// when nothing took its place (else it goes too: the move was done).
+// when nothing took its place (else it goes too: the move was done). A
+// folder whose lock someone holds belongs to a handover still running
+// (on this deck or another on the same account): it is left alone, and so
+// is one just made that has no lock yet.
 func Sweep(dir string) {
 	root, err := os.OpenRoot(dir)
 	if err != nil {
@@ -422,15 +509,32 @@ func Sweep(dir string) {
 		pd.Close()
 		for _, e := range ents {
 			name := filepath.Join(p.Name(), e.Name())
-			switch {
-			case strings.HasPrefix(e.Name(), stagePrefix):
-				removeAll(root, name)
-			case strings.HasPrefix(e.Name(), backupPrefix):
-				session := strings.TrimPrefix(e.Name(), backupPrefix)
-				if _, err := root.Lstat(filepath.Join(p.Name(), session+".jsonl")); errors.Is(err, fs.ErrNotExist) {
-					_ = restore(root, dir, p.Name(), session)
-				} else {
-					removeAll(root, name)
+			stage, bak := strings.HasPrefix(e.Name(), stagePrefix), strings.HasPrefix(e.Name(), backupPrefix)
+			if !stage && !bak || !e.IsDir() {
+				continue
+			}
+			if _, err := root.Lstat(filepath.Join(name, lockName)); errors.Is(err, fs.ErrNotExist) {
+				if fi, err := root.Lstat(name); err != nil || time.Since(fi.ModTime()) < time.Minute {
+					continue // just made: its handover takes the lock next
+				}
+			}
+			lk, err := lockFile(filepath.Join(dir, name, lockName))
+			if err != nil {
+				continue // a handover still running
+			}
+			if stage {
+				dropLocked(root, name, lk)
+				continue
+			}
+			session := strings.TrimPrefix(e.Name(), backupPrefix)
+			hold(filepath.Join(dir, name), lk)
+			if _, err := root.Lstat(filepath.Join(p.Name(), session+".jsonl")); errors.Is(err, fs.ErrNotExist) {
+				_ = restore(root, dir, p.Name(), session)
+			} else {
+				letGo(filepath.Join(dir, name))
+				lk2, err := lockFile(filepath.Join(dir, name, lockName))
+				if err == nil {
+					dropLocked(root, name, lk2)
 				}
 			}
 		}

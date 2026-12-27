@@ -156,3 +156,32 @@ func TestSyncRefusesProgramConfig(t *testing.T) {
 		}
 	}
 }
+
+// A folder, a folder below it and another worktree of the repository have
+// one common folder; another repository has its own.
+func TestCommonDir(t *testing.T) {
+	p9env(t)
+	root := t.TempDir()
+	a := filepath.Join(root, "a")
+	if err := os.MkdirAll(filepath.Join(a, "sub"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	git(t, a, "init", "--quiet", "-b", "main")
+	commit(t, a, "one")
+	git(t, a, "worktree", "add", "--quiet", filepath.Join(root, "wt"), "-b", "side")
+	other := filepath.Join(root, "other")
+	_ = os.MkdirAll(other, 0o700)
+	git(t, other, "init", "--quiet", "-b", "main")
+	ca, _ := CommonDir(a)
+	for _, f := range []string{filepath.Join(a, "sub"), filepath.Join(root, "wt")} {
+		if c, ok := CommonDir(f); !ok || c != ca {
+			t.Errorf("%s: %s, want %s", f, c, ca)
+		}
+	}
+	if c, _ := CommonDir(other); c == ca {
+		t.Error("another repository shares the common folder")
+	}
+	if _, ok := CommonDir(root); ok {
+		t.Error("not a repository, yet a common folder")
+	}
+}

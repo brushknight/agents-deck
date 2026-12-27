@@ -16,6 +16,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 
@@ -123,18 +124,21 @@ func (a *awayFile) save(m map[string]time.Time) {
 	}
 }
 
-func (a *awayFile) Mark(session string) {
+// awayKey is an entry's key: the session and the machine it went to.
+func awayKey(session, machine string) string { return session + " " + machine }
+
+func (a *awayFile) Mark(session, machine string) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	m := a.load()
-	m[session] = time.Now()
+	m[awayKey(session, machine)] = time.Now()
 	a.save(m)
 }
 
-func (a *awayFile) Was(session string) bool {
+func (a *awayFile) Was(session, machine string) bool {
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	_, ok := a.load()[session]
+	_, ok := a.load()[awayKey(session, machine)]
 	return ok
 }
 
@@ -142,8 +146,13 @@ func (a *awayFile) Clear(session string) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	m := a.load()
-	if _, ok := m[session]; ok {
-		delete(m, session)
+	n := len(m)
+	for k := range m {
+		if strings.HasPrefix(k, session+" ") {
+			delete(m, k)
+		}
+	}
+	if len(m) != n {
 		a.save(m)
 	}
 }

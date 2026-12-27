@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/brushknight/agents-deck/backend/internal/domain/handover"
 )
@@ -56,6 +57,12 @@ func TestWriteBackUndoKeepSweep(t *testing.T) {
 	if _, err := WriteBack(dir, cwd, m, fetch); err != nil {
 		t.Fatal(err)
 	}
+	// A Sweep while the move back runs (another deck starting) leaves the
+	// copy set aside alone: its lock is held until Keep or Undo.
+	Sweep(dir)
+	if _, err := os.Stat(filepath.Join(proj, backupPrefix+sid, sid+".jsonl")); err != nil || read(old) != "new copy\n" {
+		t.Fatalf("a Sweep during a move back touched it: %v, %q", err, read(old))
+	}
 	if err := Keep(dir, cwd, sid); err != nil {
 		t.Fatal(err)
 	}
@@ -67,6 +74,12 @@ func TestWriteBackUndoKeepSweep(t *testing.T) {
 	write(filepath.Join(proj, stagePrefix+sid+"-abc", sid+".jsonl"), "half\n")
 	os.Remove(old)
 	write(filepath.Join(proj, backupPrefix+sid, sid+".jsonl"), "set aside\n")
+	past := time.Now().Add(-2 * time.Minute) // older than a handover just starting
+	for _, d := range []string{stagePrefix + sid + "-abc", backupPrefix + sid} {
+		if err := os.Chtimes(filepath.Join(proj, d), past, past); err != nil {
+			t.Fatal(err)
+		}
+	}
 	Sweep(dir)
 	if _, err := os.Stat(filepath.Join(proj, stagePrefix+sid+"-abc")); err == nil {
 		t.Error("staged files stayed")

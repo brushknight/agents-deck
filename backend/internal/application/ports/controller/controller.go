@@ -232,8 +232,14 @@ type Mover interface {
 	StillEnded(id string) bool
 	// HasSession: an agent of this deck, in any state, holds session.
 	HasSession(session string) bool
-	// Busy: an agent of this deck that isn't ended works in folder.
+	// Busy: an agent of this deck that isn't ended works in folder's
+	// repository (folder itself, a folder above or below it, another
+	// worktree of the same repository).
 	Busy(folder string) bool
+	// FolderKey is folder's repository (its git common folder), or the
+	// folder itself, resolved, outside one: handovers into folders with one
+	// key run one at a time.
+	FolderKey(folder string) string
 }
 
 // Leaving is an agent as it leaves this machine.

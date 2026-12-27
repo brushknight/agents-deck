@@ -171,6 +171,49 @@ type syncer struct {
 	env    []string
 	url    string // origin's URL, read once
 	common string
+	rd     repoDirs
+	empty  string // the empty tree's id: every run's --attr-source
+	// seen is what the checked files held (nil: absent): config,
+	// config.worktree, info/attributes. Each git run is checked against
+	// it before and after; changed is set at the first difference.
+	seen    map[string][]byte
+	changed bool
+}
+
+// errChanged: the repository's config or attributes changed after they
+// were checked.
+var errChanged = errors.New("the repository's config changed while the folder was being synced")
+
+// watched are the files whose change stops a sync.
+func watched(rd repoDirs) [][2]string {
+	return [][2]string{{rd.common, "config"}, {rd.gitDir, "config.worktree"}, {rd.gitDir, filepath.Join("info", "attributes")}, {rd.common, filepath.Join("info", "attributes")}}
+}
+
+func snapshot(rd repoDirs) map[string][]byte {
+	out := map[string][]byte{}
+	for _, f := range watched(rd) {
+		b, err := readFile(f[0], f[1], maxConfig)
+		if err != nil && !errors.Is(err, os.ErrNotExist) {
+			b = []byte("\x00unreadable: " + err.Error())
+		}
+		out[filepath.Join(f[0], f[1])] = b
+	}
+	return out
+}
+
+// same: the watched files hold what they held when checked.
+func (s *syncer) same() bool {
+	if s.changed {
+		return false
+	}
+	now := snapshot(s.rd)
+	for k, v := range s.seen {
+		if string(now[k]) != string(v) || (now[k] == nil) != (v == nil) {
+			s.changed = true
+			return false
+		}
+	}
+	return true
 }
 
 // syncFixed is set on every run of Sync, on top of the repository's own
@@ -219,7 +262,7 @@ func newSyncer(ctx context.Context, folder string) (*syncer, bool, error) {
 	if err != nil {
 		return nil, true, err
 	}
-	s := &syncer{r: r, dir: root, tmp: tmp, common: rd.common}
+	s := &syncer{r: r, dir: root, tmp: tmp, common: rd.common, rd: rd, seen: snapshot(rd)}
 	if err := os.MkdirAll(filepath.Join(tmp, "home"), 0o700); err != nil {
 		s.close()
 		return nil, true, err
@@ -262,17 +305,48 @@ func newSyncer(ctx context.Context, folder string) (*syncer, bool, error) {
 	for i, p := range syncFixed {
 		s.env = append(s.env, fmt.Sprintf("GIT_CONFIG_KEY_%d=%s", i, p[0]), fmt.Sprintf("GIT_CONFIG_VALUE_%d=%s", i, p[1]))
 	}
+	empty, err := r.exec(ctx, root, s.env, 256, "hash-object", "-t", "tree", os.DevNull)
+	if s.empty = strings.TrimSpace(string(empty)); err != nil || !isHash(s.empty, "sha1") && !isHash(s.empty, "sha256") {
+		s.close()
+		return nil, true, errUnsafe
+	}
+	if !s.same() { // changed while it was read
+		s.close()
+		return nil, true, errChanged
+	}
 	return s, true, nil
 }
 
 func (s *syncer) close() { _ = os.RemoveAll(s.tmp) }
 
-// git runs git in the folder; the output trimmed.
+// git runs git in the folder; the output trimmed. Attributes come from
+// the empty tree (no .gitattributes picks a filter or driver), and nothing
+// runs once the watched files changed: checked before and after each run.
 func (s *syncer) git(ctx context.Context, limit time.Duration, args ...string) (string, error) {
+	if !s.same() {
+		return "", errChanged
+	}
 	r := s.r
 	r.Timeout = limit
-	out, err := r.exec(ctx, s.dir, s.env, 1<<20, append([]string{"--no-lazy-fetch"}, args...)...)
+	out, err := r.exec(ctx, s.dir, s.env, 1<<20, append([]string{"--no-lazy-fetch", "--attr-source=" + s.empty}, args...)...)
+	if !s.same() {
+		return "", errChanged
+	}
 	return strings.TrimSpace(string(out)), err
+}
+
+// last is git for Sync's last run, which writes the config itself (a new
+// branch's upstream): checked before, and the config it leaves taken as
+// seen, since no git runs after it.
+func (s *syncer) last(ctx context.Context, args ...string) error {
+	if !s.same() {
+		return errChanged
+	}
+	r := s.r
+	r.Timeout = quick
+	_, err := r.exec(ctx, s.dir, s.env, 1<<20, append([]string{"--no-lazy-fetch", "--attr-source=" + s.empty}, args...)...)
+	s.seen = snapshot(s.rd)
+	return err
 }
 
 // fetchURL: https://, ssh:// or user@host:path; nothing else is fetched from.
@@ -308,7 +382,11 @@ func Sync(ctx context.Context, folder string, w handover.Work, from string) stri
 	if w.Commit == "" {
 		return "the folder on " + from + " isn't in a git repository, so only the conversation moved"
 	}
+	var s *syncer
 	left := func(why string) string {
+		if s != nil && s.changed {
+			why = errChanged.Error() + " (something else wrote to it), and git stopped"
+		}
 		return why + ", so it was left as it is: the agent's work is on " + where + " (from " + from + ")"
 	}
 	s, ok, err := newSyncer(ctx, folder)
@@ -408,9 +486,12 @@ func Sync(ctx context.Context, folder string, w handover.Work, from string) stri
 		if remote != w.Commit {
 			return left("there is no branch " + w.Branch + " here, and origin's isn't at that commit")
 		}
-		if _, err := s.git(ctx, quick, "switch", "--quiet", "-c", w.Branch, "--track", "origin/"+w.Branch); err != nil {
+		if err := s.last(ctx, "switch", "--quiet", "-c", w.Branch, "--track", "origin/"+w.Branch); err != nil {
 			return left("git switch failed (" + err.Error() + ")")
 		}
+	}
+	if !s.same() {
+		return left("")
 	}
 	return "the folder here is on " + where + ", as it was on " + from
 }
@@ -423,4 +504,19 @@ func (Git) State(ctx context.Context, folder string) (handover.Work, error) {
 }
 func (Git) Sync(ctx context.Context, folder string, w handover.Work, from string) string {
 	return Sync(ctx, folder, w, from)
+}
+
+// CommonDir is the git common folder of the repository folder is in
+// (resolved; a linked worktree gives its main repository's): ok false
+// outside a repository. git doesn't run.
+func CommonDir(folder string) (string, bool) {
+	root, err := filepath.EvalSymlinks(folder)
+	if err != nil {
+		return "", false
+	}
+	rd, ok, err := repoOf(root)
+	if !ok || err != nil {
+		return "", false
+	}
+	return rd.common, true
 }

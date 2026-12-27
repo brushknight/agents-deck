@@ -24,6 +24,7 @@ func (m *p9mover) Arrive(controller.Arriving) (string, error) { return "", nil }
 func (m *p9mover) StillEnded(string) bool                     { return true }
 func (m *p9mover) HasSession(string) bool                     { return false }
 func (m *p9mover) Busy(string) bool                           { return false }
+func (m *p9mover) FolderKey(f string) string                  { return f }
 func (m *p9mover) Dismiss(id string) error                    { m.dismissed = append(m.dismissed, id); return nil }
 
 type p9files struct{}

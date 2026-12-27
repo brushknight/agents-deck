@@ -7,6 +7,7 @@ import (
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/launcher"
 	"github.com/brushknight/agents-deck/backend/internal/domain/model"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/accounts"
+	"github.com/brushknight/agents-deck/backend/internal/infrastructure/gitwork"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/sessionfiles"
 )
 
@@ -76,26 +77,29 @@ func (d *Daemon) HasSession(session string) bool {
 	return false
 }
 
-// Busy: an agent of this deck that isn't ended works in folder.
+// Busy: an agent of this deck that isn't ended works in folder's
+// repository: folder, a folder above or below it in the same repository,
+// or another worktree of it (one git common folder).
 func (d *Daemon) Busy(folder string) bool {
+	key := d.FolderKey(folder)
 	for _, e := range d.Store.Entries() {
-		if e.A.Status != model.Exited && sameFolder(e.A.Cwd, folder) {
+		if e.A.Status != model.Exited && e.A.Cwd != "" && d.FolderKey(e.A.Cwd) == key {
 			return true
 		}
 	}
 	return false
 }
 
-func sameFolder(a, b string) bool {
-	if a == "" || b == "" {
-		return false
+// FolderKey is folder's git common folder, or the folder resolved outside
+// a repository.
+func (d *Daemon) FolderKey(folder string) string {
+	if c, ok := gitwork.CommonDir(folder); ok {
+		return "git:" + c
 	}
-	ra, err1 := filepath.EvalSymlinks(a)
-	rb, err2 := filepath.EvalSymlinks(b)
-	if err1 != nil || err2 != nil {
-		return filepath.Clean(a) == filepath.Clean(b)
+	if r, err := filepath.EvalSymlinks(folder); err == nil {
+		return r
 	}
-	return ra == rb
+	return filepath.Clean(folder)
 }
 
 // SweepMoves tidies every account's projects folder after a crash in the

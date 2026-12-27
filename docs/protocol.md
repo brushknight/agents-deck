@@ -964,7 +964,10 @@ only, admin) moves another machine's Claude agent here: its conversation comes o
 Claude resumes it here; its work comes through git. agentctl first says which folder here it resumes
 in (the one `--folder` names, else its project's first folder here) and asks you to confirm; `--yes`
 skips that for scripts. The API needs a `folder`, or `"yes": true` to take the project's folder here.
-A folder where an agent of this machine is working is refused (`409`). It is asked on the machine the
+A folder where an agent of this machine is working is refused (`409`): one in the same repository
+counts (the folder, a folder above or below it, another worktree of it), checked again right before git
+touches the folder, and from then until the agent runs here no other handover puts an agent in that
+repository. It is asked on the machine the
 agent moves to, and every call is between the two machines, direct, with who asked and their scope
 (admin on both: at most the machine's own scope there), so it never goes on to a third machine and
 never waits for one out of reach:
@@ -989,13 +992,15 @@ never waits for one out of reach:
    in its Claude account, each checked against its size and hash. Only when all arrived whole are
    they renamed into place. A session already here (its transcript or folder, names compared without
    case) is never written over (`409`), except an agent moving back: this machine handed that session
-   away earlier and no agent here holds it now. Then the old copy is set aside, and put back if the
+   to the machine it now comes from, and no agent here holds it now. Then the old copy is set aside, and put back if the
    handover fails. Only then is the folder put on the agent's branch and commit, and only by
    fast-forward: the branch checked out when it is the agent's, else a branch of that name here that
    is behind the commit, else a new branch, only where origin's branch is at that commit exactly
    after `git fetch`. The fetch goes only to origin's URL, read once, over https or ssh. Nothing
    changes when the folder has changes of its own, or when the move can't be done: the answer says
-   where the work is. git runs with no system or global config, an empty HOME and no hooks, and a
+   where the work is. git runs with no system or global config, an empty HOME, no hooks and
+   attributes from the empty tree (no `.gitattributes` picks a filter or driver), and stops when the
+   repository's config or attributes change between its runs. A
    repository whose own config names a program (filters, diff or merge drivers, upload or receive
    pack, credential helpers, `core.sshCommand`, `core.fsmonitor`, `core.hooksPath`, includes, URL
    rewrites, `protocol.*`) or that has `.git/info/attributes` isn't touched. On the machine the agent
@@ -1010,7 +1015,9 @@ agent stays on the machine it left, ended and resumable. A handover that fails a
 out the files it placed here and tells the other machine (`handover/done` with `{"cancel": true}`),
 which drops the export; `agentctl resume` there brings the agent back. Work that wasn't pushed stays
 on the machine it left, and moves only with `--force`, which leaves it behind. Staged files left by a
-crash are removed when the service starts. Words from the other machine are cleaned of control
+crash are removed when the service starts. A handover still running holds a lock on its staging
+folder and on a copy it set aside, so a deck starting meanwhile on the same Claude account leaves them
+alone; a copy set aside with nothing in its place goes back. Words from the other machine are cleaned of control
 characters before they are shown. No listener takes these paths; both audit logs have each step but
 the reads. Only Claude agents move for now.
 
