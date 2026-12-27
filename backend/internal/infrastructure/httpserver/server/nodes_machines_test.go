@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"strings"
 	"testing"
 	"time"
@@ -200,6 +201,12 @@ func TestRemoteAgentsInTheState(t *testing.T) {
 		_, onB := stateAgent(t, b, "k3f9a2@s")
 		_, onA := stateAgent(t, a, "p0c4d1@a")
 		return !onA && !onB
+	})
+	// Attic learns it was removed from the workspace and leaves it (its
+	// link loop goes on after the test: wait for its last write).
+	waitFor(t, "attic leaving", 5*time.Second, func() bool {
+		log, _ := os.ReadFile(b.s.Audit.Path)
+		return strings.Contains(string(log), `"action":"removed"`)
 	})
 	// Alone again: its own agents carry no machine.
 	if own, _ := stateAgent(t, b, "p0c4d1"); own["machine"] != nil {

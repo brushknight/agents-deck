@@ -80,14 +80,14 @@ func TestMemberRecordNeedsItsWritersSignature(t *testing.T) {
 	other := &Manager{Name: "studio", CA: testCA(t, dir, "impostor"), Path: filepath.Join(dir, "other", "machines.json")}
 	garage := testCA(t, dir, "garage")
 
-	forged, err := other.record("garage", string(garage.PEM), nil) // "studio" wrote it, with another CA
+	forged, err := other.record("garage", string(garage.PEM), nil, false) // "studio" wrote it, with another CA
 	if err != nil {
 		t.Fatal(err)
 	}
 	if _, err := m.takeMember(forged); !errors.Is(err, pki.ErrBadSignature) {
 		t.Fatalf("a record signed by another CA: %v", err)
 	}
-	good, err := m.record("garage", string(garage.PEM), []string{"192.0.2.7:7341"})
+	good, err := m.record("garage", string(garage.PEM), []string{"192.0.2.7:7341"}, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -100,7 +100,7 @@ func TestMemberRecordNeedsItsWritersSignature(t *testing.T) {
 		t.Fatalf("its own record: %v %v", ok, err)
 	}
 	// A writer this machine isn't linked with: skipped for now.
-	unknown, _ := (&Manager{Name: "attic", CA: testCA(t, dir, "attic")}).record("garage", string(garage.PEM), nil)
+	unknown, _ := (&Manager{Name: "attic", CA: testCA(t, dir, "attic")}).record("garage", string(garage.PEM), nil, false)
 	if _, err := m.takeMember(unknown); !errors.Is(err, errUnknownWriter) {
 		t.Fatalf("an unknown writer: %v", err)
 	}

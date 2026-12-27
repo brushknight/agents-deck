@@ -244,7 +244,8 @@ func (m *Manager) helloAt(ctx context.Context, c *http.Client, addr string, time
 // after it open one connection on c, to the winner. The copy dials with
 // direct, c's dial before dialFallback wrapped it (nil: the default), so
 // each address is dialled as it is, within timeout, without falling back
-// to the others. All failing: the first address's error.
+// to the others. All failing: the first address's error, unless one
+// refused this machine's certificate.
 func (m *Manager) dialAll(ctx context.Context, c *http.Client, direct func(ctx context.Context, network, addr string) (net.Conn, error), addrs []string, timeout time.Duration) (helloAnswer, error) {
 	if len(addrs) == 0 {
 		return helloAnswer{}, errors.New("no address to dial")
@@ -273,6 +274,11 @@ func (m *Manager) dialAll(ctx context.Context, c *http.Client, direct func(ctx c
 			return r.a, nil
 		}
 		errs[r.i] = r.err
+	}
+	for _, err := range errs {
+		if certRefused(err) { // the machine answered and refused this one's certificate (removal.go)
+			return helloAnswer{}, err
+		}
 	}
 	return helloAnswer{}, errs[0]
 }
@@ -308,9 +314,26 @@ func (m *Manager) noteAddresses(name, addr string, announced []string) {
 	}
 }
 
+// backfillNodeCAs gives each node device written before CAs were kept the
+// CA this machine pins for it in machines.json, so another machine of the
+// same name can't replace it (devices.AddNode).
+func (m *Manager) backfillNodeCAs() {
+	if m.Devices == nil {
+		return
+	}
+	for _, x := range m.List() {
+		if ch, err := m.Devices.BackfillNodeCA(x.Name, x.CAFingerprint); err != nil {
+			log.Printf("node: %s's CA not kept with its device: %v", x.Name, briefErr(err))
+		} else if ch {
+			log.Printf("node: %s's CA kept with its device", x.Name)
+		}
+	}
+}
+
 // migrateFile saves machines.json once in this version's shape (migrated),
 // when an entry needed it.
 func (m *Manager) migrateFile() {
+	m.backfillNodeCAs()
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	ms, err := m.load() // load migrates every entry in memory

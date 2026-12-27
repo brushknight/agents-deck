@@ -67,6 +67,7 @@ type peer struct {
 	reachable, asked         bool
 	wake                     chan struct{}
 	client                   *http.Client
+	clientCert               string // the certificate client shows (Machine.Cert)
 	// direct is client's dial before dialFallback wrapped it (nil: the
 	// default): the heartbeat's dialAll dials each address with it as it is.
 	direct func(ctx context.Context, network, addr string) (net.Conn, error)
@@ -76,6 +77,7 @@ type peer struct {
 	skew              time.Duration
 	skewKnown, skewed bool
 	refused           time.Duration // its last reading was this far ahead and not taken in (0: it was)
+	askedRemoved      time.Time     // when this machine last asked it whether it was removed (removal.go)
 }
 
 // timings is a copy of the settings above, taken when Run starts, so the
@@ -188,6 +190,7 @@ func (m *Manager) Run(ctx context.Context) {
 				m.lmu.Unlock()
 			}
 		}
+		m.applyRemovals(ctx) // removal.go
 		m.watch()
 		select {
 		case <-ctx.Done():
@@ -212,6 +215,9 @@ func (m *Manager) dial(ctx context.Context, name string) {
 		if err := m.beat(ctx, name); err != nil {
 			backoff = min(max(backoff*2, tm.backoffMin), tm.backoffMax)
 			wait = backoff
+			if certRefused(err) {
+				m.askRemoved(ctx, name) // removal.go
+			}
 		} else {
 			backoff = 0
 			m.deliver(ctx, name)
@@ -296,6 +302,12 @@ func (m *Manager) linkClient(name string) (*http.Client, Machine, error) {
 	m.lmu.Lock()
 	defer m.lmu.Unlock()
 	p := m.peer(name)
+	if p.client != nil && p.clientCert != x.Cert {
+		// Joined again since: the kept client shows the certificate from
+		// before, which that machine no longer lets in.
+		p.client.CloseIdleConnections()
+		p.client = nil
+	}
 	if p.client == nil {
 		c, err := m.Client(x)
 		if err != nil {
@@ -306,9 +318,21 @@ func (m *Manager) linkClient(name string) (*http.Client, Machine, error) {
 			p.direct = t.DialContext
 			t.DialContext = m.dialFallback(name, t.DialContext) // addresses.go
 		}
-		p.client = c
+		p.client, p.clientCert = c, x.Cert
 	}
 	return p.client, x, nil
+}
+
+// dropClient forgets the kept client for a machine (it was forgotten): it
+// holds the certificate from before, which a join again replaces, and the
+// machine's loop may not have stopped yet when it joins again.
+func (m *Manager) dropClient(name string) {
+	m.lmu.Lock()
+	defer m.lmu.Unlock()
+	if p := m.peers[name]; p != nil && p.client != nil {
+		p.client.CloseIdleConnections()
+		p.client = nil
+	}
 }
 
 // watch decides who is reachable, tells subscribers when that changed, and

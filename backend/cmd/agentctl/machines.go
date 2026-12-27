@@ -20,8 +20,8 @@ import (
 const machinesUsage = `usage: agentctl machines                      the machines of this workspace
        agentctl machines invite               a one-time code for a new machine (5 minutes)
        agentctl machines join <address> <code>  join the workspace of the machine at address
-       agentctl machines remove <name>        take a machine out (it is told when it can be reached)
-       agentctl machines leave                take this machine out of the workspace
+       agentctl machines remove <name>        take a machine out of the workspace, on every member
+       agentctl machines leave                take this machine out of the workspace (every member is told)
        agentctl machines waiting              calls waiting for a machine out of reach, and recent answers
        agentctl machines cancel <key>         take a waiting call back before it goes`
 
@@ -64,10 +64,11 @@ func machinesCmd(args []string) error {
 		if err := callTimeout("POST", "/local/machines/remove", map[string]string{"name": args[1]}, &r, 20*time.Second); err != nil {
 			return err
 		}
+		fmt.Printf("removed %s from the workspace: every member is told and stops letting it in, those out of reach when they are back\n", r.Name)
 		if r.Told {
-			fmt.Printf("removed %s; it forgot this machine too\n", r.Name)
+			fmt.Printf("%s was told and leaves the workspace\n", r.Name)
 		} else {
-			fmt.Printf("removed %s here; it couldn't be reached, so run agentctl machines remove on it too, or leave there\n", r.Name)
+			fmt.Printf("%s couldn't be reached: it learns it was removed when it next tries to reach a member\n", r.Name)
 		}
 		return nil
 	case "waiting":
@@ -142,7 +143,37 @@ func machinesList() error {
 	for _, m := range r.Members {
 		fmt.Fprintf(tw, "%s\t%s\t\t\t\n", m.Name, memberStatus(m))
 	}
-	return tw.Flush()
+	if err := tw.Flush(); err != nil {
+		return err
+	}
+	for _, m := range r.Machines {
+		printNote(m.Name, m.MemberNote)
+	}
+	for _, m := range r.Members {
+		printNote(m.Name, m.MemberNote)
+	}
+	return nil
+}
+
+// printNote prints what this machine noted about a member's CA: it came
+// back with another one after it was removed, or records naming another
+// one were refused.
+func printNote(name string, n node.MemberNote) {
+	for _, r := range n.Returned {
+		fmt.Printf("%s came back with another CA, introduced by %s (%s)\n", name, r.By, noteWhen(r.At))
+	}
+	for _, c := range n.Conflicts {
+		fmt.Printf("%s: %s sent a record with another CA for it, refused (%s)\n", name, c.By, noteWhen(c.At))
+	}
+}
+
+// noteWhen is a note's time, local, with the day when it isn't today.
+func noteWhen(t time.Time) string {
+	t = t.Local()
+	if t.Format("2006-01-02") != time.Now().Format("2006-01-02") {
+		return t.Format("Jan 2 15:04")
+	}
+	return t.Format("15:04")
 }
 
 // memberStatus is the STATUS column for a member this machine isn't linked

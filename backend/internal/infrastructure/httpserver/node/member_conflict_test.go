@@ -39,7 +39,7 @@ func TestMemberNameNotTakenOver(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	real, err := garage.record("studio", string(studio.PEM), nil)
+	real, err := garage.record("studio", string(studio.PEM), nil, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -48,7 +48,7 @@ func TestMemberNameNotTakenOver(t *testing.T) {
 	}
 
 	time.Sleep(5 * time.Millisecond) // later than garage's record
-	forged, err := evil.record("studio", string(fake.PEM), nil)
+	forged, err := evil.record("studio", string(fake.PEM), nil, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -61,7 +61,7 @@ func TestMemberNameNotTakenOver(t *testing.T) {
 		t.Fatalf("the same record in a list sent over: %v", err)
 	}
 	// Even studio's own record can't change its CA.
-	self, err := (&Manager{Name: "studio", CA: fake}).record("studio", string(fake.PEM), nil)
+	self, err := (&Manager{Name: "studio", CA: fake}).record("studio", string(fake.PEM), nil, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -88,7 +88,7 @@ func TestMemberNameNotTakenOver(t *testing.T) {
 
 	// A brand-new name is still taken from any admin member.
 	other := testCA(t, filepath.Join(dir, "shed"), "shed")
-	r, err := evil.record("shed", string(other.PEM), nil)
+	r, err := evil.record("shed", string(other.PEM), nil, false)
 	if err != nil {
 		t.Fatal(err)
 	}
