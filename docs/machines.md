@@ -41,7 +41,10 @@ Each machine gets full control on the others: it can start, stop and move their 
   removed machine can be reached, it is told and leaves. If not, it learns when it next tries to reach a
   member.
 - `agentctl machines leave`, on the machine itself, takes it out and tells every member. Projects, links
-  and the map on it start empty again, since they belonged to the workspace.
+  and the map on it start empty again, since they belonged to the workspace. On a machine that isn't
+  linked with another one yet, but has an introduction under way or members still listed (an
+  introduction that ran out, its only link removed), leave only cancels the introductions and forgets
+  that list: nothing on it is emptied.
 
 Both ask before they act. Add `--yes` to skip the question, for example in a script; without a terminal
 to ask on and without `--yes`, they do nothing.

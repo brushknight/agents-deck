@@ -37,6 +37,19 @@ export const awayWord = (ms) => ms?.words?.away || '';
 export const inWorkspace = (ms) => (ms?.machines || []).length > 0
   || (ms?.members || []).some((x) => x.state === 'joining' || x.state === 'expected');
 
+// linkedNone: this machine is linked with no other machine (it may still
+// have introductions under way). Leave then only cancels those.
+export const linkedNone = (ms) => (ms?.machines || []).length === 0;
+
+// leftToast: what the page says after Leave, from its answer ({left,
+// cancelled}): the workspace left, or the introductions cancelled with
+// nothing shared emptied.
+export const leftToast = (res) => {
+  if ((res?.left || []).length) return 'Left the workspace';
+  if ((res?.cancelled || []).length) return `Cancelled the introductions with ${res.cancelled.join(', ')}; nothing shared was emptied`;
+  return 'This machine isn\'t in a workspace';
+};
+
 // rttText: a machine's round trip as the list says it ("38 ms"), or ""
 // when the service sent no rttMs: it sends none before a heartbeat
 // measured it, nor for 0 ms, so the list claims no time it doesn't know.

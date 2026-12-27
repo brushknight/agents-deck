@@ -132,17 +132,31 @@ func machinesCmd(args []string) error {
 		if len(rest) != 0 {
 			return errors.New(machinesUsage)
 		}
-		if err := askFirst(yes, "Leave the workspace? Every member is told and forgets this machine; projects, links and the map here start empty again. [y/N] ", "not left"); err != nil {
+		var now machinesReply
+		if err := call("GET", "/local/machines", nil, &now); err != nil {
 			return err
 		}
-		var r struct{ Left []string }
+		q, ok := leaveQuestion(now)
+		if !ok {
+			fmt.Println("this machine isn't in a workspace")
+			return nil
+		}
+		if err := askFirst(yes, q, "not left"); err != nil {
+			return err
+		}
+		var r struct{ Left, Cancelled []string }
 		if err := callTimeout("POST", "/local/machines/leave", nil, &r, 60*time.Second); err != nil {
 			return err
 		}
-		if len(r.Left) == 0 {
-			fmt.Println("this machine isn't in a workspace")
-		} else {
+		switch {
+		case len(r.Left) > 0:
 			fmt.Printf("left the workspace: %s\n", strings.Join(r.Left, ", "))
+		case len(r.Cancelled) > 0:
+			fmt.Printf("cancelled the introductions with %s; nothing shared was emptied\n", strings.Join(r.Cancelled, ", "))
+		case len(now.Members) > 0:
+			fmt.Println("forgot the member list; nothing shared was emptied")
+		default:
+			fmt.Println("this machine isn't in a workspace")
 		}
 		return nil
 	}
@@ -192,6 +206,42 @@ type machinesReply struct {
 	Machines    []local.MachineRow
 	Members     []local.MemberRow
 	Seen        []node.SeenDeck
+}
+
+// leaveQuestion is what leave asks, from agentctl machines as it is now; ok
+// false when there is nothing to leave. Linked with no machine, leaving
+// only cancels the introductions under way and forgets the member list
+// (members it never linked with: an introduction that ran out, its only
+// link removed): the shared feed is left as it is, and the question says so.
+func leaveQuestion(r machinesReply) (q string, ok bool) {
+	if len(r.Machines) > 0 {
+		return "Leave the workspace? Every member is told and forgets this machine; projects, links and the map here start empty again. [y/N] ", true
+	}
+	under, listed := loneMembers(r)
+	var does []string
+	if len(under) > 0 {
+		does = append(does, "cancels the introductions with "+strings.Join(under, ", "))
+	}
+	if len(listed) > 0 {
+		does = append(does, "forgets the member list ("+strings.Join(listed, ", ")+")")
+	}
+	if len(does) == 0 {
+		return "", false
+	}
+	return fmt.Sprintf("This machine isn't linked with another machine yet. Leaving %s; projects, links and the map here stay as they are. [y/N] ", strings.Join(does, " and ")), true
+}
+
+// loneMembers splits the member list of a machine linked with none:
+// introductions under way, and members it only lists.
+func loneMembers(r machinesReply) (under, listed []string) {
+	for _, m := range r.Members {
+		if m.State == "joining" || m.State == "expected" {
+			under = append(under, m.Name)
+		} else {
+			listed = append(listed, m.Name)
+		}
+	}
+	return under, listed
 }
 
 // withYes takes --yes (or -y) out of args.

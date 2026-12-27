@@ -36,7 +36,7 @@ import { ChoiceGroup } from '../molecules/ChoiceGroup.js';
 import { Terminal, prompt } from '../molecules/Terminal.js';
 import { plural } from '../rules/words.js';
 import { whenAt } from '../rules/time.js';
-import { machineList, awayWord, accountsOn, agentsOn, fpShort, inWorkspace, rttText, memberNotes } from '../rules/machines.js';
+import { machineList, awayWord, accountsOn, agentsOn, fpShort, inWorkspace, linkedNone, leftToast, rttText, memberNotes } from '../rules/machines.js';
 import * as commands from '../data/commands.js';
 
 const btn = (text, onClick, cls = '', attrs = {}) => Button({ text, onClick, cls, attrs }).el;
@@ -91,11 +91,14 @@ export function MachinesPage({ el }) {
 // means leaving first).
   function selfAction() {
     if (!inWorkspace(p.machines) && !leaving) return link('Join a workspace', '#machines/join', '', { 'data-k': 'mn-join-link' });
+    // Linked with no machine yet, only introductions under way: Leave
+    // cancels them and empties nothing shared, and its confirm says so.
+    const confirm = linkedNone(p.machines) ? 'Again: cancel the introductions' : 'Again: leave the workspace';
     if (!leaveBtn) {
-      leaveBtn = TwoStepButton({ label: 'Leave', confirm: 'Again: leave the workspace', run: doLeave });
+      leaveBtn = TwoStepButton({ label: 'Leave', confirm, run: doLeave });
       leaveBtn.el.setAttribute('data-k', 'mn-leave');
     }
-    leaveBtn.update({ label: leaving ? 'Leaving…' : 'Leave', confirm: 'Again: leave the workspace', run: doLeave });
+    leaveBtn.update({ label: leaving ? 'Leaving…' : 'Leave', confirm, run: doLeave });
     leaveBtn.el.disabled = leaving;
     return leaveBtn.el;
   }
@@ -105,8 +108,8 @@ export function MachinesPage({ el }) {
     leaving = true;
     p.redraw(true);
     try {
-      await commands.machinesLeave();
-      p.toast('Left the workspace');
+      const res = await commands.machinesLeave();
+      p.toast(leftToast(res));
       await p.reload();
     } catch (e) {
       if (e.status !== 401) p.toast(`Not left: ${e.message}`, true);
