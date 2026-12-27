@@ -58,6 +58,8 @@ type RecordsModule struct {
 
 	links     *records.Links
 	positions *records.Positions
+	// rebuildRetry is signalled when RebuildOwn's write at sealing failed.
+	rebuildRetry chan struct{}
 }
 
 // NewRecordsModule opens the shared feed (feed.db in the data folder) on
@@ -117,11 +119,25 @@ func NewRecordsModule(d RecordsDeps) *RecordsModule {
 	// When this machine seals its writes (a feed key and a workspace),
 	// what it can tell is its own of the folders and tiles kept in its
 	// name from before is written again, sealed (records.RebuildOwn).
+	// A write that fails is tried again under the app (watch), each time
+	// from the feed and positions.json as they are then.
+	m.rebuildRetry = make(chan struct{}, 1)
 	f.OnLegacy(func(legacy []replica.Entry) {
-		records.RebuildOwn(f, m.Name, records.OwnFolders{IsDir: isDir, Home: m.Projects.Home,
-			Listed: listedFolders(m.Projects.Home)}, localSpots())(legacy)
+		if m.rebuild(legacy) != nil {
+			select {
+			case m.rebuildRetry <- struct{}{}:
+			default:
+			}
+		}
 	})
 	return m
+}
+
+// rebuild is records.RebuildOwn over this machine's folders and
+// positions.json, read now.
+func (m *RecordsModule) rebuild(legacy []replica.Entry) error {
+	return records.RebuildOwn(m.Feed, m.Name, records.OwnFolders{IsDir: isDir, Home: m.Projects.Home,
+		Listed: listedFolders(m.Projects.Home)}, localSpots())(legacy)
 }
 
 // trustFile keeps the placement rules this machine trusts (records.TrustFile),
@@ -371,6 +387,16 @@ func (m *RecordsModule) watch(r *runner, srv *server.Server, adm *admin.Admin, c
 	srv.Placement = m.Settings.Placement // where new agents of a project start
 	events := srv.Notifier()
 	r.run("shared records", w.Run)
+	r.run("shared records: rebuild", func(ctx context.Context) {
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-m.rebuildRetry:
+				records.RetryRebuild(ctx, m.Feed.Legacy, m.rebuild)
+			}
+		}
+	})
 	r.run("shared records: machines", func(ctx context.Context) {
 		machines, stop := notifier.Subscribe(events, notifier.Machines)
 		defer stop()

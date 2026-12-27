@@ -1,6 +1,7 @@
 package records
 
 import (
+	"context"
 	"encoding/json"
 	"log"
 	"path/filepath"
@@ -51,9 +52,10 @@ func (o OwnFolders) own(folder string) bool {
 //   - a map tile of one of its agents that its own positions.json (spots,
 //     by local id) still has at the same place.
 //
-// The rest stays unsealed, and is told again at the next start.
-func RebuildOwn(f Feed, me string, folders OwnFolders, spots map[string]agentmap.Spot) func([]replica.Entry) {
-	return func(legacy []replica.Entry) {
+// The rest stays unsealed, and is told again at the next start. A write
+// that fails is the error; RetryRebuild tries again.
+func RebuildOwn(f Feed, me string, folders OwnFolders, spots map[string]agentmap.Spot) func([]replica.Entry) error {
+	return func(legacy []replica.Entry) error {
 		var ops []feed.Op
 		for _, e := range legacy {
 			switch {
@@ -75,34 +77,50 @@ func RebuildOwn(f Feed, me string, folders OwnFolders, spots map[string]agentmap
 			}
 		}
 		if len(ops) == 0 {
-			return
+			return nil
 		}
-		rewrite(f, ops, 0)
+		if err := f.Do(ops...); err != nil {
+			log.Printf("records: this machine's own records were not written again sealed: %v", err)
+			return err
+		}
+		log.Printf("records: %d of this machine's own records written again, sealed", len(ops))
+		return nil
 	}
 }
 
-// RebuildRetry is how long a failed write of RebuildOwn waits before it
-// is tried again, doubling each time, at most RebuildTries times in all.
-// Until then the records stay unsealed (the other machines leave them out),
-// so a write that failed for a moment (a busy disk) isn't left until the
-// next start.
+// RebuildRetry is how long RetryRebuild waits after a failed write of
+// RebuildOwn, doubling each time, at most RebuildTries writes in all.
+// Until then the records stay unsealed (the other machines leave them
+// out), so a write that failed for a moment (a busy disk) isn't left
+// until the next start.
 var (
 	RebuildRetry = 5 * time.Second
 	RebuildTries = 6
 )
 
-// rewrite writes ops (RebuildOwn), tried again after a failure.
-func rewrite(f Feed, ops []feed.Op, try int) {
-	err := f.Do(ops...)
-	if err == nil {
-		log.Printf("records: %d of this machine's own records written again, sealed", len(ops))
-		return
+// RetryRebuild tries RebuildOwn again after its first write failed, until
+// ctx ends. Each try starts over from the feed as it is then (legacy:
+// feed.Legacy) and from what this machine holds then (rebuild reads
+// positions.json again): what was written over meanwhile (a tile moved,
+// a folder taken out, the workspace reset) is no longer legacy, and is
+// never written back.
+func RetryRebuild(ctx context.Context, legacy func() ([]replica.Entry, error), rebuild func([]replica.Entry) error) {
+	wait := RebuildRetry
+	for try := 2; try <= RebuildTries; try++ {
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(wait):
+		}
+		wait *= 2
+		l, err := legacy()
+		if err == nil {
+			if err = rebuild(l); err == nil {
+				return
+			}
+		}
+		if try == RebuildTries {
+			log.Printf("records: this machine's own records were not written again sealed after %d tries (the next start tries again): %v", try, err)
+		}
 	}
-	if try+1 >= RebuildTries {
-		log.Printf("records: this machine's own records were not written again sealed (next start tries again): %v", err)
-		return
-	}
-	wait := RebuildRetry << try
-	log.Printf("records: this machine's own records were not written again sealed, tried again in %s: %v", wait, err)
-	time.AfterFunc(wait, func() { rewrite(f, ops, try+1) })
 }

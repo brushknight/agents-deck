@@ -1,6 +1,7 @@
 package records_test
 
 import (
+	"context"
 	"errors"
 	"os"
 	"path/filepath"
@@ -53,14 +54,14 @@ func TestRebuildOwnWritesAgainOnlyWhatIsOwn(t *testing.T) {
 	if _, err := f.Apply("evil", feed.Batch{Epoch: "e1", Upto: 1, Entries: legacy}); err != nil {
 		t.Fatal(err)
 	}
-	f.OnLegacy(records.RebuildOwn(f, "studio", records.OwnFolders{
+	f.OnLegacy(hook(records.RebuildOwn(f, "studio", records.OwnFolders{
 		IsDir: func(p string) bool {
 			st, err := os.Stat(p)
 			return err == nil && st.IsDir()
 		},
 		Home:   home,
 		Listed: map[string]bool{listed: true, home: true}, // the home folder, even listed: never
-	}, map[string]agentmap.Spot{"k3f9a2": here, "zz9": {X: 5}}))
+	}, map[string]agentmap.Spot{"k3f9a2": here, "zz9": {X: 5}})))
 	must(t, f.UseSeals(testSealer("studio"), nil))
 
 	st, err := f.ListStamped(records.CollMap)
@@ -142,44 +143,133 @@ func (f *flakyFeed) Do(ops ...feed.Op) error {
 	return f.Feed.Do(ops...)
 }
 
-// A write of RebuildOwn that fails is tried again, so this machine's own
-// records don't stay unsealed (left out everywhere) until the next start.
-func TestRebuildOwnTriesAgain(t *testing.T) {
+// hook is a RebuildOwn as an OnLegacy hook, its error dropped.
+func hook(rebuild func([]replica.Entry) error) func([]replica.Entry) {
+	return func(l []replica.Entry) { _ = rebuild(l) }
+}
+
+// sealingFails is a feed where studio's tile k3f9a2 was kept from before
+// (unsealed, from evil), and the first write of RebuildOwn at sealing
+// fails. rebuild is RebuildOwn over spots (positions.json) as it is when
+// called.
+func sealingFails(t *testing.T) (inner *feed.Service, f *flakyFeed, spots *map[string]agentmap.Spot, rebuild func([]replica.Entry) error) {
+	t.Helper()
 	old, oldTries := records.RebuildRetry, records.RebuildTries
 	records.RebuildRetry, records.RebuildTries = 10*time.Millisecond, 4
 	t.Cleanup(func() { records.RebuildRetry, records.RebuildTries = old, oldTries })
-	now := func() time.Time { return start }
 	db, err := feeddb.Open(filepath.Join(t.TempDir(), feeddb.File))
 	must(t, err)
-	inner, err := feed.New(db, clock.New("studio", now), now)
+	inner, err = feed.New(db, clock.New("studio", time.Now), time.Now)
 	must(t, err)
 	t.Cleanup(func() { _ = inner.Close() })
-	f := &flakyFeed{Feed: inner, fails: 2}
+	legacy := []replica.Entry{{Kind: replica.Register, Collection: records.CollMap, Key: "spot/k3f9a2@studio",
+		Value: []byte(`{"x":10,"y":20,"hand":true}`), Stamp: clock.Timestamp{Wall: time.Now().UnixMilli() - 30, Node: "studio"}}}
+	if _, err := inner.Apply("evil", feed.Batch{Epoch: "e1", Upto: 1, Entries: legacy}); err != nil {
+		t.Fatal(err)
+	}
+	f = &flakyFeed{Feed: inner, fails: 1}
+	spots = &map[string]agentmap.Spot{"k3f9a2": {X: 10, Y: 20, Hand: true}}
+	rebuild = func(l []replica.Entry) error { return records.RebuildOwn(f, "studio", records.OwnFolders{}, *spots)(l) }
+	failed := false
+	inner.OnLegacy(func(l []replica.Entry) { failed = rebuild(l) != nil })
+	must(t, inner.UseSeals(testSealer("studio"), nil))
+	if !failed {
+		t.Fatal("the first write didn't fail")
+	}
+	return inner, f, spots, rebuild
+}
+
+func spotOf(t *testing.T, f *feed.Service) agentmap.Spot {
+	t.Helper()
+	var s agentmap.Spot
+	if _, err := f.Get(records.CollMap, "spot/k3f9a2@studio", &s); err != nil {
+		t.Fatal(err)
+	}
+	return s
+}
+
+// A write of RebuildOwn that failed is tried again, so this machine's own
+// records don't stay unsealed (left out everywhere) until the next start.
+func TestRebuildRetryWrites(t *testing.T) {
+	inner, f, _, rebuild := sealingFails(t)
+	records.RetryRebuild(context.Background(), inner.Legacy, rebuild)
+	if l, _ := inner.Legacy(); len(l) != 0 || f.tries != 2 {
+		t.Fatalf("still legacy after the retry: %v (%d tries)", l, f.tries)
+	}
+	if s := spotOf(t, inner); s != (agentmap.Spot{X: 10, Y: 20, Hand: true}) {
+		t.Fatalf("written as %+v", s)
+	}
+}
+
+// The retry starts over from the feed as it is then: a tile moved since
+// the failed write isn't put back where it was.
+func TestRebuildRetryKeepsAMoveMadeMeanwhile(t *testing.T) {
+	inner, f, _, rebuild := sealingFails(t)
+	moved := agentmap.Spot{X: 300, Y: 40, Hand: true}
+	must(t, inner.Put(records.CollMap, "spot/k3f9a2@studio", moved))
+	records.RetryRebuild(context.Background(), inner.Legacy, rebuild)
+	if s := spotOf(t, inner); s != moved {
+		t.Fatalf("the tile moved to %+v is back at %+v after the retry", moved, s)
+	}
+	if f.tries != 1 {
+		t.Errorf("%d writes: the retry wrote", f.tries)
+	}
+}
+
+// ... and from positions.json as it is then: a tile it no longer has at
+// that place isn't written as this machine's.
+func TestRebuildRetryRereadsPositions(t *testing.T) {
+	inner, f, spots, rebuild := sealingFails(t)
+	*spots = map[string]agentmap.Spot{"k3f9a2": {X: 99, Y: 99, Hand: true}}
+	records.RetryRebuild(context.Background(), inner.Legacy, rebuild)
+	if l, _ := inner.Legacy(); len(l) != 1 || f.tries != 1 {
+		t.Fatalf("legacy %v, %d writes: a spot positions.json no longer has was written", l, f.tries)
+	}
+}
+
+// One that keeps failing stops after RebuildTries writes; an app that
+// stops ends the tries at once.
+func TestRebuildRetryStops(t *testing.T) {
+	inner, f, _, rebuild := sealingFails(t)
+	f.fails = 100
+	records.RetryRebuild(context.Background(), inner.Legacy, rebuild)
+	if f.tries != records.RebuildTries {
+		t.Errorf("%d writes, want %d", f.tries, records.RebuildTries)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	n := f.tries
+	records.RetryRebuild(ctx, inner.Legacy, rebuild)
+	if f.tries != n {
+		t.Errorf("tried after the app stopped")
+	}
+}
+
+// The review's proof: RebuildOwn no longer retries on its own, replaying
+// the ops it computed at start, so a tile moved after a failed write stays
+// where it was moved to.
+func TestRetryWritesBackNoStaleTile(t *testing.T) {
+	old, oldTries := records.RebuildRetry, records.RebuildTries
+	records.RebuildRetry, records.RebuildTries = 200*time.Millisecond, 3
+	t.Cleanup(func() { records.RebuildRetry, records.RebuildTries = old, oldTries })
+	db, err := feeddb.Open(filepath.Join(t.TempDir(), feeddb.File))
+	must(t, err)
+	inner, err := feed.New(db, clock.New("studio", time.Now), time.Now)
+	must(t, err)
+	t.Cleanup(func() { _ = inner.Close() })
+	f := &flakyFeed{Feed: inner, fails: 1}
 	here := agentmap.Spot{X: 10, Y: 20, Hand: true}
 	legacy := []replica.Entry{{Kind: replica.Register, Collection: records.CollMap, Key: "spot/k3f9a2@studio",
-		Value: []byte(`{"x":10,"y":20,"hand":true}`), Stamp: clock.Timestamp{Wall: start.UnixMilli() - 30, Node: "studio"}}}
+		Value: []byte(`{"x":10,"y":20,"hand":true}`), Stamp: clock.Timestamp{Wall: time.Now().UnixMilli() - 30, Node: "studio"}}}
 	records.RebuildOwn(f, "studio", records.OwnFolders{}, map[string]agentmap.Spot{"k3f9a2": here})(legacy)
-	end := time.Now().Add(5 * time.Second)
-	for time.Now().Before(end) {
-		f.mu.Lock()
-		n := f.tries
-		f.mu.Unlock()
-		if n >= 3 {
-			break
-		}
-		time.Sleep(5 * time.Millisecond)
-	}
+	moved := agentmap.Spot{X: 300, Y: 40, Hand: true}
+	must(t, inner.Put(records.CollMap, "spot/k3f9a2@studio", moved)) // the person moves it now
+	time.Sleep(600 * time.Millisecond)                               // the retry runs
 	var s agentmap.Spot
-	if ok, err := inner.Get(records.CollMap, "spot/k3f9a2@studio", &s); err != nil || !ok || s != here {
-		t.Fatalf("not written after the retries: %v %v %+v (%d tries)", ok, err, s, f.tries)
+	if _, err := inner.Get(records.CollMap, "spot/k3f9a2@studio", &s); err != nil {
+		t.Fatal(err)
 	}
-	// One that keeps failing stops after RebuildTries.
-	g := &flakyFeed{Feed: inner, fails: 100}
-	records.RebuildOwn(g, "studio", records.OwnFolders{}, map[string]agentmap.Spot{"k3f9a2": here})(legacy)
-	time.Sleep(300 * time.Millisecond)
-	g.mu.Lock()
-	defer g.mu.Unlock()
-	if g.tries != records.RebuildTries {
-		t.Errorf("%d tries, want %d", g.tries, records.RebuildTries)
+	if s != moved {
+		t.Errorf("the tile moved to %+v is back at %+v after the retry", moved, s)
 	}
 }
