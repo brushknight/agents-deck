@@ -180,9 +180,20 @@ func (m *Manager) waiting(dir string) []machines.Call {
 			continue
 		}
 		var c machines.Call
-		if b, err := os.ReadFile(filepath.Join(dir, e.Name())); err == nil && json.Unmarshal(b, &c) == nil {
-			out = append(out, c)
+		path := filepath.Join(dir, e.Name())
+		b, err := os.ReadFile(path)
+		if err != nil {
+			continue // can't be read now: it stays, and is read again next time
 		}
+		if err := json.Unmarshal(b, &c); err != nil {
+			// A call that doesn't parse would wait for ever, never sent,
+			// never reported and never cleared: set aside and said, once.
+			bad := filestore.SetAside(path, err)
+			log.Printf("node: a waiting call for %s can't be read, so it won't be sent: %v (kept as %s)", filepath.Base(dir), bad.Err, bad.Aside)
+			m.queued = nil // counted again from the files
+			continue
+		}
+		out = append(out, c)
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].Seq < out[j].Seq })
 	return out
