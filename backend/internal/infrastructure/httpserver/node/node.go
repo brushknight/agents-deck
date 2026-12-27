@@ -130,11 +130,7 @@ func (m *Manager) Invite() (string, time.Time, error) {
 	if m.codes == nil {
 		m.codes = map[string]time.Time{}
 	}
-	for c, e := range m.codes {
-		if m.clock().After(e) {
-			delete(m.codes, c)
-		}
-	}
+	clear(m.codes) // a new code cancels the ones made before it
 	m.codes[secret] = exp
 	return secret + "-" + caShort(m.CA.Cert.Raw), exp, nil
 }

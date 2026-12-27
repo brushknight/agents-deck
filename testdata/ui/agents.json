@@ -81,6 +81,13 @@
       "status": "error", "statusSince": "2026-11-24T14:09:00Z" },
 
     { "id": "status-unknown", "slot": 22, "title": "Alder future", "folder": "alder", "tool": "claude",
-      "status": "paused", "statusSince": "2026-11-24T14:02:00Z" }
+      "status": "paused", "statusSince": "2026-11-24T14:02:00Z" },
+
+    { "id": "waiting-machine-away", "slot": 23, "title": "Quarry sync", "folder": "quarry", "tool": "claude",
+      "machine": "attic", "machineTag": "a", "machineColor": 0, "reachable": false,
+      "status": "waiting", "statusSince": "2026-11-24T14:09:00Z",
+      "waiting": { "id": "p3", "kind": "permission", "title": "Run this command?", "detail": "rsync -a quarry/ backup/",
+        "context": "Run command · rsync",
+        "options": [ { "key": "1", "label": "Yes", "primary": true }, { "key": "2", "label": "No" } ] } }
   ]
 }

@@ -222,7 +222,7 @@ backend/internal/infrastructure/httpserver/web/static/
               idle agent's colours at half chroma)
   atoms/      dom.js (the DOM builders h, sv, put, swap), icon.js, sprite.js (the critter and the
               pet), AgentFace.js, Button.js, Chip.js, Switch.js, PageHead.js, BoardScreen.js,
-              ConnChip.js, CopyButton.js, Hearts.js, Note.js, Select.js, TwoStepButton.js, swatch.js,
+              ConnChip.js, CopyButton.js, Hearts.js, MachineLetter.js, Note.js, Select.js, TwoStepButton.js, swatch.js,
               tgParts.js, mapIcons.js, mapPaint.js, halfTint.js
   molecules/  one component each: QueueList.js, PromptBox.js, AgentNumbers.js, LimitRow.js,
               NeedsYouRow.js, ReadyRow.js, Card.js, SettingRow.js, Block.js, Section.js,
@@ -234,7 +234,7 @@ backend/internal/infrastructure/httpserver/web/static/
               ProjectGroups.js, PageBars.js, NeedsYouList.js, ReadyList.js, UsageCorner.js,
               SummaryStrip.js, PanelHead.js, MiniDeck.js, HatPicker.js, PetView.js, UpdateCard.js,
               CpuGuard.js, CpuBanner.js, McpAccess.js, MagicTrick.js, TelegramNeedCard.js,
-              TelegramHeldCard.js, AgentMap.js, MapLegend.js, MapTip.js
+              TelegramHeldCard.js, AgentMap.js, MapLegend.js, MapTip.js, MachineBanner.js
   templates/  Sidebar.js (the menu), PageFrame.js (the bar on top, the notices, the sections),
               Toasts.js, SessionEnded.js ("Your session ended"), PanelLayout.js (Panel view),
               AgentSidebar.js (an agent beside Home and the map)

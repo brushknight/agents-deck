@@ -10,6 +10,7 @@ import (
 	"github.com/brushknight/agents-deck/backend/internal/application/devices"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/machines"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/httpserver/httpapi"
+	"github.com/brushknight/agents-deck/backend/internal/infrastructure/httpserver/node"
 )
 
 // MachineRow is one line of `agentctl machines` (GET /local/machines).
@@ -29,18 +30,29 @@ type OutboxRow struct {
 	Answers []machines.Answer `json:"answers"`
 }
 
-// machinesRoutes: agentctl machines (join, invite, remove, leave) and its
-// outbox.
-func machinesRoutes(mux *http.ServeMux, deps func() Deps) {
+// noWorkspace says why this machine can't be in a workspace.
+const noWorkspace = "this machine isn't set up for a workspace (no network listener: deviceAddr is empty)"
+
+// MachinesRoutes: agentctl machines (join, invite, remove, leave, check)
+// and its outbox, under prefix: /local on the unix socket, and /admin/v1
+// for the dashboard's Machines page (on the unix socket and 127.0.0.1,
+// never on the network listener). The same handlers answer both, but for
+// GET machines without a workspace: 501 under /local (agentctl says why),
+// {"enabled": false, "why"} under /admin/v1 (the page says why).
+func MachinesRoutes(mux *http.ServeMux, deps func() Deps, prefix string) {
 	need := func(w http.ResponseWriter) (Deps, bool) {
 		d := deps()
 		if d.Node == nil {
-			httpapi.WriteError(w, http.StatusNotImplemented, "this machine isn't set up for a workspace (no network listener: deviceAddr is empty)")
+			httpapi.WriteError(w, http.StatusNotImplemented, noWorkspace)
 			return d, false
 		}
 		return d, true
 	}
-	mux.HandleFunc("GET /local/machines", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("GET "+prefix+"/machines", func(w http.ResponseWriter, r *http.Request) {
+		if prefix != "/local" && deps().Node == nil {
+			httpapi.WriteJSON(w, http.StatusOK, map[string]any{"enabled": false, "why": noWorkspace})
+			return
+		}
 		d, ok := need(w)
 		if !ok {
 			return
@@ -58,9 +70,32 @@ func machinesRoutes(mux *http.ServeMux, deps func() Deps) {
 			}
 			rows = append(rows, row)
 		}
-		httpapi.WriteJSON(w, http.StatusOK, map[string]any{"name": d.Node.Name, "machines": rows})
+		// color: this machine's own (0 without other machines); each row has
+		// its own. words: what the screens say for a machine that can't be
+		// reached (node.AwayWord), so no screen writes it itself.
+		httpapi.WriteJSON(w, http.StatusOK, map[string]any{"enabled": true, "name": d.Node.Name, "color": d.Node.Color(), "machines": rows,
+			"words": map[string]string{"away": node.AwayWord}})
 	})
-	mux.HandleFunc("POST /local/machines/invite", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("POST "+prefix+"/machines/check", func(w http.ResponseWriter, r *http.Request) {
+		d, ok := need(w)
+		if !ok {
+			return
+		}
+		var b struct{ Address, Code string }
+		if err := json.NewDecoder(io.LimitReader(r.Body, 4096)).Decode(&b); err != nil || b.Address == "" || b.Code == "" {
+			httpapi.WriteError(w, http.StatusBadRequest, `body must be {"address": "host[:port]", "code": "…"}`)
+			return
+		}
+		ctx, cancel := context.WithTimeout(r.Context(), 15*time.Second)
+		defer cancel()
+		c, err := d.Node.Check(ctx, b.Address, b.Code)
+		if err != nil {
+			httpapi.WriteError(w, http.StatusBadGateway, err.Error())
+			return
+		}
+		httpapi.WriteJSON(w, http.StatusOK, c)
+	})
+	mux.HandleFunc("POST "+prefix+"/machines/invite", func(w http.ResponseWriter, r *http.Request) {
 		d, ok := need(w)
 		if !ok {
 			return
@@ -73,7 +108,7 @@ func machinesRoutes(mux *http.ServeMux, deps func() Deps) {
 		httpapi.WriteJSON(w, http.StatusOK, map[string]any{"name": d.Node.Name, "code": code, "expires": exp,
 			"port": d.Node.DevicePort, "fingerprint": d.CA.Fingerprint()})
 	})
-	mux.HandleFunc("POST /local/machines/join", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("POST "+prefix+"/machines/join", func(w http.ResponseWriter, r *http.Request) {
 		d, ok := need(w)
 		if !ok {
 			return
@@ -92,7 +127,7 @@ func machinesRoutes(mux *http.ServeMux, deps func() Deps) {
 		}
 		httpapi.WriteJSON(w, http.StatusOK, map[string]any{"name": x.Name, "address": x.Address, "scope": devices.NodeJoinScope})
 	})
-	mux.HandleFunc("POST /local/machines/remove", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("POST "+prefix+"/machines/remove", func(w http.ResponseWriter, r *http.Request) {
 		d, ok := need(w)
 		if !ok {
 			return
@@ -109,7 +144,7 @@ func machinesRoutes(mux *http.ServeMux, deps func() Deps) {
 		}
 		httpapi.WriteJSON(w, http.StatusOK, map[string]any{"name": b.Name, "told": told})
 	})
-	mux.HandleFunc("GET /local/outbox", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("GET "+prefix+"/outbox", func(w http.ResponseWriter, r *http.Request) {
 		d, ok := need(w)
 		if !ok {
 			return
@@ -120,7 +155,7 @@ func machinesRoutes(mux *http.ServeMux, deps func() Deps) {
 		}
 		httpapi.WriteJSON(w, http.StatusOK, map[string]any{"outbox": rows})
 	})
-	mux.HandleFunc("POST /local/outbox/cancel", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("POST "+prefix+"/outbox/cancel", func(w http.ResponseWriter, r *http.Request) {
 		d, ok := need(w)
 		if !ok {
 			return
@@ -139,7 +174,7 @@ func machinesRoutes(mux *http.ServeMux, deps func() Deps) {
 		}
 		httpapi.WriteError(w, http.StatusNotFound, "no waiting call with that key (it went already, or was cancelled)")
 	})
-	mux.HandleFunc("POST /local/machines/leave", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("POST "+prefix+"/machines/leave", func(w http.ResponseWriter, r *http.Request) {
 		d, ok := need(w)
 		if !ok {
 			return

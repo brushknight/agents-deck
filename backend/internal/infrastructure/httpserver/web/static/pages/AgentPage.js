@@ -50,6 +50,7 @@ import { plural } from '../rules/words.js';
 import { pageOf } from '../rules/deckPages.js';
 import { tgBridgesOf, tgNameIn, tgOpenIn, tgBot, tgUser } from '../rules/telegram.js';
 import * as queries from '../data/queries.js';
+import { awayWord } from '../rules/machines.js';
 import * as commands from '../data/commands.js';
 
 const btn = (text, onclick, cls = '', attrs = {}) => Button({ text, onClick: onclick, cls, attrs }).el;
@@ -144,6 +145,7 @@ export function AgentPage(ctx) {
     limits: ctx.limits(a), outUntil: outUntil(a), panel: !!S.panel, ...ctx.fx(a),
     sent: a.waiting ? sending.get(a.waiting.id) : null, onSending: (id, s) => { if (s) sending.set(id, s); else sending.delete(id); }, cmd: agentCmd(a),
     telegram: wide ? agentView?.tg : null, restart: restarts.get(a.id) || null, fullHref: `#agent/${encodeURIComponent(a.id)}`,
+    away: awayWord(S.machines),
   });
 
   function drawAgent() {

@@ -85,7 +85,28 @@ func (h *Handlers) LocalHandler() http.Handler {
 	s := h.Server
 	return httpserver.Dashboard(h.api(), func() httpserver.DashboardDeps {
 		return httpserver.DashboardDeps{Addr: s.LocalAddr, Session: s.WebSession, Logins: &h.logins, Static: s.Static,
-			Admin: s.Admin, MCP: h.mcp().ServeMCP, Audited: h.audited}
+			Admin: h.admin(), MCP: h.mcp().ServeMCP, Audited: h.audited}
+	})
+}
+
+// admin is the management API, /admin/v1, with the workspace's machines
+// (local.MachinesRoutes under /admin/v1: the dashboard's Machines page),
+// for the dashboard and the unix socket; nil while the server has none.
+func (h *Handlers) admin() http.Handler {
+	s := h.Server
+	if s.Admin == nil {
+		return nil
+	}
+	machines := http.NewServeMux()
+	local.MachinesRoutes(machines, func() local.Deps {
+		return local.Deps{Devices: s.Devices, CA: s.CA, Audit: s.Audit, Node: s.Node}
+	}, "/admin/v1")
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if _, pattern := machines.Handler(r); pattern != "" {
+			machines.ServeHTTP(w, r)
+			return
+		}
+		s.Admin.ServeHTTP(w, r)
 	})
 }
 
@@ -96,7 +117,7 @@ func (h *Handlers) LocalHandler() http.Handler {
 func (h *Handlers) UnixHandler(lc controller.LocalController) http.Handler {
 	s := h.Server
 	return local.Socket(h.api(), func() local.Deps { return h.localDeps(lc) },
-		local.SocketDeps{Admin: s.Admin, MCP: h.mcp().ServeMCP, Audited: h.audited, Version: func() string {
+		local.SocketDeps{Admin: h.admin(), MCP: h.mcp().ServeMCP, Audited: h.audited, Version: func() string {
 			if s.Store != nil {
 				return s.Store.Version
 			}

@@ -162,13 +162,14 @@ func (s *Session) command(f *linkpb.Frame) error {
 					Reachable, OneWay bool
 					AwaySince         time.Time
 					RttMs, Waiting    int
+					Color             int
 				}
 			}
 			_ = json.Unmarshal(raw, &r)
 			l := &linkpb.MachineList{}
 			for _, x := range r.Machines {
 				l.Machines = append(l.Machines, &linkpb.MachineInfo{Name: x.Name, Reachable: x.Reachable,
-					AwaySinceMs: uint64(max(ms(x.AwaySince), 0)), RttMs: uint32(x.RttMs), Version: x.Version, Waiting: uint32(x.Waiting), OneWay: x.OneWay})
+					AwaySinceMs: uint64(max(ms(x.AwaySince), 0)), RttMs: uint32(x.RttMs), Version: x.Version, Waiting: uint32(x.Waiting), OneWay: x.OneWay, Color: uint32(max(x.Color, 0))})
 			}
 			return &linkpb.Frame{Body: &linkpb.Frame_MachineList{MachineList: l}}
 		})

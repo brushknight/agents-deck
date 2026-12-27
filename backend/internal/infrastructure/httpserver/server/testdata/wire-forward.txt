@@ -1995,7 +1995,7 @@ local GET /local/machines
   Agents-Deck-Version: 0.6.0
   Content-Length: the body's
   Content-Type: application/json
-  body: {"machines":[{"name":"attic","reachable":false,"awaySince":"<now>","version":"0.6.0","waiting":18,"address":"127.0.0.1:<port>","joined":"<now>","lastSeen":"<now>","scope":"admin"}],"name":"studio"}
+  body: {"color":3,"enabled":true,"machines":[{"name":"attic","reachable":false,"awaySince":"<now>","version":"0.6.0","waiting":18,"color":4,"address":"127.0.0.1:<port>","joined":"<now>","lastSeen":"<now>","scope":"admin"}],"name":"studio","words":{"away":"out of reach"}}
 local POST /local/outbox/cancel {"key":"<key>"}
   -> 204
   Agents-Deck-Version: 0.6.0

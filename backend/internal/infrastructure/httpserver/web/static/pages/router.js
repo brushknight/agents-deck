@@ -23,7 +23,7 @@
 // main.js, the one script that talks to the browser, hands it in.
 
 // The menu's pages, and what a bare #name opens.
-export const PAGES = ['home', 'agents', 'map', 'telegram', 'boards', 'network', 'general', 'updates', 'troubleshoot', 'about'];
+export const PAGES = ['home', 'agents', 'map', 'telegram', 'boards', 'machines', 'network', 'general', 'updates', 'troubleshoot', 'about'];
 
 // parseHash: an address (location.hash) as [page, argument].
 export function parseHash(hash) {
@@ -41,6 +41,7 @@ export function parseHash(hash) {
   if (page === 'help') return ['troubleshoot', ''];
   if (page === 'kit') return ['kit', '']; // every atom and molecule (pages/KitPage.js); not in the sidebar
   if (page === 'boards') return ['boards', arg];
+  if (page === 'machines') return ['machines', ['invite', 'join'].includes(arg) ? arg : ''];
   return [PAGES.includes(page) ? page : 'home', ''];
 }
 
@@ -84,13 +85,13 @@ export function Router({ frame, sidebar }) {
 //   job(id)    reads a job (data/queries.js), for a flash opened by its address
 //   render(id, build, force)  swaps a body that has no page component
 //   errorBox(message, retry)  a page that couldn't load
-//   views      { home, map, agent, agents, network, start, agentBar }: the
+//   views      { home, map, agent, agents, network, start, machines, agentBar }: the
 //              pages and the agent sidebar, for what opening a page changes
 //   updateDeck(), syncBar()   the deck and the agent sidebar follow the state
 // It returns { draw(force), route(initial), refresh(force), firstError(page) }.
 export function Navigator(ctx) {
   const { store: S, router, frame, views } = ctx;
-  const { home, map: mapPage, agent: agentPage, agents: agentsPage, network: networkPage, start: startPage, agentBar } = views;
+  const { home, map: mapPage, agent: agentPage, agents: agentsPage, network: networkPage, start: startPage, machines: machinesPage, agentBar } = views;
 
   function firstError(page) {
     for (const n of router.needs(page)) if (S.errors[n]) return S.errors[n];
@@ -148,6 +149,7 @@ export function Navigator(ctx) {
     if (page === 'newboard' && (!S.nb || S.nb.port !== arg)) S.nb = { port: arg, step: 1, choice: '' };
     if (changed) { S.open = { wifi: '', rename: '' }; agentsPage.leave(); networkPage.leave(); S.confirmLoginOff = false; agentPage.leave(); Object.assign(S.tg, { menu: '', confirm: null, here: null }); if (page !== 'telegram') S.tg.relink = ''; }
     if (page !== 'start') startPage.leave();
+    if (page !== 'machines') machinesPage.leave();
     if (page !== 'home') S.panel = false; // Panel view is a way to see Home
     const section = router.show(page, arg);
     ctx.drawTop();
@@ -175,7 +177,7 @@ export function Navigator(ctx) {
       return;
     }
     ctx.showSystem(sys);
-    const busyUI = (page === 'telegram' && (S.tg.menu || S.tg.checking)) || S.open.wifi || S.open.rename || agentsPage.editing() || networkPage.editing() || S.confirmLoginOff;
+    const busyUI = (page === 'telegram' && (S.tg.menu || S.tg.checking)) || S.open.wifi || S.open.rename || agentsPage.editing() || networkPage.editing() || machinesPage.editing() || S.confirmLoginOff;
     if (!force && (busyUI || router.page(page)?.still)) return;
     await ctx.loadAll(...router.needs(page), ...router.extras(page));
     if (page === 'agents') await agentsPage.loadToday();
