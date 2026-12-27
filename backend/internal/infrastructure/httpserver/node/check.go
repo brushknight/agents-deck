@@ -3,7 +3,6 @@ package node
 import (
 	"context"
 	"crypto/tls"
-	"fmt"
 	"net"
 	"net/http"
 	"strings"
@@ -38,30 +37,13 @@ func (m *Manager) Check(ctx context.Context, address, code string) (Checked, err
 	if _, _, err := net.SplitHostPort(addr); err != nil {
 		addr = net.JoinHostPort(strings.Trim(addr, "[]"), DefaultPort)
 	}
-	var ca caAnswer
 	probe := &http.Client{Timeout: 10 * time.Second, Transport: &http.Transport{TLSClientConfig: &tls.Config{
-		MinVersion: tls.VersionTLS13, InsecureSkipVerify: true, // checked below against the code
+		MinVersion: tls.VersionTLS13, InsecureSkipVerify: true, // checked by checkCA against the code
 	}, DisableKeepAlives: true}} // a check every few keys: no connection left open
 	defer probe.CloseIdleConnections()
-	resp, err := get(ctx, probe, "https://"+addr+"/node/v1/ca", &ca)
+	ca, theirCA, err := m.checkCA(ctx, probe, addr, fp) // the same checks as Join's first step
 	if err != nil {
-		return Checked{}, fmt.Errorf("can't reach %s: %w", addr, err)
-	}
-	theirCA, err := parseCert([]byte(ca.CA))
-	if err != nil {
-		return Checked{}, fmt.Errorf("%s sent no CA: %w", addr, err)
-	}
-	if caShort(theirCA.Raw) != fp {
-		return Checked{}, errorf("%s isn't the machine that made this code (its CA fingerprint differs): check the address", addr)
-	}
-	if resp.TLS == nil || len(resp.TLS.PeerCertificates) == 0 || resp.TLS.PeerCertificates[0].CheckSignatureFrom(theirCA) != nil {
-		return Checked{}, errorf("%s answers with a certificate its CA didn't sign: don't join it", addr)
-	}
-	switch {
-	case devices.Reserved(ca.Name):
-		return Checked{}, errorf("%s is called %q, a name kept for the deck itself: set another machineName in its config.json, restart it and make a new code", addr, ca.Name)
-	case ca.Name == m.Name:
-		return Checked{}, errorf("%s has this machine's name, %q: give one of them another name (machineName in config.json, then restart it)", addr, m.Name)
+		return Checked{}, err
 	}
 	return Checked{Name: ca.Name, Fingerprint: pki.Fingerprint(theirCA.Raw)}, nil
 }

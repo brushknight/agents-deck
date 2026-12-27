@@ -360,6 +360,12 @@ func newSyncer(ctx context.Context, folder string) (*syncer, bool, error) {
 		s.close()
 		return nil, true, errUnsafe
 	}
+	if err := checkIndex(func(max int, args ...string) ([]byte, bool, error) {
+		return r.execCut(ctx, root, s.env, max, args...)
+	}); err != nil {
+		s.close()
+		return nil, true, err
+	}
 	if !s.same() { // changed while it was read
 		s.close()
 		return nil, true, errChanged

@@ -1503,7 +1503,10 @@ never waits for one out of reach:
    their power over the folder, so the deck accepts that. A
    repository whose own config names a program (filters, diff or merge drivers, upload or receive
    pack, credential helpers, `core.sshCommand`, `core.fsmonitor`, `core.hooksPath`, includes, URL
-   rewrites, `protocol.*`) or that has `.git/info/attributes` isn't touched. On the machine the agent
+   rewrites, `protocol.*`) or that has `.git/info/attributes` isn't touched, and neither is one
+   whose index has an entry outside the work tree or in its `.git` folder (a path such as
+   `web/../../x`, an absolute one, or a `.git` part in any case or spelling a file system takes for
+   it), the same check the results reader makes; reading where the work stands refuses it too. On the machine the agent
    leaves, git only reads, through a private git folder with none of the repository's config or
    attributes. git 2.44 or later. Then the conversation resumes here as a new agent.
 4. `POST /v1/agents/<id>/handover/done`: the machine it left takes it off its deck (refused unless
@@ -1563,7 +1566,7 @@ admin package checks this table against its own routes (`TestDocsListEveryCall`)
 | POST | `/admin/v1/accounts/{name}/color` | `{"color"}` | `204`; `409` on a demo deck, which never changes your accounts |
 | POST | `/admin/v1/accounts/{name}/default` | – | `204`: new agents start in this account, as `agentctl accounts default <name>` does; `404` for an account that isn't set up; `409` on a demo deck |
 | GET | `/admin/v1/machines` | – | the dashboard's Machines page: `{"enabled": true, "name", "color", "machines": [...], "words": {"away"}}`, the same as `GET /local/machines` (`agentctl machines`): this machine's name and colour, and per machine its state as in `GET /v1/machines` with `address`, `joined`, `lastSeen` and `scope`. `words.away` is what screens say for a machine that can't be reached ("out of reach"). Without a network listener: `{"enabled": false, "why"}` (`/local/machines` answers `501`). These machine routes are the same handlers as `/local/machines…`, on the unix socket and the dashboard only |
-| POST | `/admin/v1/machines/check` | `{"address", "code"}` | `{"name", "fingerprint"}`: the first step of joining on its own, before Join: the machine at `address` sent a CA that matches the fingerprint in the code, and its listener is signed by it. The code is not sent, so it stays good for Join. `502` with why (can't reach it, another machine made the code, its name can't join); `400` without both |
+| POST | `/admin/v1/machines/check` | `{"address", "code"}` | `{"name", "fingerprint"}`: the first step of joining on its own, before Join: the machine at `address` sent a CA that matches the fingerprint in the code, and its listener answers with a server certificate of that CA that hasn't expired: the same checks as Join's first step. The code is not sent, so it stays good for Join. `502` with why (can't reach it, another machine made the code, its name can't join); `400` without both |
 | POST | `/admin/v1/machines/invite` | – | `{"name", "code", "expires", "port", "fingerprint"}`: a one-time join code (`agentctl machines invite`) |
 | POST | `/admin/v1/machines/join` | `{"address", "code"}` | `{"name", "address", "scope"}`: this machine joins the workspace of the machine at `address` (`agentctl machines join`); `502` with why |
 | POST | `/admin/v1/machines/remove` | `{"name"}` | `{"name", "told"}` (`agentctl machines remove`) |
