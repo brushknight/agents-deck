@@ -1,8 +1,10 @@
 package records_test
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
+	"sync"
 	"testing"
 	"time"
 
@@ -118,5 +120,66 @@ func TestRebuildOwnWritesAgainOnlyWhatIsOwn(t *testing.T) {
 	must(t, f.UseSeals(testSealer("studio"), nil))
 	if after := adds(); after != before {
 		t.Errorf("a second start added folders again: %d adds, then %d", before, after)
+	}
+}
+
+// flakyFeed fails its first writes, as a busy disk would.
+type flakyFeed struct {
+	records.Feed
+	mu    sync.Mutex
+	fails int
+	tries int
+}
+
+func (f *flakyFeed) Do(ops ...feed.Op) error {
+	f.mu.Lock()
+	f.tries++
+	fail := f.tries <= f.fails
+	f.mu.Unlock()
+	if fail {
+		return errors.New("made-up: disk busy")
+	}
+	return f.Feed.Do(ops...)
+}
+
+// A write of RebuildOwn that fails is tried again, so this machine's own
+// records don't stay unsealed (left out everywhere) until the next start.
+func TestRebuildOwnTriesAgain(t *testing.T) {
+	old, oldTries := records.RebuildRetry, records.RebuildTries
+	records.RebuildRetry, records.RebuildTries = 10*time.Millisecond, 4
+	t.Cleanup(func() { records.RebuildRetry, records.RebuildTries = old, oldTries })
+	now := func() time.Time { return start }
+	db, err := feeddb.Open(filepath.Join(t.TempDir(), feeddb.File))
+	must(t, err)
+	inner, err := feed.New(db, clock.New("studio", now), now)
+	must(t, err)
+	t.Cleanup(func() { _ = inner.Close() })
+	f := &flakyFeed{Feed: inner, fails: 2}
+	here := agentmap.Spot{X: 10, Y: 20, Hand: true}
+	legacy := []replica.Entry{{Kind: replica.Register, Collection: records.CollMap, Key: "spot/k3f9a2@studio",
+		Value: []byte(`{"x":10,"y":20,"hand":true}`), Stamp: clock.Timestamp{Wall: start.UnixMilli() - 30, Node: "studio"}}}
+	records.RebuildOwn(f, "studio", records.OwnFolders{}, map[string]agentmap.Spot{"k3f9a2": here})(legacy)
+	end := time.Now().Add(5 * time.Second)
+	for time.Now().Before(end) {
+		f.mu.Lock()
+		n := f.tries
+		f.mu.Unlock()
+		if n >= 3 {
+			break
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	var s agentmap.Spot
+	if ok, err := inner.Get(records.CollMap, "spot/k3f9a2@studio", &s); err != nil || !ok || s != here {
+		t.Fatalf("not written after the retries: %v %v %+v (%d tries)", ok, err, s, f.tries)
+	}
+	// One that keeps failing stops after RebuildTries.
+	g := &flakyFeed{Feed: inner, fails: 100}
+	records.RebuildOwn(g, "studio", records.OwnFolders{}, map[string]agentmap.Spot{"k3f9a2": here})(legacy)
+	time.Sleep(300 * time.Millisecond)
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if g.tries != records.RebuildTries {
+		t.Errorf("%d tries, want %d", g.tries, records.RebuildTries)
 	}
 }

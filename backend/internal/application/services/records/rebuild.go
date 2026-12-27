@@ -5,6 +5,7 @@ import (
 	"log"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"github.com/brushknight/agents-deck/backend/internal/application/services/feed"
 	"github.com/brushknight/agents-deck/backend/internal/domain/agentmap"
@@ -76,10 +77,32 @@ func RebuildOwn(f Feed, me string, folders OwnFolders, spots map[string]agentmap
 		if len(ops) == 0 {
 			return
 		}
-		if err := f.Do(ops...); err != nil {
-			log.Printf("records: this machine's own records were not written again sealed: %v", err)
-			return
-		}
-		log.Printf("records: %d of this machine's own records written again, sealed", len(ops))
+		rewrite(f, ops, 0)
 	}
+}
+
+// RebuildRetry is how long a failed write of RebuildOwn waits before it
+// is tried again, doubling each time, at most RebuildTries times in all.
+// Until then the records stay unsealed (the other machines leave them out),
+// so a write that failed for a moment (a busy disk) isn't left until the
+// next start.
+var (
+	RebuildRetry = 5 * time.Second
+	RebuildTries = 6
+)
+
+// rewrite writes ops (RebuildOwn), tried again after a failure.
+func rewrite(f Feed, ops []feed.Op, try int) {
+	err := f.Do(ops...)
+	if err == nil {
+		log.Printf("records: %d of this machine's own records written again, sealed", len(ops))
+		return
+	}
+	if try+1 >= RebuildTries {
+		log.Printf("records: this machine's own records were not written again sealed (next start tries again): %v", err)
+		return
+	}
+	wait := RebuildRetry << try
+	log.Printf("records: this machine's own records were not written again sealed, tried again in %s: %v", wait, err)
+	time.AfterFunc(wait, func() { rewrite(f, ops, try+1) })
 }
