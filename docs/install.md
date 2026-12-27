@@ -41,7 +41,9 @@ On its first start the app registers the service to start at login. macOS then s
 
 **At login.** The service starts by itself; you'll see it in System Settings, General, Login Items
 & Extensions, under **Allow in the Background**. The menu bar icon doesn't start by itself unless you
-want it to: add **agents deck** to **Open at Login** on the same page.
+want it to: add **agents deck** to **Open at Login** on the same page. If the service isn't running
+when you open the app, the app starts it. If the service stops while the app is open (you stopped it,
+or an update is swapping the app), the app leaves it stopped and shows **Start**.
 
 **Updating.** The app tells you when a new version is out: the line under the deck says **update
 ready**, and Settings, Updates shows what's new with an **Install** button. Installing swaps the app

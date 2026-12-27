@@ -193,6 +193,10 @@ class LocalDeckService implements DeckService {
       }
       // 404: a service from before /admin/v1/system; it runs, that's all
       // we know.
+      // It answered, so it is installed: if it stops later, someone stopped
+      // it (an update swapping the app, agentctl uninstall), and the app
+      // doesn't start it again behind their back. Start still does.
+      _autoStart = false;
       _set(
         _status.value.copyWith(
           state: ServiceState.running,
@@ -209,8 +213,8 @@ class LocalDeckService implements DeckService {
         ),
       );
       if (_autoStart && _agentctl != null && !_status.value.starting) {
-        // The app came with the service and it isn't answering: install it,
-        // once per start of the app. After that, Start does it again.
+        // The app came with the service and it hasn't answered since the
+        // app started: install it, once. After that, Start does it again.
         _autoStart = false;
         unawaited(start());
       }
