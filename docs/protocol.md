@@ -1037,8 +1037,9 @@ refused and shown (`member-conflict`), and once a name it isn't linked with is o
 it is disputed: it gets no CA from its record, so what is written in its name is left out; every
 introduction token for the name is spent, and a join with one answers `409` ("this machine name is
 disputed: an admin here must resolve it"). Only an admin on this machine settles it: `agentctl
-machines resolve <name> --ca <fingerprint>` (`POST /local/machines/resolve {"name", "ca"}`) keeps the
-record with that CA and drops the other, and `agentctl machines remove <name>` removes the name.
+machines resolve <name> --ca <fingerprint>` (`POST /local/machines/resolve {"name", "ca"}`) keeps that
+CA and drops the other (when the CA chosen came in the refused record, this machine writes and signs a
+new record with only the name and that CA, never the refused one as it was written), and `agentctl machines remove <name>` removes the name.
 Linking, a removal from another machine and a restart don't. The dispute is kept in `members.json`
 with the name, audited once (`"action": "feed-unknown"`; a resolve is `"member-resolved"`), and shown
 by `agentctl machines` and `GET /local/machines` (`"disputed"`). So the entries of a machine the receiver can't reach still come in through the

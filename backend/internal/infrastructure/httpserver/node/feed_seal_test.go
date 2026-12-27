@@ -13,6 +13,7 @@ import (
 	"github.com/brushknight/agents-deck/backend/internal/domain/access"
 	"github.com/brushknight/agents-deck/backend/internal/domain/clock"
 	"github.com/brushknight/agents-deck/backend/internal/domain/replica"
+	"github.com/brushknight/agents-deck/backend/internal/domain/workspace"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/feeddb"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/filestore"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/pki"
@@ -328,6 +329,34 @@ func TestFeedDisputeOnlyAnAdminHereSettles(t *testing.T) {
 			}
 		}
 		_ = fake
+	})
+	t.Run("resolved here to the CA that was refused", func(t *testing.T) {
+		attic, _, studio, fake := setup(t)
+		// garage's record (studio's own CA) was refused: evil's came first.
+		if err := attic.Resolve("studio", studio.CA.Fingerprint()); err != nil {
+			t.Fatal(err)
+		}
+		var kept *workspace.Member
+		for _, r := range attic.Members() {
+			if r.Name == "studio" {
+				kept = &r
+			}
+		}
+		if kept == nil {
+			t.Fatal("resolved: no record of studio")
+		}
+		if kept.AddedBy != "attic" || kept.CAFingerprint != studio.CA.Fingerprint() || kept.CA != string(studio.CA.PEM) {
+			t.Errorf("resolved: the record kept is %s's with CA %s, not attic's own with the CA chosen", kept.AddedBy, kept.CAFingerprint)
+		}
+		if len(kept.Addresses) != 0 || kept.Fresh || kept.Removed {
+			t.Errorf("resolved: the record carries more than the name and the CA: %+v", *kept)
+		}
+		if err := pki.Verify(attic.CA.Cert, pki.PurposeMember, kept.Signed(), kept.Sig); err != nil {
+			t.Errorf("resolved: the record isn't signed by attic: %v", err)
+		}
+		if kept.CAFingerprint == fake.CA.Fingerprint() {
+			t.Error("resolved: the other CA is still kept")
+		}
 	})
 }
 

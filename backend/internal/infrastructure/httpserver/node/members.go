@@ -399,17 +399,28 @@ func (m *Manager) Resolve(name, ca string) error {
 		return errorf("%s isn't listed here", name)
 	}
 	if keep.CAFingerprint != ca {
-		found := false
+		// The CA chosen came in a record that was refused. That record is
+		// never installed as its writer wrote it: this machine writes and
+		// signs its own, with only the name and the CA chosen.
+		caPEM := ""
 		for _, c := range n.Conflicts {
 			if c.CAFingerprint == ca && c.Record != nil {
-				keep, found = *c.Record, true
+				caPEM = c.Record.CA
 			}
 		}
-		if !found {
+		if caPEM == "" {
 			m.wmu.Unlock()
 			return errorf("no record of %s with CA %s here: agentctl machines lists the CAs it was offered with", name, ca)
 		}
-		list[name] = keep
+		r, err := m.record(name, caPEM, nil, false)
+		if err == nil && r.CAFingerprint != ca {
+			err = errorf("the CA kept for %s doesn't match %s", name, ca)
+		}
+		if err != nil {
+			m.wmu.Unlock()
+			return err
+		}
+		list[name] = r
 	}
 	n.Disputed = nil
 	n.Conflicts = slices.DeleteFunc(n.Conflicts, func(c Conflict) bool { return c.CAFingerprint != ca })
