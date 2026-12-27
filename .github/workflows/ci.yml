@@ -65,9 +65,12 @@ jobs:
       - run: sudo apt-get update && sudo apt-get install -y tmux
       - name: end-to-end scenarios
         # What this branch's build must do: a scenario that needs it fails
-        # instead of skipping. Each feature PR adds its own names.
+        # instead of skipping. Each feature PR adds its own names. The run
+        # ends with what ran and what skipped (why), and each skip is a
+        # warning on the run and a row in its summary: before and nofeed
+        # need older builds CI doesn't have, and clock-offset isn't written.
         env:
-          E2E_REQUIRE: tmux
+          E2E_REQUIRE: tmux,members,feed,remote-start
         run: backend/test/e2e/run.sh
 
   # The service on Windows: build, vet, test, and the per-user installer
