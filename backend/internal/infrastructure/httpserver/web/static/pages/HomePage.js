@@ -69,7 +69,7 @@ import { boardsWaiting } from '../rules/ready.js';
 import { appUpdate } from '../rules/updates.js';
 import { SPOTS, NEEDS, bySlot, pageCount, pageOf, needsYouSpots } from '../rules/deckPages.js';
 import { groupKey as projectKey, hasProjects, projectGroups, homeFilter } from '../rules/projectGroups.js';
-import { multiMachine, machineOf, machineList, machineGroups, awayWord, awayMachines, cameBack } from '../rules/machines.js';
+import { multiMachine, machineOf, colorOf, machineList, machineGroups, awayWord, awayMachines, cameBack } from '../rules/machines.js';
 import { now } from '../rules/clock.js';
 import { ORANGE, BLACK, DIM, GROUND } from '../art/colors.js';
 import * as commands from '../data/commands.js';
@@ -108,7 +108,7 @@ export function HomePage(ctx) {
   const away = () => awayWord(S.machines);
   // machineFor: the machine an agent runs on, for its letter; null on a
   // deck of one machine. Its colour comes with the agent, from the service.
-  const machineFor = (a) => (multi() ? { name: machineOf(a, S.machines), color: a.machineColor || 0, away: a.reachable === false ? away() : '' } : null);
+  const machineFor = (a) => (multi() ? { name: machineOf(a, S.machines), color: colorOf(a.machineColor), away: a.reachable === false ? away() : '' } : null);
 
   // homeView: what Home groups by now: 'project', 'machine' or 'all'.
   const homeView = () => (homePref.view === 'project' && someProjects() ? 'project' : homePref.view === 'machine' && multi() ? 'machine' : 'all');

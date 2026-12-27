@@ -230,6 +230,12 @@ static inline void agentToLink(const Json& j, agentsdeck_link_v1_Agent& a) {
   a.lost = j["lost"].truthy();
   a.resumable = j["resumable"].truthy();
   a.attached = j["attached"].truthy();
+  // Multi-machine (convert.go): the machine, its tag and colour; reachable is
+  // true unless the JSON says false (an older service sends none).
+  FIXTURE_COPY(a.machine, j["machine"].str());
+  FIXTURE_COPY(a.machine_tag, j["machineTag"].str());
+  a.machine_color = (uint32_t)j["machineColor"].num();
+  a.reachable = !(j["reachable"].kind == Json::Bool && !j["reachable"].b);
   if (!j["hat"].isNull()) {
     a.has_hat = true;
     FIXTURE_COPY(a.hat.shape, j["hat"]["shape"].str());

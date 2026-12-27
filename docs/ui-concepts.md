@@ -98,8 +98,8 @@ that name).
 | setup steps (a new board) | `molecules/SetupSteps.js` | none | | AppMapV4-network |
 | board not answering (BOOT and RST) | `molecules/BootHelp.js` | none | | AppMapV4-network |
 | magic trick | `organisms/MagicTrick.js` | none | | AppMapV4-network |
-| machine letter | `atoms/MachineLetter.js` `MachineLetter` (on tiles, Needs you rows, By machine headers, Panel view's header, an agent's details, the Machines page; the colour is the service's) | none | | MN2P3-home, MN2P3-panel |
-| machine out of reach and back | `organisms/MachineBanner.js` `MachineBanner` (over Home), grey tiles in `organisms/AgentTile.js`; the Machines page `pages/MachinesPage.js` `MachinesPage` | none | | MN2P3-home-drop, MN2P3-home-back, MN2P3-drawer, MN2P3-machines, MN2P3-machines-join |
+| machine letter | `atoms/MachineLetter.js` `MachineLetter` (on tiles, Needs you rows, By machine headers, Panel view's header, an agent's details, the Machines page; the colour is the service's) | `ui:atoms/machine_letter.dart` (on tiles, an agent's details; `MachineRow`: the letters in a row, in the deck's bottom-right corner) | `MachineLetter, MachineRow` | MN2P3-home, MN2P3-panel, MN2P3-wall-panel |
+| machine out of reach and back | `organisms/MachineBanner.js` `MachineBanner` (over Home), grey tiles in `organisms/AgentTile.js`; the Machines page `pages/MachinesPage.js` `MachinesPage` | `ui:rules/machines.dart` (the rule; grey tiles in `organisms/agent_tile.dart`) | `machineAway, MachinesOf, DeckMachine` | MN2P3-home-drop, MN2P3-home-back, MN2P3-drawer, MN2P3-machines, MN2P3-machines-join |
 
 ## Today
 

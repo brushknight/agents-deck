@@ -14,6 +14,7 @@ import '../rules/formats.dart';
 import '../atoms/agent_button.dart';
 import '../atoms/back_button.dart';
 import '../atoms/eyebrow.dart';
+import '../atoms/machine_letter.dart';
 import '../atoms/fit_name.dart';
 import '../atoms/segment_bar.dart';
 import '../atoms/status_pill.dart';
@@ -27,6 +28,7 @@ import '../molecules/usage_row.dart';
 import '../atoms/pet_hearts.dart';
 import '../rules/agent_words.dart';
 import '../rules/levels.dart';
+import '../rules/machines.dart';
 import '../rules/press_flash.dart';
 import '../rules/status_words.dart';
 import '../tokens/deck_hud.dart';
@@ -467,6 +469,14 @@ class _AgentDetailState extends State<AgentDetail> {
           size: _fs(15),
         );
     final status = switch (a.status) {
+      // Its machine is out of reach: the away word stands for the status
+      // (what it asks is still below).
+      _ when !a.reachable => chip(
+        '$machineAwayWord · $t',
+        PageColors.clear,
+        PageColors.muted,
+        outline: PageColors.rule,
+      ),
       _ when out != null => chip(
         'out · back ${resetText(out)}',
         DeckHud.accent,
@@ -680,6 +690,8 @@ class _AgentDetailState extends State<AgentDetail> {
       _ => a.tool,
     };
     final where = [
+      // Another machine's agent: where it runs first (its letter before).
+      if (a.remote) a.machine,
       tool,
       if (a.modelLabel != a.tool) a.modelLabel,
       tildePath(a.cwd),
@@ -774,6 +786,16 @@ class _AgentDetailState extends State<AgentDetail> {
         const SizedBox(height: 12),
         Row(
           children: [
+            if (_note == null && a.remote) ...[
+              MachineLetter(
+                key: const Key('agent-machine'),
+                name: a.machine,
+                color: machineColorIndex(a.machineColor),
+                off: !a.reachable,
+                size: 16,
+              ),
+              const SizedBox(width: 8),
+            ],
             Expanded(
               child: Text(
                 _note ?? where,
@@ -786,7 +808,9 @@ class _AgentDetailState extends State<AgentDetail> {
                 ),
               ),
             ),
-            if (!_menuBar) ...[
+            // The machine it runs on: this one's name, or (another
+            // machine's agent) that one's, at the start of the line.
+            if (!_menuBar && !a.remote) ...[
               const SizedBox(width: 16),
               Text(state.server.name, style: DeckHud.rm(16, DeckHud.dim)),
             ],
@@ -819,11 +843,22 @@ class _AgentDetailState extends State<AgentDetail> {
                   square: true,
                   height: 64,
                   fontSize: 18,
-                  label: _flash.sent('focus') ? 'opened' : openLabel(a),
-                  onTap: _busy ? null : () => _focus(a),
-                  fill: focusFlash?.$1 ?? DeckHud.ink,
-                  ink: focusFlash?.$2 ?? DeckHud.bg,
-                  outline: focusFlash?.$1 ?? DeckHud.ink,
+                  // Another machine's agent: its terminal is there.
+                  label: a.remote
+                      ? 'terminal on ${a.machine}'
+                      : _flash.sent('focus')
+                      ? 'opened'
+                      : openLabel(a),
+                  onTap: _busy || a.remote ? null : () => _focus(a),
+                  fill: a.remote
+                      ? PageColors.clear
+                      : focusFlash?.$1 ?? DeckHud.ink,
+                  ink: a.remote
+                      ? PageColors.muted
+                      : focusFlash?.$2 ?? DeckHud.bg,
+                  outline: a.remote
+                      ? PageColors.rule
+                      : focusFlash?.$1 ?? DeckHud.ink,
                   pressedFill: DeckHud.accent,
                   pressedInk: DeckHud.bg,
                 ),

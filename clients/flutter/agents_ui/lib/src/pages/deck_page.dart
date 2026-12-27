@@ -12,11 +12,13 @@ import '../atoms/offline_chip.dart';
 import '../data/model/agent.dart';
 import '../data/model/snapshot.dart';
 import '../data/model/state.dart';
+import '../atoms/machine_letter.dart';
 import '../organisms/agent_tile.dart';
 import '../organisms/deck_grid.dart';
 import '../organisms/page_bars.dart';
 import '../organisms/pairing_card.dart';
 import '../organisms/usage_corner.dart';
+import '../rules/machines.dart';
 import '../rules/needs_you.dart';
 import '../templates/card_morph.dart';
 import '../templates/deck_frame.dart';
@@ -358,6 +360,10 @@ class _DeckPageState extends State<DeckPage> {
         // status line).
         corner: !widget.menuBar && state.limits.isNotEmpty
             ? UsageCorner(state: state)
+            : null,
+        // With more than one machine, their letters in the other corner.
+        trailing: state.multiMachine
+            ? MachineRow(machines: state.machines)
             : null,
       ),
     );

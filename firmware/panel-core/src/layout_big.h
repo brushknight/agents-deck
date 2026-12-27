@@ -136,7 +136,7 @@ static inline int bigAgentAt(const Fleet& f, int page, int cell) {
 static inline bool bigRow(const PanelUi& ui) { return ui.wifi || ui.att; }
 
 static inline BigGrid bigGridFor(const BigSpec& S, const PanelUi& ui, int pages) {
-  return bigGrid(S, pages, bigRow(ui), ui.usage);
+  return bigGrid(S, pages, bigRow(ui), ui.usage || ui.machines);
 }
 
 // What a home cell holds: the deck's page by slot, or on the "Needs you"
@@ -867,8 +867,11 @@ static inline void petTile(Canvas& c, const Rect& tileR, const Rect& box, int s,
 }
 
 // AgentTile, laid out on the deck's 170 px design cell and scaled to the real one.
+// With more than one machine (multi), its machine's letter in the top-left
+// corner; while that machine is out of reach (a.gone), grey with a dashed
+// edge and "out of reach", keeping the rest of its last state.
 static inline void tile(Canvas& c, const BigSpec& S, const Theme& T, const Agent& a, const Rect& r, uint32_t ms,
-                        int64_t now, bool pressed) {
+                        int64_t now, bool pressed, bool multi = false) {
   Look k = lookOf(T, a);
   const uint16_t fill = pressed ? T.ink : k.fill;
   auto cc = [&](uint16_t v) { return pressed ? T.bg : v; };
@@ -882,16 +885,21 @@ static inline void tile(Canvas& c, const BigSpec& S, const Theme& T, const Agent
   SQ_T0(ts);
   if (k.stripes && !pressed) stripes(c, r, fill, T.accent, ms, d(24));
   SQ_ADD(other, ts);
-  if (!pressed) c.rect(r.x + r.w - d(10) - d(8), r.y + d(10), d(8), d(8), k.chip);   // the tool chip
+  if (!pressed && !k.gone) c.rect(r.x + r.w - d(10) - d(8), r.y + d(10), d(8), d(8), k.chip);   // the tool chip (none out of reach)
+  // The machine's letter (14 px at 7, 7 on the deck's cell; 11 px at least,
+  // the smallest square its letter reads in); the subagents move right of it.
+  const bool letter = multi && a.machineLetter && !pressed;
+  const int ls = d(14) < 11 ? 11 : d(14);
+  const int sx = letter ? d(7) + ls + d(3) : d(9);
   SQ_T0(tp);
   if (a.subagents) {                                 // subagents at work: a small body, and a count
     const Pose sp = a.subTool[0] ? poseOfTool(a.subTool) : Pose::Think;
     const int s = S.subScale;
-    drawSprite(c, r.x + d(9), r.y + d(8 + 4 * 2) - 4 * s, s, Species::Claude, sp, cc(k.body), fill, ms, false);
+    drawSprite(c, r.x + sx, r.y + d(8 + 4 * 2) - 4 * s, s, Species::Claude, sp, cc(k.body), fill, ms, false);
     if (a.subagents > 1) {
       char n[8];
       snprintf(n, sizeof n, "\xC3\x97%u", (unsigned)a.subagents);
-      c.text(*S.tileMeta, r.x + d(9) + 14 * s + d(3), r.y + d(8) + 9 * s - S.tileMeta->cellH + 3, n, cc(k.meta));
+      c.text(*S.tileMeta, r.x + sx + 14 * s + d(3), r.y + d(8) + 9 * s - S.tileMeta->cellH + 3, n, cc(k.meta));
     }
   }
   // The critter: its body where the deck draws it (92 px wide from y 30; the
@@ -904,6 +912,9 @@ static inline void tile(Canvas& c, const BigSpec& S, const Theme& T, const Agent
     const int feet = oy + d(30 + 12 * unit);
     drawCritter(c, ox + side / 2 - 7 * s, feet - 12 * s, s, a, poseOf(a, now), cc(k.body), fill, ms, true);
   }
+  // Out of reach: its critter or pet (and its hat) in greys, down to the title.
+  if (k.gone && !pressed) greyOut(c, r.x + 1, r.y + 1, r.w - 2, oy + d(30 + 92.f * 13 / 18 + 8) - r.y, fill);
+  if (letter) machineLetter(c, *S.label, r.x + d(7), r.y + d(7), ls, a.machineLetter, a.machineColor, a.gone);
   SQ_ADD(sprite, tp);
   SQ_T0(tt);
   // Title (mono 16) at 30 + 92 x 13/18 + 14; the status line (12.5) 5 px under it.
@@ -915,12 +926,41 @@ static inline void tile(Canvas& c, const BigSpec& S, const Theme& T, const Agent
     const int ttw = textW(*S.tileTitle, title) < tw ? textW(*S.tileTitle, title) : (tw / S.tileTitle->cellW) * S.tileTitle->cellW;
     textAt(c, *S.tileTitle, r.x + (r.w - ttw) / 2, titleTop, title, cc(k.label), tw);
     char meta[80];
-    metaLine(a, now, meta, sizeof meta);
+    tileLine(a, now, meta, sizeof meta);
     const int mw = textW(*S.tileMeta, meta) < tw ? textW(*S.tileMeta, meta) : (tw / S.tileMeta->cellW) * S.tileMeta->cellW;
     textAt(c, *S.tileMeta, r.x + (r.w - mw) / 2, titleTop + d(16 + 5), meta, cc(k.meta), tw);
   }
   SQ_ADD(text, tt);
-  if (!pressed) ring(c, r, d(4) < 2 ? 2 : d(4), a.ctxWindow ? ctxPct(a) : 0, k.ring, k.ringTrack);
+  if (pressed) return;
+  if (k.gone) dashedFrame(c, r.x, r.y, r.w, r.h, kMachineGoneEdge);   // out of reach: no ring, a dashed edge
+  else ring(c, r, d(4) < 2 ? 2 : d(4), a.ctxWindow ? ctxPct(a) : 0, k.ring, k.ringTrack);
+}
+
+// The machines' letters, by letter, 3 px apart, the last one's right edge at
+// `right`, centred on cy: the deck's bottom-right corner with more than one
+// machine. A machine is out of reach while its agents say so (grey).
+static inline void machineCorner(Canvas& c, const BigSpec& S, const Fleet& f, int right, int cy) {
+  struct M { char letter; uint8_t color; bool gone; };
+  M ms[8];
+  int n = 0;
+  for (int i = 0; i < f.count; i++) {
+    const Agent& a = f.agents[i];
+    if (!a.machineLetter) continue;
+    int k = 0;
+    while (k < n && !(ms[k].letter == a.machineLetter && ms[k].color == a.machineColor)) k++;
+    if (k == n) {
+      if (n == 8) continue;
+      ms[n++] = M{a.machineLetter, a.machineColor, false};
+    }
+    ms[k].gone = ms[k].gone || a.gone;
+  }
+  for (int i = 1; i < n; i++)                        // by letter (the names aren't on the board)
+    for (int k = i; k > 0 && ms[k].letter < ms[k - 1].letter; k--) {
+      const M t = ms[k]; ms[k] = ms[k - 1]; ms[k - 1] = t;
+    }
+  const int side = bk(S, 14) < 11 ? 11 : bk(S, 14), gap = bk(S, 3) < 2 ? 2 : bk(S, 3);
+  int x = right - n * side - (n - 1) * gap;
+  for (int i = 0; i < n; i++, x += side + gap) machineLetter(c, *S.label, x, cy - side / 2, side, ms[i].letter, ms[i].color, ms[i].gone);
 }
 
 static inline void usageCornerAt(Canvas& c, const Theme& T, const Fleet& f, int x, int cy, int64_t now);
@@ -935,7 +975,7 @@ static inline void home(Canvas& c, const BigSpec& S, const Theme& T, const Panel
     const Rect r = bigCell(g, cell);
     if (r.y >= c.h || r.y + r.h <= c.top) continue;   // drawn in strips: not in this one
     const int i = bigCellAgent(ui, f, page, cell);
-    if (i >= 0) tile(c, S, T, f.agents[i], r, in.ms, in.nowEpoch, ui.pressed.kind == Hit::Tile && ui.pressed.agent == i);
+    if (i >= 0) tile(c, S, T, f.agents[i], r, in.ms, in.nowEpoch, ui.pressed.kind == Hit::Tile && ui.pressed.agent == i, ui.machines);
     else {
       c.rect(r.x, r.y, r.w, r.h, T.emptyFill);
       c.frame(r.x, r.y, r.w, r.h, T.emptyOutline);
@@ -969,6 +1009,8 @@ static inline void home(Canvas& c, const BigSpec& S, const Theme& T, const Panel
     }
   }
   if (g.bars.w) usageCornerAt(c, T, f, 10, g.bars.y + g.bars.h / 2, in.nowEpoch);   // bottom left, beside the page bars
+  if (g.bars.w && ui.machines)                       // bottom right: the machines (left of the Wi-Fi mark when it shows)
+    machineCorner(c, S, f, ui.wifi ? g.x0 + 4 * g.cell + 3 * g.gap - 32 : S.w - bk(S, 14), g.bars.y + g.bars.h / 2);
   if (in.link == LinkState::Lost) {                  // _OfflineChip, 22 px off the bottom
     const char* s = "offline" DECK_DOT "retrying";
     const Font& f2 = *S.label;

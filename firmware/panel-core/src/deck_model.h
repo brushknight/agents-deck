@@ -91,6 +91,13 @@ static inline void agentFromLink(const agentsdeck_link_v1_Agent& in, Agent& a) {
     for (int i = 0; i < kHatColorCount; i++)
       if (!strcmp(in.account.color, kHatColors[i])) a.accountColor = (uint8_t)i;
   }
+  {   // its machine's letter: its name's first, upper case (the tag starts with it too)
+    const char l = in.machine[0] ? in.machine[0] : in.machine_tag[0];
+    a.machineLetter = (l >= 'a' && l <= 'z') ? (char)(l - 'a' + 'A') : l;
+    a.machineColor = in.machine_color < 8 ? (uint8_t)in.machine_color : 0;
+    a.remote = in.machine_tag[0] != '\0';
+    a.gone = a.machineLetter && !in.reachable;
+  }
   a.tokensOut = in.has_tokens && in.tokens.output > 0 ? (uint64_t)in.tokens.output : 0;
   a.cacheRead = in.has_tokens && in.tokens.cache_read > 0 ? (uint64_t)in.tokens.cache_read : 0;
   if (in.has_activity) {

@@ -119,6 +119,16 @@
       "asksYou": true,
       "onNeedsYouScreen": true,
       "ask": "Allow run command?"
+    },
+    "running-machine-other": {
+      "asksYou": false,
+      "onNeedsYouScreen": true,
+      "ask": null
+    },
+    "idle-machine-tie": {
+      "asksYou": false,
+      "onNeedsYouScreen": false,
+      "ask": null
     }
   }
 }

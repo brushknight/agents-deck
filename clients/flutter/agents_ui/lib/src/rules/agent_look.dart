@@ -48,6 +48,7 @@ class AgentLook {
     this.ring = DeckHud.accent,
     this.ringTrack = agentsRingTrack,
     this.stripes = false,
+    this.gone = false,
   });
 
   final Color fill;
@@ -68,7 +69,24 @@ class AgentLook {
   /// Sliding orange zebra stripes behind the critter (hungry: review me).
   final bool stripes;
 
+  /// Its machine is out of reach (multi-machine): grey, a dashed edge, no
+  /// context ring; it shows its last known state.
+  final bool gone;
+
+  /// A tile whose machine is out of reach, whatever its status.
+  static const away = AgentLook(
+    fill: DeckHud.panel,
+    body: DeckTokens.rule,
+    label: DeckHud.dim,
+    meta: DeckHud.dim,
+    chip: DeckTokens.rule,
+    border: DeckTokens.edge,
+    borderWidth: 1,
+    gone: true,
+  );
+
   static AgentLook of(Agent a) {
+    if (!a.reachable) return away;
     final tool = agentToolColor(a.tool);
     final look = switch (a.status) {
       AgentStatus.waiting => const AgentLook(
