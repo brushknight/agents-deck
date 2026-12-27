@@ -12,6 +12,8 @@ import (
 	"encoding/hex"
 	"os"
 	"path/filepath"
+	"runtime"
+	"strings"
 )
 
 // Data is the folder of the daemon's files: $AGENTSTERM_HOME when set, else
@@ -29,9 +31,49 @@ func Ensure() error { return os.MkdirAll(Data(), 0o700) }
 // ($AGENTSTERM_HOME, other than the default). A test deck never watches or
 // lists other apps' sessions (Orca, cmux, herdr, Codex, Claude started
 // elsewhere), so it can never type into a real one.
+//
+// A folder that is the default one under another name (a symlink to it,
+// or the same path in another case on a case-insensitive disk) is not
+// separate.
 func Separate() bool {
 	d := os.Getenv("AGENTSTERM_HOME")
-	return d != "" && filepath.Clean(d) != filepath.Clean(defaultData())
+	return d != "" && !SameDir(d, defaultData())
+}
+
+// SameDir says whether a and b name the same folder: the same path, the
+// same folder on disk (os.SameFile, through symlinks and case), or, while
+// neither exists yet, the same path once symlinks above them are resolved
+// (in any case on macOS and Windows, whose disks usually ignore it).
+func SameDir(a, b string) bool {
+	a, b = filepath.Clean(a), filepath.Clean(b)
+	if a == b {
+		return true
+	}
+	fa, ea := os.Stat(a)
+	fb, eb := os.Stat(b)
+	switch {
+	case ea == nil && eb == nil:
+		return os.SameFile(fa, fb)
+	case ea == nil || eb == nil:
+		return false // one is there and the other isn't: two folders
+	}
+	ra, rb := resolved(a), resolved(b)
+	if runtime.GOOS == "darwin" || runtime.GOOS == "windows" {
+		return strings.EqualFold(ra, rb)
+	}
+	return ra == rb
+}
+
+// resolved is p with the symlinks of its nearest existing parent resolved.
+func resolved(p string) string {
+	if r, err := filepath.EvalSymlinks(p); err == nil {
+		return r
+	}
+	parent := filepath.Dir(p)
+	if parent == p {
+		return p
+	}
+	return filepath.Join(resolved(parent), filepath.Base(p))
 }
 
 // Socket is the daemon's unix socket. macOS caps socket paths at 104 bytes

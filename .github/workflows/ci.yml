@@ -47,6 +47,29 @@ jobs:
             GOOS=${t%/*} GOARCH=${t#*/} CGO_ENABLED=0 go build -o /dev/null ./cmd/agentctl
           done
 
+  # Real decks side by side on 127.0.0.1 (backend/test/e2e, docs/e2e.md):
+  # joining, removing, leaving, a machine asleep or crashed and back, calls
+  # to another machine's agents in real tmux, and data folders from before.
+  # Allowed to fail while it is new (continue-on-error): it waits on real
+  # timeouts, so a slow runner can trip it. It is meant to become required.
+  e2e:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: backend/go.mod
+          cache: false
+      - run: sudo apt-get update && sudo apt-get install -y tmux
+      - name: end-to-end scenarios
+        # What this branch's build must do: a scenario that needs it fails
+        # instead of skipping. Each feature PR adds its own names.
+        env:
+          E2E_REQUIRE: tmux
+        run: backend/test/e2e/run.sh
+
   # The service on Windows: build, vet, test, and the per-user installer
   # (installed and removed again on this runner). go test may fail without
   # failing the run (continue-on-error) while the Windows port is new: parts of

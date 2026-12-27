@@ -440,7 +440,7 @@ agent's spot in `attentionSlot`, so every screen shows the same agents in the sa
 folder (public), its EC P-256 key in the macOS Keychain (`dev.agents-deck`, item `ca-key`; a 0600 file
 under `keys/` on Linux and Windows). A deck whose data folder isn't the usual one (a test or demo deck)
 adds `@` and a hash of the folder's path to its Keychain item names (`ca-key@1a2b3c4d5e6f`), so it never
-reads or replaces the usual deck's keys. It signs the network listener's certificate (`server-cert.pem`,
+reads or replaces the usual deck's keys. A deck a test made (`AGENTSTERM_TEST_GUARD` set, a data folder of its own marked with `.e2e-test-deck`, see [install.md](install.md)) keeps them, with the Wi-Fi password and the Telegram tokens, in files under `keys/` in its data folder instead. It signs the network listener's certificate (`server-cert.pem`,
 reissued when the Mac's names or addresses change) and every device's certificate.
 
 **The listener** (`:7341`) accepts TLS 1.3 only. A connection may come without a client certificate,
