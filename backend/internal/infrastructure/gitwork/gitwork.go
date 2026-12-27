@@ -187,6 +187,7 @@ type syncer struct {
 	busy    bool        // an agent of this deck got into the repository: git stopped
 	dot     os.FileInfo // <top>/.git as checked: a folder must stay the same folder
 	changed bool
+	partly  bool // a failed move couldn't be put back (putBack)
 }
 
 // errChanged: the repository's config or attributes changed after they
@@ -516,6 +517,9 @@ func Sync(ctx context.Context, folder string, w handover.Work, from string) stri
 		} else if s != nil && s.busy {
 			why = errBusy.Error() + ", and git stopped"
 		}
+		if s != nil && s.partly {
+			return why + ", and its files couldn't all be put back (git status shows what changed): the agent's work is on " + where + " (from " + from + ")"
+		}
 		return why + ", so it was left as it is: the agent's work is on " + where + " (from " + from + ")"
 	}
 	s, ok, err := newSyncer(ctx, folder)
@@ -585,12 +589,13 @@ func Sync(ctx context.Context, folder string, w handover.Work, from string) stri
 			args = []string{"read-tree", "-m", "-u", head, w.Commit}
 		}
 		if _, err := s.tree(ctx, head, args...); err != nil {
+			// git may have written files before it failed (a time limit):
+			// put back on head, as after a failed update-ref.
+			putBack(ctx, s, w.Commit, head)
 			return "git read-tree failed (" + err.Error() + ")"
 		}
 		if _, err := s.git(ctx, quick, "update-ref", "-m", msg, ref, w.Commit, old); err != nil {
-			if head != "" {
-				_, _ = s.tree(ctx, w.Commit, "read-tree", "-m", "-u", w.Commit, head)
-			}
+			putBack(ctx, s, w.Commit, head)
 			return "git update-ref failed (" + err.Error() + ")"
 		}
 		return ""
@@ -653,6 +658,22 @@ func Sync(ctx context.Context, folder string, w handover.Work, from string) stri
 		return left("")
 	}
 	return "the folder here is on " + where + ", as it was on " + from
+}
+
+// putBack puts the folder's files back from the commit a failed move was
+// putting it on (to) to head, where its ref still is: a clean folder, on
+// head or wholly on to (a read-tree that wrote before it failed), is put
+// back. One git can't put back (something else wrote to it, or it has no
+// commit yet) is marked partly, for Sync to say so.
+func putBack(ctx context.Context, s *syncer, to, head string) {
+	if head != "" {
+		if _, err := s.tree(ctx, to, "read-tree", "-m", "-u", to, head); err == nil {
+			if st, err := s.tree(ctx, head, "status", "--porcelain", "--untracked-files=no"); err == nil && st == "" {
+				return
+			}
+		}
+	}
+	s.partly = true
 }
 
 // nonEmpty is the revisions given that aren't "".
