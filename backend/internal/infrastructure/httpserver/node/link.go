@@ -1,9 +1,8 @@
 package node
 
 // The link: this machine keeps a connection to every machine of the
-// workspace and knows, for each, whether it is reachable. Grigorii
-// (decided): "generic connectivity between machines... Once it's back, we
-// will be reconnecting to it and sending all the remaining work."
+// workspace and knows, for each, whether it is reachable. When one comes
+// back, it reconnects and sends all the work still waiting for it.
 //
 // Each machine dials every other one over HTTPS on its device listener
 // (TLS 1.3, node certificates both ways) and keeps that connection open
