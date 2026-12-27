@@ -209,6 +209,10 @@ func (d *Lifecycle) restartNow(id string, force bool) model.RestartResult {
 		res.Result, res.Reason = r, why
 		return res
 	}
+	if err := d.landing(e.A.Cwd); err != nil {
+		res.Result, res.Reason = model.RestartFailed, err.Error()
+		return res
+	}
 	session, name := e.SessionID, e.TmuxName
 	pid := rsPanePID(name)
 	if pid > 0 && !force && e.A.Status != model.Exited {

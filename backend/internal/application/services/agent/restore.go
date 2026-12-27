@@ -99,10 +99,36 @@ func (d *Lifecycle) autoRestore(ctx context.Context) {
 	if !wait(ctx, AutoRestoreSettle) { // let the store settle (and a starting tmux server)
 		return
 	}
+	var later []string
 	for _, r := range d.Restore() {
 		log.Printf("auto-restore %s (%s): %s %s", r.ID, r.Title, r.Action, r.Error)
+		if r.Error == ErrLanding.Error() {
+			later = append(later, r.ID)
+		}
+	}
+	// A handover was landing in their repository: tried again shortly,
+	// not given up on.
+	for try := 0; len(later) > 0 && try < landingTries; try++ {
+		if !wait(ctx, LandingRetry) {
+			return
+		}
+		var still []string
+		for _, r := range d.Restore(later...) {
+			log.Printf("auto-restore %s (%s), again: %s %s", r.ID, r.Title, r.Action, r.Error)
+			if r.Error == ErrLanding.Error() {
+				still = append(still, r.ID)
+			}
+		}
+		later = still
 	}
 }
+
+// LandingRetry is how long auto-restore waits before it tries again an
+// agent a landing handover held back; it tries landingTries times.
+// Tunable: tests shorten it.
+var LandingRetry = 30 * time.Second
+
+const landingTries = 20
 
 // Restore brings back every agent lost with the tmux server: Claude agents on
 // their own conversation, other tools fresh in their folder, simulated agents
@@ -165,6 +191,9 @@ func (d *Lifecycle) Restore(ids ...string) []RestoreResult {
 func (d *Lifecycle) relaunch(e sessions.Entry) error {
 	if _, err := os.Stat(e.A.Cwd); err != nil {
 		return errors.New("folder no longer exists: " + e.A.Cwd)
+	}
+	if err := d.landing(e.A.Cwd); err != nil {
+		return err
 	}
 	var inner []string
 	ev := agent.Working

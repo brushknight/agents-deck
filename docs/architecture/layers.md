@@ -80,6 +80,8 @@ flowchart LR
     g_files["files"]
     g_this_computer["this computer"]
     g_demo["demo"]
+    g_infrastructure_gitwork["infrastructure/gitwork"]
+    g_infrastructure_sessionfiles["infrastructure/sessionfiles"]
   end
   o_application["application"]
   o_domain["domain"]
@@ -89,6 +91,8 @@ flowchart LR
   g_httpserver --> g_boards_and_releases
   g_httpserver --> g_files
   g_httpserver --> g_this_computer
+  g_httpserver --> g_infrastructure_gitwork
+  g_httpserver --> g_infrastructure_sessionfiles
   g_mcp --> o_domain
   g_mcp --> o_application
   g_decklink --> o_domain
@@ -104,6 +108,8 @@ flowchart LR
   g_harnesses --> o_application
   g_harnesses --> g_files
   g_harnesses --> g_this_computer
+  g_harnesses --> g_infrastructure_gitwork
+  g_harnesses --> g_infrastructure_sessionfiles
   g_boards_and_releases --> o_domain
   g_boards_and_releases --> o_application
   g_boards_and_releases --> g_files
@@ -116,6 +122,10 @@ flowchart LR
   g_this_computer --> g_files
   g_demo --> o_domain
   g_demo --> o_application
+  g_infrastructure_gitwork --> o_domain
+  g_infrastructure_gitwork --> g_this_computer
+  g_infrastructure_sessionfiles --> o_domain
+  g_infrastructure_sessionfiles --> g_files
 ```
 
 ### application
@@ -180,22 +190,22 @@ flowchart LR
 |---|---|---|---|---|
 | domain/access | domain | who may do what: scope, surface, caller | `access` |  |
 | domain/model | domain | the wire shapes | `model` |  |
-| domain rules | domain | agents, prompts, the queue, links, the map, devices, chats and the rest | `./... (27)` | domain/access, domain/model |
+| domain rules | domain | agents, prompts, the queue, links, the map, devices, chats and the rest | `./... (28)` | domain/access, domain/model |
 | bus | application | the one dispatcher: scope, lock, audit | `bus` | domain/access, apperrors, agentlock |
 | apperrors | application | the errors a transport can see | `apperrors` | domain rules, ports/out, state |
 | agentlock | application | one action at a time per agent | `agentlock` |  |
-| ports/in | application | the commands and queries | `ports/in/commands/... (56)`, `ports/in/queries/... (30)` | domain/access, domain rules, ports/out |
+| ports/in | application | the commands and queries | `ports/in/commands/... (57)`, `ports/in/queries/... (30)` | domain/access, domain rules, ports/out |
 | ports/out | application | what the application needs from outside | `ports/controller`, `ports/out/... (26)`, `ports/out/terminal/terminaltest`, `ports/repository`, `ports/repository/repositorytest` | domain/access, domain/model, domain rules, agentlock, state |
 | services | application | one per area | `services/agent`, `services/agentmap`, `services/boards`, `services/chat`, `services/control`, `services/cpu`, `services/device`, `services/diagnostics`, `services/feed`, `services/firmware`, `services/link`, `services/machine`, `services/project`, `services/queue`, `services/records`, `services/results`, `services/settings`, `services/update` | domain/access, domain/model, domain rules, bus, apperrors, agentlock, ports/in, ports/out, read models, state |
 | read models | application | what the screens read: the deck, the map | `readmodel/agentmap`, `readmodel/deck` | domain/access, domain/model, domain rules, bus, apperrors, ports/in, ports/out |
 | state | application | the device registry, the agents, the queued prompts | `devices`, `queue`, `store` | domain/access, domain/model, domain rules, ports/out |
-| httpserver | infrastructure | /v1 on its three listeners, /local, /admin/v1, /node/v1, the dashboard | `httpserver`, `httpserver/admin`, `httpserver/handlers/agent`, `httpserver/handlers/agentmap`, `httpserver/handlers/deck`, `httpserver/handlers/device`, `httpserver/handlers/events`, `httpserver/handlers/link`, `httpserver/handlers/machine`, `httpserver/handlers/queue`, `httpserver/handlers/results`, `httpserver/httpapi`, `httpserver/local`, `httpserver/node`, `httpserver/server`, `httpserver/web` | domain/access, domain/model, domain rules, bus, apperrors, agentlock, ports/in, ports/out, services, read models, state, harnesses, boards and releases, files, this computer |
+| httpserver | infrastructure | /v1 on its three listeners, /local, /admin/v1, /node/v1, the dashboard | `httpserver`, `httpserver/admin`, `httpserver/handlers/agent`, `httpserver/handlers/agentmap`, `httpserver/handlers/deck`, `httpserver/handlers/device`, `httpserver/handlers/events`, `httpserver/handlers/link`, `httpserver/handlers/machine`, `httpserver/handlers/queue`, `httpserver/handlers/results`, `httpserver/httpapi`, `httpserver/local`, `httpserver/node`, `httpserver/server`, `httpserver/web` | domain/access, domain/model, domain rules, bus, apperrors, agentlock, ports/in, ports/out, services, read models, state, harnesses, boards and releases, files, this computer, infrastructure/gitwork, infrastructure/sessionfiles |
 | mcp | infrastructure | MCP tools | `mcp` | domain/access, domain/model, domain rules, bus, apperrors, ports/in, ports/out, services, read models, state |
 | linkpb | infrastructure | the generated Deck Link protobuf code | `decklink/linkpb` |  |
 | decklink | infrastructure | boards over USB serial, Bluetooth and Wi-Fi | `decklink` | domain/access, domain/model, domain rules, bus, apperrors, ports/in, ports/out, services, read models, state, linkpb, boards and releases, files, this computer |
 | telegram | infrastructure | the Telegram bridge | `telegram` | domain/model, domain rules, apperrors, ports/out, files |
 | mdns | infrastructure | LAN discovery: decks announce and find each other over multicast DNS | `mdns` |  |
-| harnesses | infrastructure | tmux, the terminal, Claude Code, Codex, Orca, herdr, cmux, iTerm2, the watchers, the attach stream | `attach`, `claude`, `cmux`, `codex`, `daemon`, `herdr`, `iterm2`, `orca`, `term`, `tmux`, `tmuxtest` | domain/model, domain rules, apperrors, agentlock, ports/out, services, read models, state, files, this computer |
+| harnesses | infrastructure | tmux, the terminal, Claude Code, Codex, Orca, herdr, cmux, iTerm2, the watchers, the attach stream | `attach`, `claude`, `cmux`, `codex`, `daemon`, `herdr`, `iterm2`, `orca`, `term`, `tmux`, `tmuxtest` | domain/model, domain rules, apperrors, agentlock, ports/out, services, read models, state, files, this computer, infrastructure/gitwork, infrastructure/sessionfiles |
 | boards and releases | infrastructure | serial ports, flashing, Bluetooth, firmware, updates | `ble`, `ble/bletest`, `boarddesk`, `firmware`, `flash`, `serial`, `update`, `update/updatetest` | domain rules, apperrors, ports/in, ports/out, services, state, files, this computer |
 | files | infrastructure | state files, config.json, paths, the log, the books on disk, the shared feed (SQLite) | `accounts`, `configfile`, `cpuguard`, `feeddb`, `filestore`, `hats`, `limits`, `logfile`, `paths`, `pets`, `resultsfs` | domain/model, domain rules, ports/out, this computer |
 | this computer | infrastructure | certificates, processes, the service, autostart, the terminal command | `autostart`, `clilink`, `pki`, `proc`, `service`, `testguard` | domain rules, ports/out, files |
@@ -204,3 +214,5 @@ flowchart LR
 | app | app | the composition root: builds every adapter and service, runs them | `app` | domain/model, domain rules, ports/out, services, read models, state, httpserver, decklink, telegram, mdns, harnesses, boards and releases, files, this computer, demo, app/listeners |
 | cmd/agentctl | app | the CLI and serve, which hands the flags to app | `cmd/agentctl` | domain/access, domain/model, domain rules, bus, ports/in, ports/out, services, state, httpserver, mcp, decklink, telegram, harnesses, boards and releases, files, this computer, demo, app |
 | cmd tools | app | generators run by hand: gentokens, archdiagram | `cmd/archdiagram`, `cmd/gentokens` |  |
+| infrastructure/gitwork | infrastructure |  | `gitwork` | domain rules, this computer |
+| infrastructure/sessionfiles | infrastructure |  | `sessionfiles` | domain rules, files |

@@ -49,6 +49,7 @@ func (s *Server) Commands() *bus.Bus {
 		projectsvc.Register(s.bus, projectsvc.NewService(func() controller.ProjectBook { return s.Projects }))
 		machinesvc.Register(s.bus, s.machineService())
 		resultsvc.Register(s.bus, s.resultsService())
+		agentsvc.RegisterMoveCalls(s.bus, s.Moves())
 	})
 	return s.bus
 }
@@ -86,6 +87,7 @@ func (s *Server) startParts() agentsvc.StartParts {
 		p.First = s.firstLater
 	}
 	p.Restarter, _ = s.Ctl.(controller.Restarter)
+	p.RestartOn = s.RestartOn()
 	return p
 }
 

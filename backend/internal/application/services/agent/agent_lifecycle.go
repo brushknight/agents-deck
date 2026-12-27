@@ -25,6 +25,10 @@ import (
 // launcher ports.
 type Lifecycle struct {
 	Store *store.Store
+	// Landing is the repositories handovers are landing in; FolderKey a
+	// folder's key there (nil: the folder itself). No agent starts in one.
+	Landing   *Landing
+	FolderKey func(folder string) string
 	// Locks are the agents' locks, shared with the bus and the daemon's
 	// prompts: a restart holds the agent from its check until Claude is
 	// started again.
@@ -72,6 +76,9 @@ func (d *Lifecycle) Resume(id string) error {
 	}
 	if _, err := os.Stat(e.A.Cwd); err != nil {
 		return errors.New("folder no longer exists: " + e.A.Cwd)
+	}
+	if err := d.landing(e.A.Cwd); err != nil {
+		return err
 	}
 	if err := d.Server.Start(e.TmuxName, e.A.Cwd, d.Commands.Env(id), d.Commands.Claude(explicitTitle(e), d.Commands.AccountOf(e.Account, e.Transcript), []string{"--resume", e.SessionID})); err != nil {
 		return err

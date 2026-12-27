@@ -61,6 +61,13 @@ Agents
                                  restart agents on their own conversation (claude --resume), so their
                                  connectors and tools load again; idle ones only unless --force. It
                                  never starts a new conversation
+                                 (another machine's agent, <id>@<tag>, restarts on its machine)
+  agentctl handover <agent> [--folder <path>] [--account <name>] [--force] [--yes]
+                                 move another machine's Claude agent here: its conversation comes
+                                 over the link, the folder here fast-forwards to its branch and
+                                 commit with git, and it resumes here. Its work must be pushed
+                                 (--force leaves unpushed work behind); the folder is its project's
+                                 here unless given, and is shown to confirm first (--yes skips that)
   agentctl resume <agent or session>... [-d] [--force]
                                  bring an agent back and open it: lost with the tmux server
                                  (restored), ended (resumed), a Claude session not on the deck
@@ -252,6 +259,8 @@ func main() {
 		err = move(args)
 	case "resume", "continue":
 		err = bringBack("resume", args)
+	case "handover":
+		err = handoverCmd(args)
 	case "restart":
 		err = restartCmd(args)
 	case "sessions", "s":
