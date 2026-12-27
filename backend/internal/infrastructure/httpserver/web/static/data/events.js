@@ -5,7 +5,8 @@
 //
 //   deckEvents   /v1/events: state (the whole deck, on every change),
 //                traffic (one message between agents), map (links or
-//                positions changed)
+//                positions changed), machines (a machine of the workspace
+//                came, went or has calls waiting: {machines})
 //   adminEvents  /admin/v1/events: system, telegram (a chat asked, was
 //                approved or denied: no data), job (a job's progress)
 
@@ -31,5 +32,5 @@ function stream(path, kinds) {
   return { on, open };
 }
 
-export const deckEvents = stream('/v1/events', { state: 'json', traffic: 'json', map: 'json' });
+export const deckEvents = stream('/v1/events', { state: 'json', traffic: 'json', map: 'json', machines: 'json' });
 export const adminEvents = stream('/admin/v1/events', { system: 'json', telegram: 'signal', job: 'json' });

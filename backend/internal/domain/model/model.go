@@ -127,9 +127,12 @@ type Agent struct {
 	// is <id>@<tag>); both empty on a deck without other machines.
 	// Reachable is false while that machine is out of reach (its last known
 	// state); always true for this machine's own agents.
-	Machine       string     `json:"machine,omitempty"`
-	MachineTag    string     `json:"machineTag,omitempty"`
-	Reachable     bool       `json:"reachable"`
+	Machine    string `json:"machine,omitempty"`
+	MachineTag string `json:"machineTag,omitempty"`
+	Reachable  bool   `json:"reachable"`
+	// MachineColor is that machine's colour, 0 to 7 (machines.State.Color);
+	// 0 on a deck without other machines.
+	MachineColor  int        `json:"machineColor,omitempty"`
 	Waiting       *Prompt    `json:"waiting"`
 	Error         *ErrInfo   `json:"error"`
 	Tokens        Tokens     `json:"tokens"`

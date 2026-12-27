@@ -12,6 +12,12 @@
 //   fx         { hatching, born }: its egg bursting, its pet popping in
 //   drag       given once: drag(el, id) makes the tile draggable (Home's
 //              drag to rearrange)
+//   machine    in a workspace of more than one machine, the machine it runs
+//              on: { name, color }; its letter goes in the top left corner.
+//              Absent on a deck of one machine
+//   away       the word for a machine out of reach (the service's): while
+//              its machine is (agent.reachable false), the tile is grey and
+//              dashed and says so, keeping the rest of its last state
 // Returns { el, update(props), spr, ch }: the critter's and the corner's
 // elements, which the map dims for an idle agent.
 
@@ -24,6 +30,8 @@ import { whenText } from '../rules/time.js';
 import { now } from '../rules/clock.js';
 import { poseOf, tileClass } from '../rules/look.js';
 import { TERM } from '../art/colors.js';
+import { MachineLetter } from '../atoms/MachineLetter.js';
+import { awayOf } from '../rules/machines.js';
 
 export function AgentTile(props) {
   const a0 = props.agent;
@@ -36,19 +44,25 @@ export function AgentTile(props) {
   const el = h('a', { class: 'tile', href: `#home/${encodeURIComponent(a0.id)}`, draggable: 'true', 'data-id': a0.id }, ring, ch, qb, spr, tn, tm);
   if (props.drag) props.drag(el, a0.id);
   let sig = '';
+  let mn = null; // the machine's letter, while there is one
   let mood, wakeUntil;
 
-  function update({ agent: a, selected, current: cur, fx }) {
+  function update({ agent: a, selected, current: cur, fx, machine, away: awayWord }) {
     const cls = tileClass(a);
     const ready = !!a.pet?.ready && cls !== 'wait' && cls !== 'err';
     const out = outUntil(a) && cls !== 'wait' ? outUntil(a) : '';
-    const meta = ready ? 'ready to hatch' : out ? `out · ${whenText(out)}` : tileMeta(a, now());
+    const gone = awayOf(a) && !!awayWord;
+    const meta = gone ? awayWord : ready ? 'ready to hatch' : out ? `out · ${whenText(out)}` : tileMeta(a, now());
+    const mk = machine ? `${machine.name}|${machine.color}` : '';
     const pct = a.status === 'running' && !out ? ctxPct(a) : 0;
     const queued = a.queued || 0;
-    const next = `${cls}|${agentName(a)}|${meta}|${pct}|${chipColor(a)}|${queued}|${selected ? 'cur' : ''}|${out}`;
+    const next = `${cls}|${agentName(a)}|${meta}|${pct}|${chipColor(a)}|${queued}|${selected ? 'cur' : ''}|${out}|${mk}|${gone}`;
     if (sig !== next) {
       sig = next;
-      el.className = `tile ${cls}${ready ? ' hatchy' : ''}${out ? ' uout' : ''}${cur ? ' cur' : ''}`;
+      el.className = `tile ${cls}${ready ? ' hatchy' : ''}${out ? ' uout' : ''}${cur ? ' cur' : ''}${gone ? ' mngone' : ''}`;
+      mn?.remove();
+      mn = machine ? MachineLetter({ name: machine.name, color: machine.color, off: gone, title: gone ? `on ${machine.name}, ${awayWord}` : `runs on ${machine.name}` }).el : null;
+      if (mn) el.prepend(mn);
       el.setAttribute('href', cur ? '#home' : `#home/${encodeURIComponent(a.id)}`);
       if (cur) el.setAttribute('aria-current', 'true'); else el.removeAttribute('aria-current');
       tn.textContent = agentName(a);
@@ -60,7 +74,7 @@ export function AgentTile(props) {
       qb.hidden = !queued;
       qb.textContent = `+${queued}`;
       qb.title = queued ? `${plural(queued, 'prompt')} queued: ${queued === 1 ? 'it goes' : 'they go'} in when this turn ends` : '';
-      el.setAttribute('aria-label', `${agentName(a)}, ${a.status === 'waiting' ? 'needs you' : meta}${queued ? `, ${queued} queued` : ''}`);
+      el.setAttribute('aria-label', `${agentName(a)}, ${a.status === 'waiting' && !gone ? 'needs you' : meta}${queued ? `, ${queued} queued` : ''}${machine ? `, on ${machine.name}` : ''}`);
     }
     if (a.pet) {
       // Woken from hibernation (it ate): the ice cracks off, once.

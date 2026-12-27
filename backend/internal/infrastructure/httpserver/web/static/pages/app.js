@@ -54,6 +54,7 @@ import { BoardPage } from './BoardPage.js';
 import { NewBoardPage } from './NewBoardPage.js';
 import { FlashPage } from './FlashPage.js';
 import { MapPage } from './MapPage.js';
+import { MachinesPage } from './MachinesPage.js';
 import * as queries from '../data/queries.js';
 import * as commands from '../data/commands.js';
 import { deckEvents, adminEvents } from '../data/events.js';
@@ -299,7 +300,7 @@ export function App(browser) {
   const agentsPage = AgentsPage({ el: document.getElementById('agents-body') });
   const agentsProps = () => ({
     agents: S.agents, settings: S.settings, live: S.live, liveError: S.errors.live,
-    projects: S.projects, projectsError: S.errors.projects, mcp: S.mcp, mcpError: S.errors.mcp,
+    projects: S.projects, projectsError: S.errors.projects, mcp: S.mcp, mcpError: S.errors.mcp, machines: S.machines,
     deck: agentsList(), cpu: S.system?.cpu, self: S.cpu, machine: machine(), platform: S.system?.platform,
     // Who uses the CPU the most: one ps every 30 s while the page shows it.
     readTop: () => {
@@ -400,6 +401,32 @@ export function App(browser) {
   const aboutPage = AboutPage({ el: document.getElementById('about-body') });
   const aboutProps = () => ({ system: S.system, update: S.update, agents: agentsList(), connected: shell.connected() });
 
+  // ---- Machines: the workspace's machines (multi-node) ------------------------------------------
+
+  // The page itself is pages/MachinesPage.js; this is what it reads and does.
+  const machinesPage = MachinesPage({ el: document.getElementById('machines-body') });
+  const machinesProps = () => ({
+    arg: S.arg, machines: S.machines, settings: S.settings, system: S.system, agents: agentsList(),
+    busy, toast, copy: copied, patch: patchSettings, redraw: draw,
+    reload: async () => { await Promise.all([load('machines'), load('state')]); showMachines(); },
+    go: (hash) => browser.go(hash),
+  });
+
+  // showMachines: Machines is in the menu where this machine can be in a
+  // workspace (it has a network listener).
+  const showMachines = () => sidebar.update({ shown: { machines: !!S.machines?.enabled } });
+
+  // A machine came, went or has calls waiting (/v1/events machines): the
+  // list is read again; Home's banners, the tiles and the page follow.
+  async function machinesEvent() {
+    await load('machines');
+    home.machinesChanged();
+    showMachines();
+    if (S.page === 'machines') draw(false);
+    else if (S.page === 'home' && S.panel) home.updatePanel();
+    else if (['home', 'agent'].includes(S.page)) updateDeck();
+  }
+
   // ---- Map: every agent on one canvas -------------------------------------------------------------
 
   // The page itself is pages/MapPage.js (the map: organisms/AgentMap.js); this
@@ -470,7 +497,7 @@ export function App(browser) {
   router.add('agent', agentPage.route);
   router.add('start', { body: 'start-body', view: startPage, props: startProps, needs: ['projects', 'agents', 'state', 'live'], nav: 'home', top: false, back: '#home' });
   router.add('general', { body: 'general-body', view: generalPage, props: generalProps, needs: ['settings'], still: true });
-  router.add('agents', { body: 'agents-body', view: agentsPage, props: agentsProps, needs: ['agents', 'live', 'settings'], extras: ['mcp', 'projects', 'state', 'cpu', 'system'] });
+  router.add('agents', { body: 'agents-body', view: agentsPage, props: agentsProps, needs: ['agents', 'live', 'settings'], extras: ['mcp', 'projects', 'state', 'cpu', 'system', 'machines'] });
   router.add('telegram', { body: 'telegram-body', view: telegramPage, props: telegramProps, needs: ['state'], extras: ['telegram'] });
   router.add('boards', { body: 'boards-body', view: boardsPage, props: boardsProps, ...BOARD_READS });
   // A board on the network is under Network in the menu.
@@ -480,6 +507,7 @@ export function App(browser) {
   });
   router.add('newboard', { body: 'newboard-body', view: newBoardPage, props: newBoardProps, needs: ['ports', 'devices'], nav: 'boards' });
   router.add('flash', { body: 'newboard-body', view: flashPage, props: flashProps, needs: ['devices', 'ports'], section: 'newboard', nav: 'boards' });
+  router.add('machines', { body: 'machines-body', view: machinesPage, props: machinesProps, needs: ['machines'], extras: ['settings', 'state', 'system'] });
   router.add('network', { body: 'network-body', view: networkPage, props: networkProps, needs: ['settings', 'devices'], extras: ['bt'] });
   router.add('updates', { body: 'updates-body', view: updatesPage, props: updatesProps, needs: ['update', 'devices'], extras: ['jobList'] });
   router.add('troubleshoot', { body: 'troubleshoot-body', view: troubleshootPage, props: troubleshootProps, needs: ['diag', 'system'] });
@@ -493,7 +521,7 @@ export function App(browser) {
     job: (id) => queries.job(id),
     render: (id, build, force) => swap(document.getElementById(id), build, force),
     errorBox: (message, onRetry) => ErrorBox({ message, onRetry }).el,
-    views: { home, map: mapPage, agent: agentPage, agents: agentsPage, network: networkPage, start: startPage, agentBar },
+    views: { home, map: mapPage, agent: agentPage, agents: agentsPage, network: networkPage, start: startPage, machines: machinesPage, agentBar },
     updateDeck: () => updateDeck(),
     syncBar: () => syncBar(),
   });
@@ -520,6 +548,7 @@ export function App(browser) {
     if (S.page !== 'map') return;
     try { mapPage.comet(m); } catch (x) { /* ignore */ }
   });
+  deckEvents.on('machines', () => { machinesEvent().catch(() => {}); });
   deckEvents.on('map', (m) => { // the links or the positions changed
     if (S.page !== 'map') return;
     try { mapPage.setData(m); } catch (x) { /* ignore */ }
@@ -579,9 +608,10 @@ export function App(browser) {
 
   // start: the first read, the page the address names, then the event streams.
   async function start() {
-    const [sys] = await Promise.all([load('system'), load('state')]);
+    const [sys] = await Promise.all([load('system'), load('state'), load('machines')]);
     if (S.errors.system?.status === 404) frame.update({ notice: 'This service is too old for Settings: update agents deck.' });
     showSystem(sys);
+    showMachines();
     if (browser.panelAsked()) S.panel = true;
     await nav.route(true);
     adminEvents.open();

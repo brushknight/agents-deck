@@ -29,6 +29,10 @@
 //               'done', text, bad }, or none): the page keeps it, since the
 //               details draw anew as the agent ends and starts again
 //   fullHref    the agent's page (narrow)
+//   away        the service's word for a machine out of reach: another
+//               machine's agent (agent.machineTag) says where it runs on its
+//               top line, and its tag says so while its machine can't be
+//               reached; its terminal is there
 //   cmd         what it can do: focus, resume, interrupt, answer(promptId,
 //               key), prompt(body), cancelQueued(item), releaseQueue(),
 //               handoff(account), dismiss(), restart(force), hat(body),
@@ -55,6 +59,8 @@ import { fmtN } from '../rules/formats.js';
 import { poseOf } from '../rules/look.js';
 import { STAGE_NAMES, MAX_HEARTS } from '../rules/levels.js';
 import { heartSVG } from '../art/hearts.js';
+import { MachineLetter } from '../atoms/MachineLetter.js';
+import { remoteOf, awayOf } from '../rules/machines.js';
 
 // note: one line under the actions that says what happened.
 function say(note, text, bad) { note.textContent = text; note.classList.toggle('err', !!bad); }
@@ -252,7 +258,9 @@ function build(p, body, self) {
   // Panel view: a square Back first, as on the menu bar app's agent page
   const back = wide ? null : h('button', { type: 'button', class: 'btn sm sq', 'data-k': 'bar-back', 'aria-label': 'Back to the grid', title: 'Back to the grid · Esc', hidden: !p.panel, onclick: () => cmd.close() }, icon('back', 14, 2.2));
   if (back) acts.append(back);
-  if (a.status !== 'exited') acts.append(act(openLabel(a), cmd.focus));
+  // Another machine's agent: its terminal is on that machine, not here.
+  if (a.status !== 'exited' && remoteOf(a)) acts.append(h('button', { type: 'button', class: 'btn sm', disabled: true, title: `Its terminal is on ${a.machine}`, 'aria-label': `${openLabel(a)}: its terminal is on ${a.machine}` }, openLabel(a)));
+  else if (a.status !== 'exited') acts.append(act(openLabel(a), cmd.focus));
   else if (a.resumable) acts.append(act('Resume', cmd.resume));
   if (a.status === 'running' && (!a.external || inApp(a))) acts.append(act('Interrupt', cmd.interrupt));
   if (!wide) acts.append(h('span', { class: 'sp' }), h('a', { class: 'abfull', href: p.fullHref, 'data-k': 'bar-full', title: 'The agent\'s whole page: Restart, handoff, Stop and more' }, 'Full page ↗'));
@@ -327,12 +335,17 @@ function build(p, body, self) {
       petBtn.title = pt.stage !== 'egg' ? `${agentName(x)}'s pet: open` : `${agentName(x)}'s egg: open`;
       petBtn.setAttribute('aria-label', petBtn.title);
     } else setSprite(spr, poseOf(x), x.tool, x.hat, { bubble: false });
-    put(meta, TOOL_NAMES[x.tool] || x.tool || '', x.account ? [' · ', acctSwatch(x.account), x.account.name] : null,
+    const remote = remoteOf(x);
+    const gone = remote && awayOf(x) && !!q.away;
+    put(meta, remote ? [MachineLetter({ name: x.machine, color: x.machineColor || 0, off: gone, size: 'sm' }).el, ` ${x.machine} · `] : null,
+      TOOL_NAMES[x.tool] || x.tool || '', x.account ? [' · ', acctSwatch(x.account), x.account.name] : null,
       x.branch ? h('span', { class: 'dimx' }, ` · ${x.branch}`) : null);
     const since = rel(x.statusSince);
     const st = { running: 'working', waiting: 'needs you', error: 'error', idle: x.unseen ? 'hungry' : 'idle', starting: 'starting', exited: 'ended' }[x.status] || x.status;
-    tag.textContent = `${st}${since ? ` · ${since}` : ''}`;
-    tag.className = `abtag${['running', 'waiting', 'error'].includes(x.status) || x.unseen ? '' : ' off'}`;
+    // Its machine out of reach: the away word stands for the status (what it
+    // asks is still below); the machine's name is on the line above.
+    tag.textContent = `${gone ? q.away : st}${since ? ` · ${since}` : ''}`;
+    tag.className = `abtag${!gone && (['running', 'waiting', 'error'].includes(x.status) || x.unseen) ? '' : ' off'}`;
     const s2 = x.aiTitle && x.aiTitle !== agentName(x) ? x.aiTitle : '';
     sum.textContent = s2;
     sum.hidden = !s2;

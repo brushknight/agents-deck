@@ -68,7 +68,7 @@ func toPB(a model.Agent, fields uint32) *linkpb.Agent {
 			}
 		}
 		p.OutUntilMs = ms(a.OutUntil)
-		p.MachineTag, p.Reachable = a.MachineTag, a.Reachable
+		p.MachineTag, p.Reachable, p.MachineColor = a.MachineTag, a.Reachable, uint32(max(a.MachineColor, 0))
 		p.Stuck = a.Stuck
 		p.Rank = uint32(max(a.Rank, 0))
 	}

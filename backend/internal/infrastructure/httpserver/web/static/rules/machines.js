@@ -1,0 +1,99 @@
+// The workspace's machines (multi-node), from /admin/v1/machines (ms) and
+// the agents in /v1/state: pure functions, no DOM. A deck of one machine
+// shows none of this: everything here starts with multiMachine.
+
+import { bySlot } from './deckPages.js';
+
+// multiMachine: the workspace has another machine (or an agent of one is
+// on the deck): only then do tiles, rows and Home show machines.
+export const multiMachine = (ms, agents) => (ms?.machines || []).length > 0 || (agents || []).some((a) => a.machineTag);
+
+// letterOf: a machine's letter on screen, the first of its name.
+export const letterOf = (name) => (name || '?').slice(0, 1).toUpperCase();
+
+// awayOf: the agent's machine is out of reach: what it shows is its last
+// known state.
+export const awayOf = (a) => a.reachable === false;
+
+// remoteOf: the agent runs on another machine (its id is <id>@<tag>).
+export const remoteOf = (a) => !!a.machineTag;
+
+// machineOf: the machine an agent runs on: its own name, or this machine's.
+export const machineOf = (a, ms) => a.machine || ms?.name || '';
+
+// awayWord: what every screen says for a machine that can't be reached:
+// the service's word (words.away), never one of the page's own.
+export const awayWord = (ms) => ms?.words?.away || '';
+
+// machineList: every machine of the workspace, this one first ({ name,
+// color, reachable, self, ... }), then the others by name.
+export function machineList(ms) {
+  if (!ms?.name) return [];
+  const others = [...(ms.machines || [])].sort((x, y) => x.name.localeCompare(y.name));
+  return [{ name: ms.name, color: ms.color || 0, reachable: true, self: true }, ...others];
+}
+
+// machineInfo: one machine by its name ({ name, color, reachable, self });
+// for a machine the list doesn't have yet, what its agents say.
+export function machineInfo(ms, agents, name) {
+  const m = machineList(ms).find((x) => x.name === name);
+  if (m) return m;
+  const a = (agents || []).find((x) => x.machine === name);
+  return { name, color: a?.machineColor || 0, reachable: !a || !awayOf(a), self: false };
+}
+
+// machineGroups: Home by machine: the agents under the machine they run on,
+// this machine first, then the others by name; each in the deck's order.
+export function machineGroups(ms, agents) {
+  const groups = new Map();
+  for (const m of machineList(ms)) groups.set(m.name, { key: `m:${m.name}`, name: m.name, machine: m, agents: [] });
+  for (const a of bySlot(agents)) {
+    const n = machineOf(a, ms);
+    if (!groups.has(n)) groups.set(n, { key: `m:${n}`, name: n, machine: machineInfo(ms, agents, n), agents: [] });
+    groups.get(n).agents.push(a);
+  }
+  return [...groups.values()].filter((g) => g.agents.length);
+}
+
+// awayMachines: the machines out of reach now, the latest to go first.
+export const awayMachines = (ms) => (ms?.machines || []).filter((m) => !m.reachable)
+  .sort((x, y) => Date.parse(y.awaySince || 0) - Date.parse(x.awaySince || 0) || x.name.localeCompare(y.name));
+
+// accountsOn: the Claude accounts a machine's agents run in now, each once,
+// by name (so a row doesn't reorder as agents come and go). None with one
+// account set up: then agents carry none.
+export function accountsOn(ms, agents, name) {
+  const names = new Set();
+  for (const a of agents || []) if (machineOf(a, ms) === name && a.account?.name) names.add(a.account.name);
+  return [...names].sort((x, y) => x.localeCompare(y));
+}
+
+// agentsOn: how many agents a machine has on the deck.
+export const agentsOn = (ms, agents, name) => (agents || []).filter((a) => machineOf(a, ms) === name).length;
+
+// fpShort: a CA fingerprint as a person compares it: its first 16 hex
+// digits in fours ("sha256:4F2A 9C17 B0E3 55D8").
+export function fpShort(fp) {
+  const hex = (fp || '').replace(/^sha256:/i, '').replace(/[^0-9A-Fa-f]/g, '').slice(0, 16).toUpperCase();
+  return hex ? `sha256:${hex.match(/.{1,4}/g).join(' ')}` : '';
+}
+
+// cameBack: the machines that were out of reach in before and are back in
+// now, with the calls that waited for them then (they went out on the
+// way back): [{ name, color, waited }].
+export function cameBack(before, now) {
+  const was = new Map((before?.machines || []).filter((m) => !m.reachable).map((m) => [m.name, m]));
+  return (now?.machines || []).filter((m) => m.reachable && was.has(m.name))
+    .map((m) => ({ name: m.name, color: m.color || 0, waited: was.get(m.name).waiting || 0 }));
+}
+
+// awayFor: how long a machine has been out of reach, short: "under a
+// minute", "12 min", "2 h 5 min", "3 days".
+export function awayFor(iso, nowMs = Date.now()) {
+  const m = Math.floor(Math.max(0, nowMs - Date.parse(iso || 0)) / 60000);
+  if (!iso || !Number.isFinite(m)) return '';
+  if (m < 1) return 'under a minute';
+  if (m < 60) return `${m} min`;
+  if (m < 48 * 60) return `${Math.floor(m / 60)} h${m % 60 ? ` ${m % 60} min` : ''}`;
+  return `${Math.floor(m / 1440)} days`;
+}

@@ -146,6 +146,7 @@ func (s *Server) WireNode() {
 		}
 		return n.Name
 	})
+	d.Color = readdeck.MachineColorFunc(n.Color)
 	d.Remote = n
 	s.nodeWired = true
 }
