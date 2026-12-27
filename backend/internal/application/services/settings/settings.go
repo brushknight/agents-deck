@@ -148,8 +148,10 @@ type StartRule struct {
 	// folder here.
 	Confirmed bool `json:"confirmed"`
 	// Unknown: the machine it names isn't in the workspace now, so it
-	// never matches.
-	Unknown bool `json:"unknown,omitempty"`
+	// never matches; Note says so in words ("home-1 is not in this
+	// workspace: this rule never matches").
+	Unknown bool   `json:"unknown,omitempty"`
+	Note    string `json:"note,omitempty"`
 }
 
 // Now is every setting as config.json and this computer have it now.
@@ -243,6 +245,9 @@ func (s *Service) startRules(r placement.Rules) []StartRule {
 		out := StartRule{Rule: "startOn", Tag: tag, Machine: m, Confirmed: true, Unknown: !slices.Contains(machines, m)}
 		if tag != "" {
 			out.Rule = "startByTag/" + tag
+		}
+		if out.Unknown {
+			out.Note = placement.NotHere(m) + ": this rule never matches"
 		}
 		if w, ok := r.Writers[tag]; ok && w.Machine != "" {
 			out.By, out.Confirmed, out.Stamp = w.Machine, w.Trusted, w.Stamp

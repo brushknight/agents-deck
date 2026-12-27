@@ -212,6 +212,9 @@ func (m *RecordsModule) rename(from []string, kept pinFile) {
 	}
 	keepName(pin, pinFile{Name: m.Name})
 	log.Printf("this machine is %s now (it was %s): its %d folders, %d links and %d map tiles moved to the new name", m.Name, kept.Name, out.Folders, out.Links, out.Spots)
+	if out.Rules > 0 {
+		log.Printf("%d placement rules now send agents to %s; the other machines show them as not confirmed until someone there runs agentctl machines start-on --confirm", out.Rules, m.Name)
+	}
 }
 
 func (a *App) wireFeed() {

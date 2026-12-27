@@ -136,15 +136,20 @@ func (k *memTrust) Save(m map[string]records.Trusted) error {
 	return nil
 }
 
-// A machine removed from the workspace takes its rules with it.
-func TestForgetMachineRules(t *testing.T) {
+// Only a person drops rules that name a machine gone from the workspace;
+// an empty list of machines drops nothing.
+func TestDropUnknownRules(t *testing.T) {
 	a := newMachine(t, "studio", "attic")
 	must(t, a.settings.SetStartOn("attic"))
 	must(t, a.settings.SetStartTag("ios", "attic"))
 	must(t, a.settings.SetStartTag("web", "studio"))
-	n, err := records.ForgetMachineRules(a.f, "attic")
-	if err != nil || n != 2 {
-		t.Fatalf("dropped %d, %v; want 2", n, err)
+	got, err := a.settings.DropUnknownRules([]string{"studio", "attic"})
+	if err != nil || len(got) != 0 {
+		t.Fatalf("all known: dropped %v, %v", got, err)
+	}
+	got, err = a.settings.DropUnknownRules([]string{"studio"})
+	if err != nil || len(got) != 2 || got[0] != "startByTag/ios" || got[1] != "startOn" {
+		t.Fatalf("dropped %v, %v; want startByTag/ios, startOn", got, err)
 	}
 	if r := a.settings.Placement(); r.Default != "" || len(r.Tags) != 1 || r.Tags["web"] != "studio" {
 		t.Errorf("rules left: %+v", r)

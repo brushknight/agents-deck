@@ -213,9 +213,7 @@ func (m *Manager) ServeLeave(w http.ResponseWriter, r *http.Request, d devices.D
 	if b.Why == leaveRemoved {
 		why = "removed this machine from the workspace"
 	}
-	// Removed, this machine's feed starts over right after: nothing on it
-	// is dropped first (OnForget would write to a feed about to go).
-	if err := m.forgetting(d.Name, why, b.Why != leaveRemoved); err != nil {
+	if err := m.forget(d.Name, why); err != nil {
 		writeErr(w, http.StatusServiceUnavailable, err.Error())
 		return
 	}
@@ -229,10 +227,10 @@ func (m *Manager) ServeLeave(w http.ResponseWriter, r *http.Request, d devices.D
 // working at once), then its entry in machines.json. An entry that can't be
 // dropped now (machines.json can't be read or written) is the error: the
 // machine no longer has any rights here, and forgetting it again clears it.
-func (m *Manager) forget(name, why string) error { return m.forgetting(name, why, true) }
-
-// forgetting is forget; hooks false skips OnForget (a feed reset follows).
-func (m *Manager) forgetting(name, why string, hooks bool) error {
+// Nothing on the shared feed changes: the placement rules that name it stay
+// (they never match while it is away, and every machine forgets it at its
+// own time); agentctl machines start-on --drop-unknown removes them.
+func (m *Manager) forget(name, why string) error {
 	_ = m.Devices.Remove(name)
 	if err := m.drop(name); err != nil {
 		m.audit(name, "remove", http.StatusInternalServerError, why+"; still in machines.json: "+err.Error())
@@ -240,9 +238,6 @@ func (m *Manager) forgetting(name, why string, hooks bool) error {
 		return fmt.Errorf("%s's certificate no longer works here, but it is still listed: %w", name, err)
 	}
 	m.forgetRemote(name)
-	if hooks && m.OnForget != nil {
-		m.OnForget(name)
-	}
 	m.audit(name, "remove", http.StatusOK, why)
 	log.Printf("node: %s %s", name, why)
 	return nil

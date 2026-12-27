@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"log"
+	"slices"
 	"strings"
 
 	"github.com/brushknight/agents-deck/backend/internal/application/services/feed"
@@ -65,11 +66,11 @@ func (s *Settings) SetOnAway(v string) error {
 	return s.feed.Do(feed.PutOp(CollSettings, SettingOnAway, v))
 }
 
-// placementRuleOps are the writes that take the machines olds out of the
-// placement rules (to "": the rule goes) or move them to another name:
-// for a rename (Rename) and a machine removed from the workspace. It
-// gives the rules' keys too.
-func placementRuleOps(f Feed, olds map[string]bool, to string) ([]feed.Op, []string, error) {
+// placementRuleOps are the writes that take the machines picked out of
+// the placement rules (to "": the rule goes) or move them to another name:
+// for a rename (Rename) and for dropping rules that name no machine of the
+// workspace (DropUnknownRules). It gives the rules' keys too.
+func placementRuleOps(f Feed, pick func(machine string) bool, to string) ([]feed.Op, []string, error) {
 	all, err := f.List(CollSettings)
 	if err != nil {
 		return nil, nil, err
@@ -78,7 +79,7 @@ func placementRuleOps(f Feed, olds map[string]bool, to string) ([]feed.Op, []str
 	var keys []string
 	for k, raw := range all {
 		var m string
-		if !isRule(k) || json.Unmarshal(raw, &m) != nil || !olds[m] {
+		if !isRule(k) || json.Unmarshal(raw, &m) != nil || !pick(m) {
 			continue
 		}
 		if to == "" {
@@ -88,17 +89,22 @@ func placementRuleOps(f Feed, olds map[string]bool, to string) ([]feed.Op, []str
 		}
 		keys = append(keys, k)
 	}
+	slices.Sort(keys)
 	return ops, keys, nil
 }
 
-// ForgetMachineRules drops the placement rules that send agents to name,
-// a machine removed from the workspace. It gives how many it dropped.
-func ForgetMachineRules(f Feed, name string) (int, error) {
-	ops, keys, err := placementRuleOps(f, map[string]bool{name: true}, "")
+// DropUnknownRules removes the placement rules that send agents to a
+// machine not in known (the workspace's machines as this one knows them),
+// and gives their keys. Only a person asks for it (agentctl machines
+// start-on --drop-unknown): a machine leaving or forgotten drops no rule,
+// since every machine forgets at its own time, and a rule naming a
+// machine that isn't there never matches anyway.
+func (s *Settings) DropUnknownRules(known []string) ([]string, error) {
+	ops, keys, err := placementRuleOps(s.feed, func(m string) bool { return !slices.Contains(known, m) }, "")
 	if err != nil || len(keys) == 0 {
-		return 0, err
+		return keys, err
 	}
-	return len(keys), f.Do(ops...)
+	return keys, s.feed.Do(ops...)
 }
 
 // ErrPlacement: a placement setting that isn't a machine's name or a tag.

@@ -40,7 +40,11 @@ type Patch struct {
 	// stamp from startRules); one written again since is skipped
 	// (agentctl machines start-on --confirm).
 	ConfirmStartRules []placement.Confirm `json:"confirmStartRules"`
-	Magic             *devices.Magic      `json:"magic"` // the whole setting
+	// DropUnknownStartRules: remove the rules that name a machine this
+	// machine doesn't know in the workspace (agentctl machines start-on
+	// --drop-unknown). Forgetting a machine never removes them by itself.
+	DropUnknownStartRules bool           `json:"dropUnknownStartRules"`
+	Magic                 *devices.Magic `json:"magic"` // the whole setting
 	// CPUGuard: the keys given change ({"hold": false}), the others stay.
 	CPUGuard json.RawMessage `json:"cpuGuard"`
 	Wifi     *struct {
@@ -86,7 +90,7 @@ func (s *Service) Patch(_ context.Context, c settingspatch.SettingsPatchCommand)
 	if len(p.ConfirmStartRules) > placement.MaxTags+1 {
 		return nil, refuse(400, "more rules to confirm than a workspace has")
 	}
-	if p.StartOn != nil || len(p.StartByTag) > 0 || len(p.ConfirmStartRules) > 0 {
+	if p.StartOn != nil || len(p.StartByTag) > 0 || len(p.ConfirmStartRules) > 0 || p.DropUnknownStartRules {
 		if err := s.checkPlacement(p); err != nil {
 			return nil, err
 		}
@@ -229,6 +233,23 @@ func (s *Service) Patch(_ context.Context, c settingspatch.SettingsPatchCommand)
 			skipped = []placement.Skipped{}
 		}
 		res["confirmed"], res["skipped"] = got, skipped
+	}
+	if p.DropUnknownStartRules {
+		var known []string
+		if s.Machines != nil {
+			known = s.Machines()
+		}
+		if len(known) == 0 { // not knowing the workspace is no reason to drop every rule
+			return nil, refuse(503, "this machine doesn't know the workspace's machines now: no rule dropped")
+		}
+		got, err := s.Placement.DropUnknownRules(known)
+		if err != nil {
+			return nil, refuse(500, err.Error())
+		}
+		if got == nil {
+			got = []string{}
+		}
+		res["dropped"] = got
 	}
 
 	if p.UsageEverySession != nil {

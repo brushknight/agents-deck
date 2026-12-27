@@ -165,6 +165,9 @@ type Machine struct {
 	Agents    int  // agents running on it now, as known here
 }
 
+// NotHere says a rule's machine isn't one of the workspace's machines.
+func NotHere(machine string) string { return machine + " is not in this workspace" }
+
 // Choice is where an agent starts and why.
 type Choice struct {
 	Machine string // "" when no machine has a folder (the start here says so)
@@ -195,7 +198,8 @@ func Choose(project string, tags []string, r Rules, ms []Machine) (Choice, error
 			self = m
 		}
 	}
-	var passed []string // preferred machines out of reach, as the reason names them
+	var unknown []string // rules naming a machine not in the workspace
+	var passed []string  // preferred machines out of reach, as the reason names them
 	pass := func(m Machine, rule string) {
 		w := m.Name + " (" + rule + ") is out of reach"
 		if !m.AwaySince.IsZero() {
@@ -209,12 +213,22 @@ func Choose(project string, tags []string, r Rules, ms []Machine) (Choice, error
 		if len(passed) > 0 {
 			why = strings.Join(passed, "; ") + ", so: " + why
 		}
+		if len(unknown) > 0 {
+			why = strings.Join(unknown, "; ") + ", so: " + why
+		}
 		return Choice{Machine: m.Name, Self: m.Self, Why: why}, nil
 	}
 	var ignored []string // rules another machine set that may not move a start away from a folder here
 	try := func(key, name, rule, why string) (Choice, bool) {
 		m, ok := byName[name]
-		if !ok || !m.Folder {
+		if !ok {
+			w := NotHere(name) + " (" + rule + ")"
+			if !slices.Contains(unknown, w) {
+				unknown = append(unknown, w)
+			}
+			return Choice{}, false
+		}
+		if !m.Folder {
 			return Choice{}, false // no such machine, or no folder there: the rule doesn't apply
 		}
 		w, has := r.writer(key)

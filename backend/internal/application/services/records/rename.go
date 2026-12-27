@@ -133,7 +133,7 @@ func rename(f Feed, from []string, new string) (Renamed, []string, error) {
 	}
 
 	// Placement rules that send agents to an old name.
-	rules, keys, err := placementRuleOps(f, olds, new)
+	rules, keys, err := placementRuleOps(f, func(m string) bool { return olds[m] }, new)
 	if err != nil {
 		return out, ruleKeys, err
 	}
