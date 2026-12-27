@@ -285,6 +285,31 @@ func (s *Service) resealOwn(sealer Sealer) (int, error) {
 	return s.repo.Reseal(fix)
 }
 
+// Legacy is the live entries in this machine's name, kept from before the
+// feed knew where entries were made, that are still unsealed and whose
+// meaning may depend on who wrote them: what OnLegacy hooks are told, as
+// it is now (nil while this machine doesn't seal). An entry written over
+// since (a tile moved, a folder taken out, a reset) is no longer one.
+func (s *Service) Legacy() ([]replica.Entry, error) {
+	x := s.seals.Load()
+	if x == nil || x.sealer == nil {
+		return nil, nil
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	legacy, err := s.repo.Legacy(x.sealer.Name())
+	if err != nil {
+		return nil, err
+	}
+	var owned []replica.Entry
+	for _, e := range legacy {
+		if !replica.AnyWriter(e) {
+			owned = append(owned, e)
+		}
+	}
+	return owned, nil
+}
+
 // OnLegacy adds a hook told, by UseSeals, the live entries in this
 // machine's name kept from before the feed knew where entries were made
 // whose meaning may depend on who wrote them (not replica.AnyWriter). They
