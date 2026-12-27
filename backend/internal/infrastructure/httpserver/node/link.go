@@ -181,7 +181,8 @@ func (m *Manager) States() []machines.State {
 }
 
 // Run keeps the links up until ctx ends: one loop per machine (started and
-// stopped as machines join and leave) and a watch on reachability.
+// stopped as machines join and leave) and a watch on reachability. It
+// returns once every loop it started has ended.
 func (m *Manager) Run(ctx context.Context) {
 	if m.Panes != nil { // no stream outlives a restart: no window stays at a viewer's size
 		if err := m.Panes.GiveBack(); err != nil {
@@ -200,6 +201,8 @@ func (m *Manager) Run(ctx context.Context) {
 	go func() { m.introLoop(ctx, tm); close(intros) }() // introduce.go
 	defer func() { <-intros }()
 	running := map[string]context.CancelFunc{}
+	var loops sync.WaitGroup
+	defer loops.Wait()
 	t := time.NewTicker(tm.watch)
 	defer t.Stop()
 	for {
@@ -209,7 +212,8 @@ func (m *Manager) Run(ctx context.Context) {
 			if running[x.Name] == nil {
 				c, cancel := context.WithCancel(ctx)
 				running[x.Name] = cancel
-				go m.dial(c, x.Name)
+				loops.Add(1)
+				go func(name string) { defer loops.Done(); m.dial(c, name) }(x.Name)
 			}
 		}
 		for name, cancel := range running {

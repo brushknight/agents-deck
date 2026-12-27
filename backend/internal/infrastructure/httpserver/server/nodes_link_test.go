@@ -178,8 +178,9 @@ func ranList(l *[]string) []string {
 
 func run(t *testing.T, d *deck) {
 	ctx, cancel := context.WithCancel(context.Background())
-	t.Cleanup(cancel)
-	go d.s.Node.Run(ctx)
+	done := make(chan struct{})
+	go func() { d.s.Node.Run(ctx); close(done) }()
+	t.Cleanup(func() { cancel(); <-done }) // its loops write no more once the test is over
 }
 
 func waitFor(t *testing.T, what string, within time.Duration, ok func() bool) {
