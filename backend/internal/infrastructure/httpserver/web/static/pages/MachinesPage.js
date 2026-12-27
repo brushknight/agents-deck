@@ -218,7 +218,7 @@ export function MachinesPage({ el }) {
     else {
       if (!tickOn) queueMicrotask(countdown); // back on the page: its code still counts down
       parts.push(blk([row('One-time code', null,
-        [CopyButton({ onCopy: () => p.copy(invite.code), cls: '', attrs: { 'data-k': 'mn-copy' }, label: 'Copy the code' }).el,
+        [CopyButton({ onCopy: () => p.copy(invite.code), size: 'sm', attrs: { 'data-k': 'mn-copy' }, label: 'Copy the code' }).el,
           btn('New code', (e) => newCode(e.currentTarget), '', { 'data-k': 'mn-new', title: 'Makes another code: this one stops working' })],
         { below: [h('span', { class: 'mncode mono' }, invite.code),
           h('span', { class: 'txt dim' }, 'works once · carries this machine\'s fingerprint, so the new machine can check it joins this one · ',
