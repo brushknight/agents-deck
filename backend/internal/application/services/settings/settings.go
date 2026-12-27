@@ -137,8 +137,8 @@ type StartRule struct {
 	Rule    string `json:"rule"`          // its register: "startOn" or "startByTag/<tag>"
 	Tag     string `json:"tag,omitempty"` // "" for startOn
 	Machine string `json:"machine"`
-	// By is the machine its stamp names: what the shared feed says, which
-	// another machine can write until entries are signed, so never proof.
+	// By is the machine its stamp names: the one that wrote it, as its seal
+	// proves. Only Confirmed makes it move a start here.
 	By    string          `json:"by,omitempty"`
 	At    int64           `json:"at,omitempty"` // when, by that stamp, Unix milliseconds
 	Stamp clock.Timestamp `json:"stamp"`        // to confirm it as shown (confirmStartRules)

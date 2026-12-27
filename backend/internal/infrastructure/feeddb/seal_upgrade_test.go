@@ -1,6 +1,6 @@
 package feeddb_test
 
-// Review proofs for the feed seals: an upgrade never seals what another
+// The feed seals: an upgrade never seals what another
 // machine forged before it, and a CA change doesn't strand old seals.
 
 import (
@@ -26,11 +26,11 @@ func unsealedYet(t *testing.T, name string) (*sealedMachine, pki.Keystore, strin
 	return &sealedMachine{machine: newMachine(t, name), ca: ca, sealer: s, trusts: map[string]string{name: string(ca.PEM)}}, ks, dir
 }
 
-// F1: an entry another machine forged in studio's name before the upgrade
+// An entry another machine forged in studio's name before the upgrade
 // (taken in unchecked by the older build) is not sealed by studio's own
 // key on its first start: it has no origin here, so it stays unsealed and
 // no machine counts it as studio's.
-func TestReviewUpgradeSealsALegacyForgery(t *testing.T) {
+func TestUpgradeSealsALegacyForgery(t *testing.T) {
 	studio, _, _ := unsealedYet(t, "studio")
 	evil, _, _ := unsealedYet(t, "evil")
 
@@ -59,11 +59,11 @@ func TestReviewUpgradeSealsALegacyForgery(t *testing.T) {
 	}
 }
 
-// F2: after the CA changes (devices reset keeps feed.db and the feed key),
+// After the CA changes (devices reset keeps feed.db and the feed key),
 // studio's earlier entries keep seals bound by the old CA. UseSeals only
 // reseals entries with no seal, so a machine that pins the new CA drops
 // all of them as forged, and they never come back.
-func TestReviewCAChangeStrandsOldSeals(t *testing.T) {
+func TestCAChangeStrandsOldSeals(t *testing.T) {
 	studio, ks, dir := unsealedYet(t, "studio")
 	studio.seal(t)
 	must(t, studio.f.Put("setting", "startOn", "studio"))

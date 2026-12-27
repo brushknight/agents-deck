@@ -46,6 +46,20 @@ func (c *actCtl) Answer(id, prompt, key string) error {
 	return nil
 }
 
+// Prompt and Type record under mu, as seen reads: the first prompt of a
+// started agent is sent from another goroutine.
+func (c *actCtl) Prompt(id, text string, interrupt bool) error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.mcpCtl.Prompt(id, text, interrupt)
+}
+
+func (c *actCtl) Type(id, text string) error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.mcpCtl.Type(id, text)
+}
+
 func (c *actCtl) Interrupt(id string) error {
 	c.mu.Lock()
 	defer c.mu.Unlock()

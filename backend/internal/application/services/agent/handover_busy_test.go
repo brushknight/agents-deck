@@ -1,6 +1,6 @@
 package agent
 
-// P9 recheck proofs (package agent).
+// The busy check runs again right before git touches the folder.
 
 import (
 	"context"
@@ -17,7 +17,7 @@ import (
 )
 
 type rcMover struct {
-	p9mover
+	fakeMover
 	mu      sync.Mutex
 	running map[string]bool // folders with a live agent
 }
@@ -32,7 +32,7 @@ func (m *rcMover) Arrive(a controller.Arriving) (string, error) {
 }
 
 type rcFiles struct {
-	p9files
+	fakeSessionFiles
 	block map[string]chan struct{} // session -> released when it may finish
 	in    map[string]chan struct{} // session -> closed when Write starts
 }
@@ -64,7 +64,7 @@ func (g *rcGit) Sync(_ context.Context, folder string, w handover.Work, _ string
 // Two handovers of different sessions into the same folder: the busy
 // check runs before the transfer, so the second one's git switch runs in
 // the folder where the first one's agent already works.
-func TestP9RecheckBusyCheckedTooEarly(t *testing.T) {
+func TestBusyCheckedTooEarly(t *testing.T) {
 	sum := strings.Repeat("a", 64)
 	sess := map[string]string{"aaaa11": "0f6c1e2a-1111-0000-0000-000000000001", "bbbb22": "0f6c1e2a-2222-0000-0000-000000000002"}
 	branch := map[string]string{"aaaa11": "first", "bbbb22": "second"}

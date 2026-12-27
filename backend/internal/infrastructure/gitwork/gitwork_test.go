@@ -176,7 +176,7 @@ func TestSyncRefusesProgramConfig(t *testing.T) {
 // A folder, a folder below it and another worktree of the repository have
 // one common folder; another repository has its own.
 func TestCommonDir(t *testing.T) {
-	p9env(t)
+	gitTestEnv(t)
 	root := t.TempDir()
 	a := filepath.Join(root, "a")
 	if err := os.MkdirAll(filepath.Join(a, "sub"), 0o700); err != nil {

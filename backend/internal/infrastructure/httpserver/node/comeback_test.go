@@ -1,7 +1,6 @@
 package node
 
-// Recheck 2 proofs (P4 #355 at 9e7d7b71), the comeback adapted to the
-// decision that keeps it but makes it loud.
+// A removed machine coming back: kept, but loud.
 
 import (
 	"encoding/json"
@@ -19,7 +18,7 @@ import (
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/filestore"
 )
 
-func rc2Setup(t *testing.T) (attic, garage, evil *Manager, studioFP string, fakePEM string, dir string) {
+func comebackSetup(t *testing.T) (attic, garage, evil *Manager, studioFP string, fakePEM string, dir string) {
 	dir = t.TempDir()
 	mgr := func(name string) *Manager {
 		d := filepath.Join(dir, name)
@@ -49,8 +48,8 @@ func rc2Setup(t *testing.T) (attic, garage, evil *Manager, studioFP string, fake
 }
 
 // A live (not removed) studio can't be pushed with Fresh set either.
-func TestRC2FreshDoesNotPushALiveName(t *testing.T) {
-	attic, _, evil, _, fakePEM, _ := rc2Setup(t)
+func TestFreshDoesNotPushALiveName(t *testing.T) {
+	attic, _, evil, _, fakePEM, _ := comebackSetup(t)
 	time.Sleep(5 * time.Millisecond)
 	r, err := evil.record("studio", fakePEM, nil, true) // claims a fresh join
 	if err != nil {
@@ -70,8 +69,8 @@ func TestRC2FreshDoesNotPushALiveName(t *testing.T) {
 // its own CA, Fresh set in its own signed record: no join code is
 // redeemed anywhere, yet attic takes the record and issues a token for
 // "studio" with evil's CA.
-func TestRC2RemoveThenReintroduceWithoutACode(t *testing.T) {
-	attic, _, evil, studioFP, fakePEM, _ := rc2Setup(t)
+func TestRemoveThenReintroduceWithoutACode(t *testing.T) {
+	attic, _, evil, studioFP, fakePEM, _ := comebackSetup(t)
 	rm, err := evil.removal("studio", studioFP)
 	if err != nil {
 		t.Fatal(err)

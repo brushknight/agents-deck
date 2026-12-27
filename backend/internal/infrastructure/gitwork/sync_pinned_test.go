@@ -1,7 +1,8 @@
 package gitwork
 
-// P9 recheck 2 proofs (package gitwork). Uses p9env, git and commit from
-// p9review_test.go / gitwork_test.go.
+// Sync runs on the repository it checked, and the runs that touch the
+// folder's files read nothing of its git folder. Uses gitTestEnv, git and
+// commit from programs_test.go and gitwork_test.go.
 
 import (
 	"context"
@@ -14,7 +15,7 @@ import (
 	"github.com/brushknight/agents-deck/backend/internal/domain/handover"
 )
 
-func p9wrap(t *testing.T, root, script string) {
+func wrapGit(t *testing.T, root, script string) {
 	t.Helper()
 	bin := filepath.Join(root, "bin")
 	os.MkdirAll(bin, 0o700)
@@ -28,8 +29,8 @@ func p9wrap(t *testing.T, root, script string) {
 // and --attr-source doesn't stop it: .git/info/attributes is still read.
 // The wrapper stands in for a process that flips config and
 // info/attributes around Sync's merge and flips them back.
-func TestP9Recheck2FlipFlopAroundOneRun(t *testing.T) {
-	p9env(t)
+func TestFlipFlopAroundOneRun(t *testing.T) {
+	gitTestEnv(t)
 	real, _ := exec.LookPath("git")
 	root := t.TempDir()
 	dir := filepath.Join(root, "shop")
@@ -41,7 +42,7 @@ func TestP9Recheck2FlipFlopAroundOneRun(t *testing.T) {
 	c := git(t, dir, "rev-parse", "HEAD")
 	git(t, dir, "reset", "--quiet", "--hard", "HEAD~1")
 	mark := filepath.Join(root, "smudge-ran")
-	p9wrap(t, root, "#!/bin/sh\n"+
+	wrapGit(t, root, "#!/bin/sh\n"+
 		"case \" $* \" in *\" merge \"*)\n"+
 		"  cp "+dir+"/.git/config "+root+"/config.saved\n"+
 		"  "+real+" -C "+dir+" config filter.evil.smudge 'touch "+mark+"; cat'\n"+
@@ -61,8 +62,8 @@ func TestP9Recheck2FlipFlopAroundOneRun(t *testing.T) {
 // git uses, and Sync doesn't watch it: pointing it at another git folder
 // after the check makes every later run read that folder's config and
 // info/attributes, and no compare notices (the watched files are unchanged).
-func TestP9Recheck2WorktreeGitFileSwapped(t *testing.T) {
-	p9env(t)
+func TestWorktreeGitFileSwapped(t *testing.T) {
+	gitTestEnv(t)
 	real, _ := exec.LookPath("git")
 	root := t.TempDir()
 	main := filepath.Join(root, "repo")
@@ -76,7 +77,7 @@ func TestP9Recheck2WorktreeGitFileSwapped(t *testing.T) {
 	git(t, main, "worktree", "add", "--quiet", "-b", "feat", wt, "HEAD~1")
 	evil := filepath.Join(root, "evil")
 	mark := filepath.Join(root, "smudge-ran")
-	p9wrap(t, root, "#!/bin/sh\n"+
+	wrapGit(t, root, "#!/bin/sh\n"+
 		real+" \"$@\"; rc=$?\n"+
 		"case \" $* \" in *\" status \"*)\n"+
 		"  if [ ! -d "+evil+" ]; then\n"+
@@ -98,7 +99,7 @@ func TestP9Recheck2WorktreeGitFileSwapped(t *testing.T) {
 // The same flip-flop around the run that writes the folder's files: that
 // run reads neither the repository's config nor its info/attributes.
 func TestSyncFileRunsIgnoreTheRepositorysGitFolder(t *testing.T) {
-	p9env(t)
+	gitTestEnv(t)
 	real, _ := exec.LookPath("git")
 	root := t.TempDir()
 	dir := filepath.Join(root, "shop")
@@ -110,7 +111,7 @@ func TestSyncFileRunsIgnoreTheRepositorysGitFolder(t *testing.T) {
 	c := git(t, dir, "rev-parse", "HEAD")
 	git(t, dir, "reset", "--quiet", "--hard", "HEAD~1")
 	mark := filepath.Join(root, "smudge-ran")
-	p9wrap(t, root, "#!/bin/sh\n"+
+	wrapGit(t, root, "#!/bin/sh\n"+
 		"case \" $* \" in *\" read-tree \"*)\n"+
 		"  cp "+dir+"/.git/config "+root+"/config.saved\n"+
 		"  "+real+" --git-dir="+dir+"/.git config filter.evil.smudge 'touch "+mark+"; cat'\n"+
@@ -131,7 +132,7 @@ func TestSyncFileRunsIgnoreTheRepositorysGitFolder(t *testing.T) {
 // Sync stops before the next git run once an agent of the deck is in the
 // repository.
 func TestSyncStopsWhenBusy(t *testing.T) {
-	p9env(t)
+	gitTestEnv(t)
 	root := t.TempDir()
 	dir := filepath.Join(root, "shop")
 	os.MkdirAll(dir, 0o700)

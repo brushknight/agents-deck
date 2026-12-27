@@ -42,7 +42,7 @@ func push(t *testing.T, m *machine, ts clock.Timestamp, val string, upto int64) 
 // A trusted rule; a forged write with its very stamp and another value,
 // then one with a copied stamp one tick later: neither keeps trust on
 // another value.
-func TestRecheck2SameOrCopiedStamp(t *testing.T) {
+func TestSameOrCopiedStamp(t *testing.T) {
 	studio := newMachine(t, "studio", "evil")
 	studio.settings.KeepTrust(&rcTrust{})
 	must(t, studio.settings.SetStartOn("attic"))
@@ -64,7 +64,7 @@ func TestRecheck2SameOrCopiedStamp(t *testing.T) {
 }
 
 // A trust file that can't be read trusts nothing; a missing one too.
-func TestRecheck2TrustFileFailsClosed(t *testing.T) {
+func TestTrustFileFailsClosed(t *testing.T) {
 	studio := newMachine(t, "studio", "evil")
 	f := &rcTrust{}
 	studio.settings.KeepTrust(f)

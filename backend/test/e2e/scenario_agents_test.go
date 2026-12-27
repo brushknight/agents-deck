@@ -64,13 +64,13 @@ func scenarioPoke(t *testing.T) {
 			t.Errorf("%s: agentctl ls:\n%s", p.from.Name, ls)
 		}
 	}
-	// attachRemote is where P11's attach goes: attach from one machine to
+	// attachRemote: attach from one machine to
 	// the other's agent, type, and see it there.
 	attachRemote(t, a, b)
 }
 
-// attachRemote is a hook for attach between machines (P11); until then it
-// does nothing.
+// attachRemote is a hook for attach between machines; it does nothing
+// yet.
 var attachRemote = func(t *testing.T, from, to *Deck) {}
 
 // agentctl new --on starts an agent on the other machine, in a folder

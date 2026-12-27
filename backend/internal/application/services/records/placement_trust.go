@@ -17,9 +17,10 @@ import (
 )
 
 // Which placement rules this machine trusts. Any machine of the workspace
-// writes the rules, and the feed can't say who really wrote an entry
-// (entries aren't signed yet: a peer can put any machine's name in a
-// stamp). So trust is kept here, never on the feed: for each rule this
+// writes the rules. Every entry is sealed, so a rule's stamp names the
+// machine that really wrote it; still, a rule another machine wrote moves
+// starts here only with this machine's own consent. So trust is kept here,
+// never on the feed: for each rule this
 // machine set, or the person here confirmed, the rule's stamp and the
 // hash of its value as they were then. A rule counts as trusted only
 // while the register on the feed still has both: a rule written again,

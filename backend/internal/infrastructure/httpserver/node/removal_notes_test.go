@@ -1,7 +1,7 @@
 package node
 
-// Recheck 3 proofs (P4 #355 at a2428457), adapted: a removal naming
-// another CA is refused. Uses rc2Setup from recheck2_test.go.
+// A removal naming another CA is refused, and notes outlive a removal.
+// Uses comebackSetup from comeback_test.go.
 
 import (
 	"encoding/json"
@@ -20,8 +20,8 @@ import (
 // removes studio naming its own fake CA, then brings "studio" back fresh
 // with that CA. Now the removal is refused (and audited), since attic
 // lists studio with another CA, and studio stays with its own.
-func TestRC3ComebackSilentWithRemovalNamingTheNewCA(t *testing.T) {
-	attic, _, evil, studioFP, fakePEM, _ := rc2Setup(t)
+func TestComebackSilentWithRemovalNamingTheNewCA(t *testing.T) {
+	attic, _, evil, studioFP, fakePEM, _ := comebackSetup(t)
 	fakeCert, err := parseCert([]byte(fakePEM))
 	if err != nil {
 		t.Fatal(err)
@@ -56,8 +56,8 @@ func TestRC3ComebackSilentWithRemovalNamingTheNewCA(t *testing.T) {
 
 // What was noted about a name stays when it is removed: a later removal
 // doesn't erase the comeback or the conflicts.
-func TestRC3NotesOutliveARemoval(t *testing.T) {
-	attic, _, evil, studioFP, fakePEM, _ := rc2Setup(t)
+func TestNotesOutliveARemoval(t *testing.T) {
+	attic, _, evil, studioFP, fakePEM, _ := comebackSetup(t)
 	time.Sleep(5 * time.Millisecond)
 	forged, err := evil.record("studio", fakePEM, nil, false)
 	if err != nil {

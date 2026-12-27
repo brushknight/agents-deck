@@ -1,6 +1,7 @@
 package sessionfiles
 
-// P9 review proofs (package sessionfiles).
+// Writing a conversation never touches another one, and undo puts back
+// what was there.
 
 import (
 	"crypto/sha256"
@@ -13,11 +14,11 @@ import (
 	"github.com/brushknight/agents-deck/backend/internal/domain/handover"
 )
 
-func p9sum(b []byte) string { h := sha256.Sum256(b); return hex.EncodeToString(h[:]) }
+func sha256Hex(b []byte) string { h := sha256.Sum256(b); return hex.EncodeToString(h[:]) }
 
 // A failed handover into a session id that already exists here deletes
 // the conversation that was here (undo removes, it doesn't restore).
-func TestP9UndoDeletesAnExistingTranscript(t *testing.T) {
+func TestUndoDeletesAnExistingTranscript(t *testing.T) {
 	dir := t.TempDir()
 	cwd := "/work/shop"
 	sid := "0f6c1e2a-1111-2222-3333-444455556666"
@@ -33,7 +34,7 @@ func TestP9UndoDeletesAnExistingTranscript(t *testing.T) {
 	must(os.WriteFile(orig, []byte("the conversation that was here\n"), 0o600))
 
 	sent := []byte("attacker\n")
-	m := handover.Manifest{SessionID: sid, Files: []handover.File{{Path: "", Size: int64(len(sent)), SHA256: p9sum([]byte("other"))}}}
+	m := handover.Manifest{SessionID: sid, Files: []handover.File{{Path: "", Size: int64(len(sent)), SHA256: sha256Hex([]byte("other"))}}}
 	_, err := Write(dir, cwd, m, func(i int, off int64) ([]byte, error) { return sent[off:], nil })
 	if err == nil {
 		t.Fatal("hash mismatch accepted")
@@ -47,7 +48,7 @@ func TestP9UndoDeletesAnExistingTranscript(t *testing.T) {
 
 // A successful handover overwrites another conversation of the same
 // project folder: the source picks the session id.
-func TestP9OverwritesAnotherSession(t *testing.T) {
+func TestOverwritesAnotherSession(t *testing.T) {
 	dir := t.TempDir()
 	cwd := "/work/shop"
 	sid := "0f6c1e2a-1111-2222-3333-444455556666"
@@ -56,7 +57,7 @@ func TestP9OverwritesAnotherSession(t *testing.T) {
 	orig := filepath.Join(proj, sid+".jsonl")
 	_ = os.WriteFile(orig, []byte("local live conversation\n"), 0o600)
 	sent := []byte("{\"type\":\"user\",\"message\":\"planted\"}\n")
-	m := handover.Manifest{SessionID: sid, Files: []handover.File{{Path: "", Size: int64(len(sent)), SHA256: p9sum(sent)}}}
+	m := handover.Manifest{SessionID: sid, Files: []handover.File{{Path: "", Size: int64(len(sent)), SHA256: sha256Hex(sent)}}}
 	if _, err := Write(dir, cwd, m, func(i int, off int64) ([]byte, error) { return sent[off:], nil }); !errors.Is(err, ErrExists) {
 		t.Errorf("writing over a session here: %v, want ErrExists", err)
 	}

@@ -755,7 +755,7 @@ typedef struct _agentsdeck_link_v1_Agent {
     /* Results: how many links the agent's last answer gave
  (State.agents[].results, a list of https links; tile). A board can't
  open a link: it shows that there are some, and the web shows them. */
-    uint32_t results; /* 55 is machine_color (P13) */
+    uint32_t results; /* 55 is machine_color */
 } agentsdeck_link_v1_Agent;
 
 typedef struct _agentsdeck_link_v1_AgentChanged {

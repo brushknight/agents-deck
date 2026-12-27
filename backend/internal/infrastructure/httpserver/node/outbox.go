@@ -1,8 +1,8 @@
 package node
 
 // The outbox: calls for another machine wait on disk until it is reachable,
-// then go out in order, one key each. Grigorii (decided): everything is sent,
-// no review step. The receiving machine remembers each key it ran, so a call
+// then go out in order, one key each. Everything is sent, with no review
+// step. The receiving machine remembers each key it ran, so a call
 // sent twice (the connection dropped before the answer came back) runs once,
 // and the second time gets the first answer. Which calls may wait here is
 // the away rule's to say (domain/machine.MayWait); a call waits 24 h at most

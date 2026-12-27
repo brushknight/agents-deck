@@ -1,6 +1,6 @@
 package feeddb_test
 
-// Recheck 3 proof (#365 at b6156465). Package feeddb_test.
+// A name forged before the upgrade to seals.
 
 import (
 	"testing"
@@ -8,9 +8,9 @@ import (
 	"github.com/brushknight/agents-deck/backend/internal/application/services/feed"
 )
 
-// Recheck 3: an AnyWriter key (project name) forged before the upgrade is
+// An AnyWriter key (project name) forged before the upgrade is
 // adopted; it carries no writer-dependent meaning, so attribution alone.
-func TestRC3AdoptedAnyWriterOnlyAttribution(t *testing.T) {
+func TestAdoptedAnyWriterOnlyAttribution(t *testing.T) {
 	studio, _, _ := unsealedYet(t, "studio")
 	evil, _, _ := unsealedYet(t, "evil")
 	must(t, evil.f.Put("setting", "startTag/gpu", "evil"))
