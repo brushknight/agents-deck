@@ -25,6 +25,11 @@ export const machineOf = (a, ms) => a.machine || ms?.name || '';
 // the service's word (words.away), never one of the page's own.
 export const awayWord = (ms) => ms?.words?.away || '';
 
+// inWorkspace: this machine is in a workspace with others: it knows other
+// machines, or some are still joining it. Then it has a workspace to leave
+// rather than one to join.
+export const inWorkspace = (ms) => (ms?.machines || []).length > 0 || (ms?.members || []).length > 0;
+
 // machineList: every machine of the workspace, this one first ({ name,
 // color, reachable, self, ... }), then the others by name.
 export function machineList(ms) {

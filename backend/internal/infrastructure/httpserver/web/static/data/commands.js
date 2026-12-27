@@ -54,6 +54,8 @@ export const machinesInvite = () => api('POST', '/admin/v1/machines/invite', {})
 // machinesCheck: the machine at address made this code (its CA matches); the code isn't sent.
 export const machinesCheck = (address, code) => api('POST', '/admin/v1/machines/check', { address, code });
 export const machinesJoin = (address, code) => api('POST', '/admin/v1/machines/join', { address, code });
+// machinesLeave: this machine leaves its workspace; the others are told and forget it.
+export const machinesLeave = () => api('POST', '/admin/v1/machines/leave', {});
 
 // ---- settings, accounts, projects
 
