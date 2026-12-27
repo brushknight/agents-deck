@@ -186,9 +186,26 @@ func (p *Positions) save(raw []byte) error {
 		ids = fixed(p.ids)
 	}
 	next := map[string]agentmap.Spot{}
+	var now IDs // the machines as they are now, read once if needed
 	for id, s := range d.Agents {
 		if g, ok := ids.Global(id); ok {
 			next[g] = s
+			continue
+		}
+		// Another machine's agent this map couldn't name when it was read
+		// (the machines weren't known yet, as at start): named with the
+		// machines as they are now, so its first spot is saved like a
+		// local tile's, rather than laid out again on every read. A spot
+		// already saved for it stays: the next read shows that one.
+		if now == nil {
+			now = fixed(p.ids)
+		}
+		if g, ok := now.Global(id); ok {
+			if old, saved := p.base[g]; saved {
+				next[g] = old
+			} else {
+				next[g] = s
+			}
 		}
 	}
 	var ops []feed.Op
