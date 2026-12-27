@@ -14,6 +14,7 @@ import (
 
 	"github.com/brushknight/agents-deck/backend/internal/domain/access"
 	"github.com/brushknight/agents-deck/backend/internal/domain/workspace"
+	"github.com/brushknight/agents-deck/backend/internal/infrastructure/httpserver/node"
 )
 
 // trio links studio, attic and garage: attic joins studio, garage joins
@@ -92,6 +93,17 @@ func left(d *deck) bool { return len(d.s.Node.List()) == 0 && memberNames(d) == 
 // cutOff puts y out of reach both ways: the others reach it, and it
 // reaches them, only through relays, which go down now. back brings them
 // up again on the same addresses.
+//
+// Every address one machine keeps for another must lead through a relay,
+// or the heartbeat's fallback reaches the other anyway: its Address and
+// Known (SetAddress), and also what it announced, which SetAddress keeps.
+// garage holds studio's direct address as announced from its
+// introduction, and studio's hellos carry none to replace it. So each
+// machine announces its relay while the relays are up, and cutOff waits
+// until every side holds only relay addresses before the relays go down,
+// then until every side sees the other out of reach. A write under way
+// that puts another address back (a hello that answered at the old one)
+// is undone by setting the addresses again.
 func cutOff(t *testing.T, y *deck, others ...*deck) (back func()) {
 	t.Helper()
 	in := newRelay(t, y.addr)
@@ -99,27 +111,64 @@ func cutOff(t *testing.T, y *deck, others ...*deck) (back func()) {
 	for _, o := range others {
 		outs = append(outs, newRelay(t, o.addr))
 	}
+	inAddr := in.addr
+	var outAddrs []string
+	for _, r := range outs {
+		outAddrs = append(outAddrs, r.addr)
+	}
+	announced := map[*deck]*[]string{y: y.announcing.Swap(&[]string{inAddr})}
+	for i, o := range others {
+		announced[o] = o.announcing.Swap(&[]string{outAddrs[i]})
+	}
 	set := func() {
 		for i, o := range others {
-			if err := o.s.Node.SetAddress(y.s.Node.Name, in.addr); err != nil {
+			if err := o.s.Node.SetAddress(y.s.Node.Name, inAddr); err != nil {
 				t.Fatal(err)
 			}
-			if err := y.s.Node.SetAddress(o.s.Node.Name, outs[i].addr); err != nil {
+			if err := y.s.Node.SetAddress(o.s.Node.Name, outAddrs[i]); err != nil {
 				t.Fatal(err)
 			}
 		}
 	}
+	// only: d reaches name at addr alone, announced included.
+	only := func(d *deck, name, addr string) bool {
+		x, ok := d.s.Node.Get(name)
+		return ok && x.Address == addr && len(x.Known) == 1 && x.Known[0] == addr &&
+			(len(x.Announced) == 0 || len(x.Announced) == 1 && x.Announced[0] == addr)
+	}
+	allOnly := func() bool {
+		ok := true
+		for i, o := range others {
+			if !only(o, y.s.Node.Name, inAddr) || !only(y, o.s.Node.Name, outAddrs[i]) {
+				ok = false
+			}
+		}
+		if !ok {
+			set() // a write under way put another address back
+		}
+		return ok
+	}
 	set()
-	time.Sleep(500 * time.Millisecond) // a hello under way may still note the old address
-	set()
-	inAddr := in.addr
-	var outAddrs []string
+	waitFor(t, y.s.Node.Name+"'s links on relay addresses only", 10*time.Second, allOnly)
 	in.down()
 	for _, r := range outs {
-		outAddrs = append(outAddrs, r.addr)
 		r.down()
 	}
+	waitFor(t, y.s.Node.Name+" cut off both ways", node.AwayAfter+10*time.Second, func() bool {
+		if !allOnly() {
+			return false
+		}
+		for _, o := range others {
+			if reachable(o, y.s.Node.Name) || reachable(y, o.s.Node.Name) {
+				return false
+			}
+		}
+		return true
+	})
 	return func() {
+		for d, a := range announced {
+			d.announcing.Store(a)
+		}
 		in.up(t, inAddr)
 		for i, r := range outs {
 			r.up(t, outAddrs[i])
