@@ -81,7 +81,7 @@ func newNode(r *runner, srv *server.Server, d NodeDeps, ca *pki.CA, port string)
 		srv.Node.WireFeed()
 		srv.WireNode()
 		startLAN(r, srv.Node, d, port) // lan.go
-		r.run("machines", func(ctx context.Context) { srv.RunNode(ctx); <-ctx.Done() })
+		r.run("machines", func(ctx context.Context) { <-srv.RunNode(ctx) })
 	}
 	return nil
 }

@@ -10,6 +10,7 @@ import (
 	"errors"
 	"net/http"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/brushknight/agents-deck/backend/internal/application/bus"
@@ -90,7 +91,8 @@ func (s *Server) ServeNode(w http.ResponseWriter, r *http.Request, d devices.Dev
 // (re-indexed on every change), theirs come into the snapshot every screen
 // reads, and a machine's state changing redraws the screens. Both come from
 // the deck's notifier. It wires first, unless WireNode already did.
-func (s *Server) RunNode(ctx context.Context) {
+// The channel closes once both loops have ended.
+func (s *Server) RunNode(ctx context.Context) <-chan struct{} {
 	if !s.nodeWired {
 		s.WireNode()
 	}
@@ -98,7 +100,10 @@ func (s *Server) RunNode(ctx context.Context) {
 	events := s.Notifier()
 	changes, stop := notifier.Subscribe(events, notifier.Deck)
 	machines, unsub := notifier.Subscribe(events, notifier.Machines)
+	var loops sync.WaitGroup
+	loops.Add(2)
 	go func() {
+		defer loops.Done()
 		defer stop()
 		defer unsub()
 		n.ReindexLocal()
@@ -120,7 +125,10 @@ func (s *Server) RunNode(ctx context.Context) {
 			}
 		}
 	}()
-	go n.Run(ctx)
+	go func() { defer loops.Done(); n.Run(ctx) }()
+	done := make(chan struct{})
+	go func() { loops.Wait(); close(done) }()
+	return done
 }
 
 // tellMachines has the node publish its events on the deck's notifier (the
