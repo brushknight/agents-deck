@@ -898,9 +898,9 @@ with). A record from a machine it isn't linked with yet is skipped, and comes ag
 changes the CA of a name the list holds: one that names another CA is refused, whoever signed it and
 whether or not this machine is linked with that name, and the record kept first stays. An introduction
 so refused gets `409`; in a list sent over, the record is skipped. Either way the audit log says so
-(`"action": "member-conflict"`, at most once every 10 minutes for each name and writer). Only a
-removed name comes back with another CA, through a join with a code (a fresh record, see "Removal and
-leaving"). A record dated more than 5 minutes ahead of this machine's clock is refused too. For one
+(`"action": "member-conflict"`, at most once every 10 minutes for each name and writer), and the
+machines list shows the newest three for each name. Only a removed name comes back with another CA,
+with a record marked fresh (see "Removal and leaving"). A record dated more than 5 minutes ahead of this machine's clock is refused too. For one
 name and CA, the member's own record wins over anyone else's (but not over a newer record from a join
 with a code), and otherwise the later record wins; a removal wins over every older record (see
 "Removal and leaving"). A brand-new name may be introduced by any member with `admin` scope. The list
@@ -911,7 +911,11 @@ member; it gives no access: only a node certificate does, from a join with a cod
 `agentctl machines` shows members this machine isn't linked with yet:
 `joining (introduced by attic)` while it holds a token for one, `introduced by attic, joins when it can
 reach this machine` while one holds a token for it, and `member, not linked here yet` otherwise
-(`GET /local/machines` `"members"`).
+(`GET /local/machines` `"members"`). Under the list it says what this machine saw about a member's CA:
+`studio came back with another CA, introduced by evil (10:31)`, and `studio: evil sent a record with
+another CA for it, refused (10:31)`; the rows have them as `"returned": {"by", "caFingerprint",
+"wasCA", "at"}` and `"conflicts": [{"by", "caFingerprint", "at"}]` (kept in `members.json` with the
+list).
 
 **Removal and leaving.** Removing a machine X on member W writes a removal into W's member list: a
 record `{"name", "caFingerprint", "removed": true, "addedBy", "added", "sig"}` naming X and the CA it
@@ -947,8 +951,13 @@ record:
 with, and forgets them; the members pass it on with the list, so one out of reach hears it from the
 others. A machine that left answers members that still try to reach it with its own removal (step 5).
 
-A removed name comes back only with a fresh join: a join with a code writes a new record marked
-`"fresh": true`, newer than the removal, so it wins on every member. A newer record without the mark
+A removed name comes back only with a fresh record: a join with a code writes a new record marked
+`"fresh": true`, newer than the removal, so it wins on every member. "Fresh" is the word of the member
+that wrote the record, not proof of a code: no member can check that a code was redeemed, and any
+member with `admin` scope may write one. So a fresh record may bring a name back with another CA than
+the one it was removed with (a machine set up again joins so). Each member that takes such a record
+says so in the audit log (`"action": "member-returned-other-ca"`, naming the member that wrote it) and
+in `agentctl machines` until the name is removed again. A newer record without the mark
 (say, one a member wrote when it introduced X after a token join) loses to the removal. X's own record
 doesn't replace a newer fresh one (its clock may be behind), and X takes the clock of the member it
 joined from a hello before it writes its own record. Each member

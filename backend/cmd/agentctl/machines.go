@@ -160,7 +160,37 @@ func machinesList() error {
 	for _, m := range r.Members {
 		fmt.Fprintf(tw, "%s\t%s\t\t\t\n", m.Name, memberStatus(m))
 	}
-	return tw.Flush()
+	if err := tw.Flush(); err != nil {
+		return err
+	}
+	for _, m := range r.Machines {
+		printNote(m.Name, m.MemberNote)
+	}
+	for _, m := range r.Members {
+		printNote(m.Name, m.MemberNote)
+	}
+	return nil
+}
+
+// printNote prints what this machine noted about a member's CA: it came
+// back with another one after it was removed, or records naming another
+// one were refused.
+func printNote(name string, n node.MemberNote) {
+	if r := n.Returned; r != nil {
+		fmt.Printf("%s came back with another CA, introduced by %s (%s)\n", name, r.By, noteWhen(r.At))
+	}
+	for _, c := range n.Conflicts {
+		fmt.Printf("%s: %s sent a record with another CA for it, refused (%s)\n", name, c.By, noteWhen(c.At))
+	}
+}
+
+// noteWhen is a note's time, local, with the day when it isn't today.
+func noteWhen(t time.Time) string {
+	t = t.Local()
+	if t.Format("2006-01-02") != time.Now().Format("2006-01-02") {
+		return t.Format("Jan 2 15:04")
+	}
+	return t.Format("15:04")
 }
 
 // memberStatus is the STATUS column for a member this machine isn't linked
