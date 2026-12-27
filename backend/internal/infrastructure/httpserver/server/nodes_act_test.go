@@ -65,12 +65,22 @@ func (c *actCtl) seen() (answers []string, prompts []string, interrupts int) {
 // actPair: studio (a) acts on attic's (b) agent k3f9a2, waiting on p1.
 func actPair(t *testing.T) (a, b *deck, ra, rb *relay, ctl *actCtl) {
 	t.Helper()
+	return actPairWith(t, nil)
+}
+
+// actPairWith is actPair with setup run on both decks before either node
+// runs: the read model's sources are set before anything reads them.
+func actPairWith(t *testing.T, setup func(a, b *deck)) (a, b *deck, ra, rb *relay, ctl *actCtl) {
+	t.Helper()
 	fast(t)
 	a, b, ra, rb, _ = pair(t)
 	a.s.Node.Exec, b.s.Node.Exec = nil, nil // the real one (RunNode)
 	ctl = &actCtl{mcpCtl: mcpCtl{st: b.s.Store}, question: "p1"}
 	b.s.Ctl = ctl
 	b.s.Store.Add(&sessions.Entry{A: model.Agent{ID: "k3f9a2", Title: "shop api", Tool: "claude", Status: model.Idle}})
+	if setup != nil {
+		setup(a, b)
+	}
 	runNode(t, a)
 	runNode(t, b)
 	waitFor(t, "both online", 2*time.Second, func() bool { return reachable(a, "attic") && reachable(b, "studio") })
