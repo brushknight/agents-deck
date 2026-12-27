@@ -237,12 +237,49 @@ func TestFeedCAsNoneForADisputedName(t *testing.T) {
 	if n := strings.Count(string(b), `"feed-unknown"`); n != 1 {
 		t.Errorf("feed-unknown audit lines: %d, want 1", n)
 	}
-	// Linked: its pinned CA counts again.
+	// Kept over a restart (members.json), and shown.
+	again := &Manager{Name: "attic", CA: attic.CA, Path: attic.Path}
+	again.Dir = attic.Dir
+	if _, ok := again.feedCAs()["studio"]; ok || again.Notes()["studio"].Disputed == nil {
+		t.Fatal("the dispute is lost on restart")
+	}
+	// Linked: its pinned CA counts again, and the dispute goes.
 	if err := attic.put(Machine{Name: "studio", CA: string(studio.CA.PEM), CAFingerprint: studio.CA.Fingerprint()}); err != nil {
 		t.Fatal(err)
 	}
 	if attic.feedCAs()["studio"] != string(studio.CA.PEM) {
 		t.Error("studio linked: its pinned CA isn't used")
+	}
+	if attic.Notes()["studio"].Disputed != nil {
+		t.Error("studio linked: still disputed")
+	}
+}
+
+// A dispute goes when the name is removed here.
+func TestFeedDisputeGoesWithARemoval(t *testing.T) {
+	attic, garage, evil, studio := sealedNamed(t, "attic"), sealedNamed(t, "garage"), sealedNamed(t, "evil"), sealedNamed(t, "studio")
+	fake := sealedNamed(t, "studio")
+	for _, x := range []*Manager{garage, evil} {
+		if err := attic.put(Machine{Name: x.Name, CA: string(x.CA.PEM), CAFingerprint: x.CA.Fingerprint()}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	r, _ := garage.record("studio", string(studio.CA.PEM), nil, false)
+	fr, _ := evil.record("studio", string(fake.CA.PEM), nil, false)
+	_, _ = attic.takeMember(r)
+	_, _ = attic.takeMember(fr)
+	if attic.Notes()["studio"].Disputed == nil {
+		t.Fatal("setup: not disputed")
+	}
+	rm, err := attic.removal("studio", studio.CA.Fingerprint())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ok, err := attic.takeMember(rm); !ok || err != nil {
+		t.Fatalf("attic's removal of studio: %v %v", ok, err)
+	}
+	if _, ok := attic.Notes()["studio"]; ok {
+		t.Error("removed: the dispute is still noted")
 	}
 }
 

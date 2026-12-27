@@ -60,17 +60,18 @@ const membersFile = "members.json"
 type workspaceState struct {
 	wmu     sync.Mutex
 	members map[string]workspace.Member // nil: not read yet
+	// notes: what this machine saw about the listed names, kept in
+	// members.json with them (MemberNote); nil: not read yet.
+	notes map[string]MemberNote
 	// conflictAt: when a record refused for another CA was last audited,
 	// by name and writer (memberConflict).
 	conflictAt map[string]time.Time
-	// disputedCA: names offered with two CAs, not linked here (disputed);
 	// refetchAt: when a record last had the feed asked for again, by name
 	// (take).
-	disputedCA map[string]bool
-	refetchAt  map[string]time.Time
-	sent       map[string]membersSent // machine → what this machine last sent it
-	intros     *introFile             // nil: not read yet (introduce.go)
-	wake       chan struct{}          // a new token to use (introduce.go)
+	refetchAt map[string]time.Time
+	sent      map[string]membersSent // machine → what this machine last sent it
+	intros    *introFile             // nil: not read yet (introduce.go)
+	wake      chan struct{}          // a new token to use (introduce.go)
 	// removing: applyRemovals runs (removal.go).
 	removing sync.Mutex
 	// OnLeft runs when this machine leaves the workspace or is removed
@@ -100,6 +101,7 @@ func (m *Manager) loadMembers() map[string]workspace.Member {
 	}
 	var f struct {
 		Members map[string]workspace.Member `json:"members"`
+		Notes   map[string]MemberNote       `json:"notes"`
 	}
 	err := filestore.ReadJSONKeep(filepath.Join(m.stateDir(), membersFile), &f)
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
@@ -108,13 +110,23 @@ func (m *Manager) loadMembers() map[string]workspace.Member {
 	if f.Members == nil {
 		f.Members = map[string]workspace.Member{}
 	}
-	m.members = f.Members
+	if f.Notes == nil {
+		f.Notes = map[string]MemberNote{}
+	}
+	m.members, m.notes = f.Members, f.Notes
 	return m.members
 }
 
-// saveMembers writes members.json whole. wmu held.
+// saveMembers writes members.json whole, with the notes of the names it
+// lists (a note for a name no longer listed goes). wmu held.
 func (m *Manager) saveMembers() error {
-	b, err := json.MarshalIndent(map[string]any{"members": m.members}, "", "  ")
+	m.loadMembers()
+	for name, n := range m.notes {
+		if _, ok := m.members[name]; !ok || n.empty() {
+			delete(m.notes, name)
+		}
+	}
+	b, err := json.MarshalIndent(map[string]any{"members": m.members, "notes": m.notes}, "", "  ")
 	if err != nil {
 		return err
 	}
@@ -285,6 +297,9 @@ func (m *Manager) merge(r workspace.Member, pinned string, linked map[string]boo
 	if err != nil || !changed {
 		return false, false, err
 	}
+	if had && have.Removed && have.CAFingerprint != r.CAFingerprint {
+		m.returnedOtherCA(r, have)
+	}
 	if err := m.saveMembers(); err != nil {
 		log.Printf("node: %s not saved: %v", membersFile, briefErr(err))
 	}
@@ -313,19 +328,44 @@ const RefetchEvery = 5 * time.Minute
 // disputed marks a name this machine isn't linked with as offered with
 // another CA than its record's (a member-conflict): the shared feed takes
 // no CA from its record from then on (memberCAs), so what is written in
-// its name is left out until it is linked here. Kept until this service
-// stops. Called under wmu.
+// its name is left out until it is linked here. Kept in members.json
+// with the name: only linking with it (undispute) or removing it clears
+// it. Called under wmu.
 func (m *Manager) disputed(name string) {
-	if m.disputedCA[name] {
+	m.loadMembers()
+	if _, ok := m.members[name]; !ok {
 		return
 	}
-	if m.disputedCA == nil || len(m.disputedCA) >= 4*workspace.MaxMembers {
-		m.disputedCA = map[string]bool{}
+	n := m.notes[name]
+	if n.Disputed != nil {
+		return
 	}
-	m.disputedCA[name] = true
+	at := m.clock().UTC()
+	n.Disputed = &at
+	m.notes[name] = n
+	if err := m.saveMembers(); err != nil {
+		log.Printf("node: %s not saved: %v", membersFile, briefErr(err))
+	}
 	detail := name + " was offered with two CAs: the shared feed leaves out what is written in its name until it is linked here"
 	m.audit(name, "feed-unknown", http.StatusConflict, detail)
 	log.Printf("node: %s", detail)
+}
+
+// undispute clears a name's dispute: this machine is linked with it now,
+// and checks it against the CA it pinned.
+func (m *Manager) undispute(name string) {
+	m.wmu.Lock()
+	defer m.wmu.Unlock()
+	m.loadMembers()
+	n, ok := m.notes[name]
+	if !ok || n.Disputed == nil {
+		return
+	}
+	n.Disputed = nil
+	m.notes[name] = n
+	if err := m.saveMembers(); err != nil {
+		log.Printf("node: %s not saved: %v", membersFile, briefErr(err))
+	}
 }
 
 // memberCAs is the CA in each live member record, by name, but for the
@@ -336,11 +376,102 @@ func (m *Manager) memberCAs() map[string]string {
 	defer m.wmu.Unlock()
 	out := map[string]string{}
 	for _, r := range workspace.Live(m.loadMembers()) {
-		if !m.disputedCA[r.Name] {
+		if m.notes[r.Name].Disputed == nil {
 			out[r.Name] = r.CA
 		}
 	}
 	return out
+}
+
+// MemberNote is what this machine saw about a listed name, beyond its
+// record: shown by agentctl machines (GET /local/machines).
+type MemberNote struct {
+	// Returned: the name, removed, came back with another CA than the one
+	// it was removed with, on its introducer's word (a record marked
+	// fresh). Kept until it is removed again.
+	Returned *Returned `json:"returned,omitempty"`
+	// Conflicts: records refused for naming another CA than the listed
+	// one (member-conflict), the newest last, at most maxConflictNotes.
+	Conflicts []Conflict `json:"conflicts,omitempty"`
+	// Disputed: since when the name, not linked here, was offered with
+	// another CA than its record's: the shared feed takes no CA from its
+	// record (memberCAs). Kept until this machine links with it or it is
+	// removed.
+	Disputed *time.Time `json:"disputed,omitempty"`
+}
+
+func (n MemberNote) empty() bool {
+	return n.Returned == nil && len(n.Conflicts) == 0 && n.Disputed == nil
+}
+
+// Returned: a removed name came back with another CA.
+type Returned struct {
+	By            string    `json:"by"`            // the machine whose record brought it back
+	CAFingerprint string    `json:"caFingerprint"` // the CA it came back with
+	WasCA         string    `json:"wasCA"`         // the CA fingerprint it was removed with
+	At            time.Time `json:"at"`
+}
+
+// Conflict: a record refused for naming another CA than the listed one.
+type Conflict struct {
+	By            string    `json:"by"`            // the machine that wrote the record
+	CAFingerprint string    `json:"caFingerprint"` // the CA it named
+	At            time.Time `json:"at"`            // when it was last refused
+}
+
+// maxConflictNotes: the conflicts kept for each name.
+const maxConflictNotes = 3
+
+// Notes is the notes on the listed names, by name.
+func (m *Manager) Notes() map[string]MemberNote {
+	m.wmu.Lock()
+	defer m.wmu.Unlock()
+	m.loadMembers()
+	out := make(map[string]MemberNote, len(m.notes))
+	for k, n := range m.notes {
+		out[k] = MemberNote{Returned: n.Returned, Conflicts: slices.Clone(n.Conflicts), Disputed: n.Disputed}
+	}
+	return out
+}
+
+// returnedOtherCA notes and audits a removed name coming back with another
+// CA than the one it was removed with (member-returned-other-ca). "Fresh"
+// is the introducer's word: no join code is redeemed here. wmu held.
+func (m *Manager) returnedOtherCA(r, removal workspace.Member) {
+	m.loadMembers()
+	n := m.notes[r.Name]
+	n.Returned = &Returned{By: r.AddedBy, CAFingerprint: r.CAFingerprint, WasCA: removal.CAFingerprint, At: m.clock().UTC()}
+	m.notes[r.Name] = n
+	detail := r.Name + " came back with another CA than it was removed with, introduced by " + r.AddedBy
+	m.audit(r.AddedBy, "member-returned-other-ca", http.StatusOK, detail)
+	log.Printf("node: %s", detail)
+}
+
+// clearNote drops what was noted about a name (removed again). wmu held.
+func (m *Manager) clearNote(name string) {
+	m.loadMembers()
+	delete(m.notes, name)
+}
+
+// noteConflict keeps a refused record's writer and CA in its name's notes
+// (the newest maxConflictNotes), saved with the list. wmu held.
+func (m *Manager) noteConflict(r workspace.Member, now time.Time) {
+	m.loadMembers()
+	if _, ok := m.members[r.Name]; !ok {
+		return
+	}
+	n := m.notes[r.Name]
+	n.Conflicts = slices.DeleteFunc(n.Conflicts, func(c Conflict) bool {
+		return c.By == r.AddedBy && c.CAFingerprint == r.CAFingerprint
+	})
+	n.Conflicts = append(n.Conflicts, Conflict{By: r.AddedBy, CAFingerprint: r.CAFingerprint, At: now.UTC()})
+	if len(n.Conflicts) > maxConflictNotes {
+		n.Conflicts = n.Conflicts[len(n.Conflicts)-maxConflictNotes:]
+	}
+	m.notes[r.Name] = n
+	if err := m.saveMembers(); err != nil {
+		log.Printf("node: %s not saved: %v", membersFile, briefErr(err))
+	}
 }
 
 // takeRemoval merges a removal whose signature was checked.
@@ -357,6 +488,7 @@ func (m *Manager) takeRemoval(r workspace.Member) (bool, error) {
 	m.wmu.Lock()
 	changed, err := workspace.Merge(m.loadMembers(), r, "")
 	if changed {
+		m.clearNote(r.Name) // removed: what was noted about it goes
 		if err := m.saveMembers(); err != nil {
 			log.Printf("node: %s not saved: %v", membersFile, briefErr(err))
 		}
@@ -384,6 +516,7 @@ const ConflictAuditEvery = 10 * time.Minute
 func (m *Manager) memberConflict(r workspace.Member) {
 	key := r.Name + "\x00" + r.AddedBy
 	now := m.clock()
+	m.noteConflict(r, now)
 	if last, ok := m.conflictAt[key]; ok && now.Sub(last) < ConflictAuditEvery {
 		return
 	}
@@ -444,7 +577,7 @@ func (m *Manager) clearMembers() {
 	m.wmu.Lock()
 	defer m.wmu.Unlock()
 	self, removed := m.loadMembers()[m.Name]
-	m.members, m.sent = map[string]workspace.Member{}, nil
+	m.members, m.sent, m.notes = map[string]workspace.Member{}, nil, map[string]MemberNote{}
 	if removed && self.Removed {
 		m.members[m.Name] = self
 		if err := m.saveMembers(); err == nil {
@@ -460,7 +593,7 @@ func (m *Manager) wipeMembers() {
 	m.wmu.Lock()
 	defer m.wmu.Unlock()
 	m.forgetLeftCAs()
-	m.members, m.sent = map[string]workspace.Member{}, nil
+	m.members, m.sent, m.notes = map[string]workspace.Member{}, nil, map[string]MemberNote{}
 	_ = os.Remove(filepath.Join(m.stateDir(), membersFile))
 }
 

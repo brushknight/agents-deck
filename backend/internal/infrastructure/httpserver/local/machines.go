@@ -21,6 +21,7 @@ type MachineRow struct {
 	Joined   time.Time `json:"joined"`
 	LastSeen time.Time `json:"lastSeen,omitzero"` // its last request here
 	Scope    string    `json:"scope"`             // what it may do here
+	node.MemberNote
 }
 
 // MemberRow is a member of the workspace this machine isn't linked with
@@ -33,6 +34,10 @@ type MemberRow struct {
 	State   string `json:"state"`
 	By      string `json:"by,omitempty"`      // who introduced it ("joining", "expected")
 	AddedBy string `json:"addedBy,omitempty"` // whose record this machine holds
+	// Returned: it came back with another CA after it was removed, on
+	// its introducer's word; Conflicts: records refused for naming another
+	// CA for it (node.MemberNote).
+	node.MemberNote
 }
 
 // OutboxRow is one machine's part of GET /local/outbox: its waiting calls,
@@ -64,8 +69,9 @@ func machinesRoutes(mux *http.ServeMux, deps func() Deps) {
 		for _, st := range d.Node.States() {
 			states[st.Name] = st
 		}
+		notes := d.Node.Notes()
 		for _, x := range d.Node.List() {
-			row := MachineRow{State: states[x.Name], Address: x.Address, Joined: x.Joined, LastSeen: d.Node.LastSeen(x.Name)}
+			row := MachineRow{State: states[x.Name], Address: x.Address, Joined: x.Joined, LastSeen: d.Node.LastSeen(x.Name), MemberNote: notes[x.Name]}
 			row.Name = x.Name
 			if dev, ok := d.Devices.Get(x.Name); ok {
 				row.Scope = string(dev.Scope)
@@ -194,8 +200,10 @@ func memberRows(n *node.Manager) []MemberRow {
 			rows[j.Name] = row
 		}
 	}
+	notes := n.Notes()
 	out := make([]MemberRow, 0, len(rows))
 	for _, r := range rows {
+		r.MemberNote = notes[r.Name]
 		out = append(out, r)
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].Name < out[j].Name })

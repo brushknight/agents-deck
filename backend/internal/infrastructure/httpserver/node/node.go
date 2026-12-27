@@ -286,6 +286,9 @@ func (m *Manager) put(x Machine) error {
 	ms[x.Name], _ = migrated(x)
 	err = m.save(ms)
 	m.mu.Unlock()
+	if err == nil && (!had || old.CA != x.CA) {
+		m.undispute(x.Name) // linked: its pinned CA is what counts now
+	}
 	if err == nil && (!had || old.CA != x.CA) && m.Feed != nil {
 		if rerr := m.Feed.Refetch(); rerr != nil {
 			log.Printf("node: the shared feed isn't asked for again after %s joined: %v", x.Name, rerr)
