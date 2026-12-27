@@ -10,6 +10,7 @@ package server
 import (
 	"context"
 	resultsport "github.com/brushknight/agents-deck/backend/internal/application/ports/out/results"
+	"github.com/brushknight/agents-deck/backend/internal/domain/placement"
 	"io/fs"
 	"net/http"
 	"sync"
@@ -67,6 +68,9 @@ type Server struct {
 	// Projects is the project list MCP's project tools change (the admin
 	// service; nil: no project tools).
 	Projects controller.ProjectBook
+	// Placement is the workspace's rules for where new agents of a
+	// project start (the shared feed); nil: none, so the start's own order.
+	Placement func() placement.Rules
 	// Traffic keeps who sent calls to which agents, in memory (traffic.go):
 	// the agent map's comets. nil: none kept.
 	Traffic *traffic.Log

@@ -68,6 +68,16 @@ func NewAdminModule(d AdminDeps) *AdminModule {
 			}
 			return srv.Node.ClockFacts()
 		}
+		adm.Machines = func() []string { // a placement rule names one of them
+			if srv.Node == nil {
+				return nil
+			}
+			names := []string{srv.Node.Self()}
+			for _, x := range srv.Node.List() {
+				names = append(names, x.Name)
+			}
+			return names
+		}
 	}
 	wireRestart(adm, d.Ctl, d.Server)
 	return &AdminModule{Admin: adm}

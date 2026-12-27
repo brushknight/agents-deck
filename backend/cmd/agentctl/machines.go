@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"slices"
 	"strings"
 	"text/tabwriter"
 	"time"
@@ -24,7 +25,18 @@ const machinesUsage = `usage: agentctl machines                      the machine
        agentctl machines remove <name>        take a machine out of the workspace, on every member
        agentctl machines leave                take this machine out of the workspace (every member is told)
        agentctl machines waiting              calls waiting for a machine out of reach, and recent answers
-       agentctl machines cancel <key>         take a waiting call back before it goes`
+       agentctl machines cancel <key>         take a waiting call back before it goes
+       agentctl machines start-on [<machine> | here]
+                                              where new agents of a project start (with a folder
+                                              there); here: the machine you start them from
+       agentctl machines start-on --tag <tag> <machine> | none
+                                              agents of projects with the tag start on the machine
+       agentctl machines start-on --confirm   show the rules and trust them on this machine as
+                                              shown: until then a rule this machine didn't set
+                                              never moves a start of a project with a folder here
+       agentctl machines start-on --drop-unknown
+                                              remove the rules that send agents to a machine not in
+                                              this workspace (they never match)`
 
 func machinesCmd(args []string) error {
 	if len(args) == 0 {
@@ -103,6 +115,8 @@ func machinesCmd(args []string) error {
 		}
 		fmt.Println("cancelled: it won't be sent")
 		return nil
+	case "start-on":
+		return startOnCmd(args[1:])
 	case "leave":
 		var r struct{ Left []string }
 		if err := callTimeout("POST", "/local/machines/leave", nil, &r, 60*time.Second); err != nil {
@@ -226,4 +240,196 @@ func scopeWords(s string) string {
 		return "answer and prompt agents (act)"
 	}
 	return s
+}
+
+// startOnCmd is agentctl machines start-on: the workspace's rules for
+// where new agents of a project start (PATCH /admin/v1/settings startOn,
+// startByTag); with no rule given, it shows them.
+func startOnCmd(args []string) error {
+	var set map[string]any
+	switch {
+	case len(args) == 0:
+	case len(args) == 1 && (args[0] == "--confirm" || args[0] == "-confirm"):
+		return confirmStartRules()
+	case len(args) == 1 && (args[0] == "--drop-unknown" || args[0] == "-drop-unknown"):
+		return dropUnknownRules()
+	case len(args) == 1 && !strings.HasPrefix(args[0], "-"):
+		m := args[0]
+		if m == "here" {
+			m = ""
+		}
+		set = map[string]any{"startOn": m}
+	case len(args) == 3 && (args[0] == "--tag" || args[0] == "-tag"):
+		m := args[2]
+		if m == "none" {
+			m = ""
+		}
+		set = map[string]any{"startByTag": map[string]string{args[1]: m}}
+	default:
+		return errors.New(machinesUsage)
+	}
+	var st startRules
+	if set != nil {
+		var res struct{ Settings json.RawMessage }
+		if err := adminCall("PATCH", "/admin/v1/settings", set, &res); err != nil {
+			return err
+		}
+		if json.Unmarshal(res.Settings, &st) != nil {
+			if err := adminCall("GET", "/admin/v1/settings", nil, &st); err != nil {
+				return err
+			}
+		}
+	} else if err := adminCall("GET", "/admin/v1/settings", nil, &st); err != nil {
+		return err
+	}
+	st.print(time.Now())
+	return nil
+}
+
+// startRules is the placement part of GET /admin/v1/settings.
+type startRules struct {
+	StartOn    string
+	StartByTag map[string]string
+	StartRules []struct {
+		Rule, Tag, Machine, By string
+		At                     int64
+		Stamp                  json.RawMessage
+		Confirmed              bool
+		Unknown                bool
+	}
+}
+
+// dropUnknownRules is agentctl machines start-on --drop-unknown: the
+// rules naming a machine this one doesn't know in the workspace go. A
+// machine leaving never removes them by itself.
+func dropUnknownRules() error {
+	var res struct {
+		Dropped  []string
+		Settings json.RawMessage
+	}
+	if err := adminCall("PATCH", "/admin/v1/settings", map[string]any{"dropUnknownStartRules": true}, &res); err != nil {
+		return err
+	}
+	if len(res.Dropped) == 0 {
+		fmt.Println("no rule names a machine outside this workspace")
+	}
+	for _, r := range res.Dropped {
+		fmt.Printf("removed %s: it named a machine not in this workspace\n", printable(r))
+	}
+	var st startRules
+	if json.Unmarshal(res.Settings, &st) == nil {
+		st.print(time.Now())
+	}
+	return nil
+}
+
+// confirmStartRules is agentctl machines start-on --confirm: it shows the
+// rules, then trusts on this machine exactly the ones it showed that
+// weren't trusted yet, each as shown (its stamp); one written again in
+// between is skipped, and said so.
+func confirmStartRules() error {
+	var st startRules
+	if err := adminCall("GET", "/admin/v1/settings", nil, &st); err != nil {
+		return err
+	}
+	st.print(time.Now())
+	var want []map[string]any
+	for _, r := range st.StartRules {
+		if !r.Confirmed && r.Rule != "" && len(r.Stamp) > 0 {
+			want = append(want, map[string]any{"rule": r.Rule, "stamp": r.Stamp})
+		}
+	}
+	if len(want) == 0 {
+		fmt.Println("nothing to confirm: this machine trusts every rule above")
+		return nil
+	}
+	var res struct {
+		Confirmed []string
+		Skipped   []struct{ Rule, Why string }
+	}
+	if err := adminCall("PATCH", "/admin/v1/settings", map[string]any{"confirmStartRules": want}, &res); err != nil {
+		return err
+	}
+	for _, r := range res.Confirmed {
+		fmt.Printf("confirmed %s: it may now move starts of projects with a folder here\n", printable(r))
+	}
+	for _, r := range res.Skipped {
+		fmt.Printf("skipped %s: %s\n", printable(r.Rule), printable(r.Why))
+	}
+	return nil
+}
+
+// print shows the rules, each with who set it and when, and the ones
+// that hold nothing: not confirmed here, or for a machine the workspace
+// doesn't have. Names come from other machines, so they are printed
+// clean.
+func (st startRules) print(now time.Time) {
+	unconfirmed := 0
+	unknowns := 0
+	note := func(machine, by string, at int64, confirmed, unknown bool) string {
+		var parts []string
+		if by != "" {
+			w := "written as " + printable(by) // what the shared feed says; not proof
+			if at > 0 {
+				t := time.UnixMilli(at).Local()
+				layout := "15:04"
+				if y, m, d := t.Date(); y != now.Year() || m != now.Month() || d != now.Day() {
+					layout = "2 Jan 15:04"
+				}
+				w += " at " + t.Format(layout)
+			}
+			parts = append(parts, w)
+		}
+		if confirmed {
+			parts = append(parts, "trusted here")
+		} else {
+			unconfirmed++
+			parts = append(parts, "not confirmed here: never moves a start of a project with a folder on this machine")
+		}
+		if unknown {
+			unknowns++
+			parts = append(parts, printable(machine)+" is not in this workspace: this rule never matches")
+		}
+		if len(parts) == 0 {
+			return ""
+		}
+		return " (" + strings.Join(parts, "; ") + ")"
+	}
+	shown := false
+	for _, r := range st.StartRules {
+		if r.Tag == "" {
+			fmt.Printf("new agents of a project start on %s, when it has a folder of the project%s\n", printable(r.Machine), note(r.Machine, r.By, r.At, r.Confirmed, r.Unknown))
+			shown = true
+		}
+	}
+	if !shown {
+		if st.StartOn == "" {
+			fmt.Println("new agents of a project start on the machine you start them from, when it has a folder of the project")
+		} else { // an older service: no startRules
+			fmt.Printf("new agents of a project start on %s, when it has a folder of the project\n", printable(st.StartOn))
+		}
+	}
+	if len(st.StartRules) > 0 {
+		for _, r := range st.StartRules {
+			if r.Tag != "" {
+				fmt.Printf("projects tagged %s start on %s%s\n", printable(r.Tag), printable(r.Machine), note(r.Machine, r.By, r.At, r.Confirmed, r.Unknown))
+			}
+		}
+	} else {
+		tags := make([]string, 0, len(st.StartByTag))
+		for t := range st.StartByTag {
+			tags = append(tags, t)
+		}
+		slices.Sort(tags)
+		for _, t := range tags {
+			fmt.Printf("projects tagged %s start on %s\n", printable(t), printable(st.StartByTag[t]))
+		}
+	}
+	fmt.Println("otherwise: the machine with a folder of the project and the fewest agents running")
+	if unconfirmed > 0 {
+		fmt.Println("agentctl machines start-on --confirm trusts these rules on this machine, as shown above")
+	}
+	if unknowns > 0 {
+		fmt.Println("agentctl machines start-on --drop-unknown removes the rules for machines not in this workspace")
+	}
 }

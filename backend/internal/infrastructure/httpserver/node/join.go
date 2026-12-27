@@ -302,6 +302,9 @@ func (m *Manager) ServeLeave(w http.ResponseWriter, r *http.Request, d devices.D
 // working at once), then its entry in machines.json. An entry that can't be
 // dropped now (machines.json can't be read or written) is the error: the
 // machine no longer has any rights here, and forgetting it again clears it.
+// Nothing on the shared feed changes: the placement rules that name it stay
+// (they never match while it is away, and every machine forgets it at its
+// own time); agentctl machines start-on --drop-unknown removes them.
 func (m *Manager) forget(name, why string) error { return m.forgetWith(name, why, false) }
 
 // finishError: a join's last step (join/finish) failed; the join may be
