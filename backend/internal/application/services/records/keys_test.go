@@ -5,11 +5,16 @@ import (
 	"go/parser"
 	"go/token"
 	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
+	"github.com/brushknight/agents-deck/backend/internal/application/services/feed"
+	"github.com/brushknight/agents-deck/backend/internal/domain/clock"
 	"github.com/brushknight/agents-deck/backend/internal/domain/replica"
+	"github.com/brushknight/agents-deck/backend/internal/infrastructure/feeddb"
 )
 
 // Every key the records write or read on the feed is in one of the two
@@ -117,5 +122,28 @@ func TestWhoMayWriteWhat(t *testing.T) {
 		if got := replica.AnyWriter(replica.Entry{Collection: c.coll, Key: c.key}); got != c.any {
 			t.Errorf("%s %s: any writer %v, want %v", c.coll, c.key, got, c.any)
 		}
+	}
+}
+
+// A write of a key on neither list fails under feed.StrictKeys (set for
+// these tests), and is only logged once otherwise.
+func TestUnclassifiedWriteFailsInTests(t *testing.T) {
+	db, err := feeddb.Open(filepath.Join(t.TempDir(), feeddb.File))
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := func() time.Time { return time.UnixMilli(1_800_000_000_000) }
+	f, err := feed.New(db, clock.New("studio", now), now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = f.Close() })
+	if err := f.Do(feed.PutOp(CollSettings, "somethingNew", 1)); err == nil {
+		t.Fatal("a key on neither list was written")
+	}
+	feed.StrictKeys.Store(false)
+	defer feed.StrictKeys.Store(true)
+	if err := f.Do(feed.PutOp(CollSettings, "somethingNew", 1)); err != nil {
+		t.Fatalf("outside the tests, an unclassified key is only logged: %v", err)
 	}
 }
