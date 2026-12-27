@@ -26,6 +26,7 @@ import (
 	"sync"
 
 	"github.com/brushknight/agents-deck/backend/internal/application/services/feed"
+	"github.com/brushknight/agents-deck/backend/internal/domain/replica"
 )
 
 // The feed's collections for the records.
@@ -39,6 +40,7 @@ const (
 // Feed is what the records need of the shared feed (feed.Service).
 type Feed interface {
 	Do(ops ...feed.Op) error
+	Adopt(es []replica.Entry) (int, error)
 	Get(collection, key string, out any) (bool, error)
 	List(collection string) (map[string]json.RawMessage, error)
 	ListStamped(collection string) (map[string]feed.Stamped, error)

@@ -1247,7 +1247,7 @@ folder that is a folder on this computer, under its home folder (not the home fo
 own `projects.json` from before the shared feed, and never `/`; a map tile that its own
 `positions.json` still has at the same place; and a map tile it deleted (a tombstone in its name) while
 `positions.json` has no spot for that agent and the feed, read again, has no tile there: it is deleted
-again, sealed. A folder that was removed is never added back. The rest stays unsealed; the other machines keep the
+again, sealed; and a folder of its own it removed, while the feed has that folder in no project now: the removal is sealed as it is, stamps kept, even when the folder is gone from this computer. A folder that was removed is never added back. The rest stays unsealed; the other machines keep the
 copies they already have but count none of it as that machine's. What is left: a folder forged in
 this machine's name before the upgrade, naming a folder of its own that does exist on it, is written
 again as its own, and a forged project name, tag or link is sealed as this machine's.

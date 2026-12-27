@@ -310,6 +310,36 @@ func (s *Service) Legacy() ([]replica.Entry, error) {
 	return owned, nil
 }
 
+// Adopt seals entries in this machine's name kept from before the feed
+// knew where entries were made (Legacy), as they are, stamps kept, and
+// marks them adopted (not made here for sure), so they go to every
+// machine again, sealed. For what an OnLegacy hook can tell is this
+// machine's but can't write again: a folder it removed is gone, and
+// removing it again changes nothing. Only an entry kept exactly so is
+// sealed; the count is how many were. Nothing while this machine doesn't
+// seal.
+func (s *Service) Adopt(es []replica.Entry) (int, error) {
+	x := s.seals.Load()
+	if x == nil || x.sealer == nil || len(es) == 0 {
+		return 0, nil
+	}
+	me := x.sealer.Name()
+	var mine []replica.Entry
+	for _, e := range es {
+		if e.Stamp.Node != me && e.Removed.Node != me {
+			continue
+		}
+		x.sealer.Seal(&e)
+		mine = append(mine, e)
+	}
+	if len(mine) == 0 {
+		return 0, nil
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.repo.Adopt(mine)
+}
+
 // OnLegacy adds a hook told, by UseSeals, the live entries in this
 // machine's name kept from before the feed knew where entries were made
 // whose meaning may depend on who wrote them (not replica.AnyWriter). They

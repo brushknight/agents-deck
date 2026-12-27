@@ -386,3 +386,74 @@ func TestRebuildRetryKeepsAFolderTakenOut(t *testing.T) {
 		t.Fatalf("the folder taken out is back after the retry: %v", got)
 	}
 }
+
+// A folder studio removed before seals (a removed add in its name) is
+// sealed as it is, stamps kept, so the other machines stop dropping the
+// removal on every full resend, even though the folder is gone from this
+// computer. A restart after that seals nothing again. A removal another
+// machine made, and a folder added again since, are left alone.
+func TestRebuildOwnSealsOwnFolderRemovals(t *testing.T) {
+	now := func() time.Time { return start }
+	db, err := feeddb.Open(filepath.Join(t.TempDir(), feeddb.File))
+	must(t, err)
+	f, err := feed.New(db, clock.New("studio", now), now)
+	must(t, err)
+	t.Cleanup(func() { _ = f.Close() })
+	at := func(ms int64, node string) clock.Timestamp {
+		return clock.Timestamp{Wall: start.UnixMilli() - ms, Node: node}
+	}
+	gone := "studio:/no/longer/here"
+	legacy := []replica.Entry{
+		{Kind: replica.SetAdd, Collection: records.CollProjects, Key: "p352f1528/folders", Elem: gone,
+			Stamp: at(50, "studio"), Deleted: true, Removed: at(40, "studio")},
+		{Kind: replica.SetAdd, Collection: records.CollProjects, Key: "p2/folders", Elem: "studio:/by/attic",
+			Stamp: at(39, "studio"), Deleted: true, Removed: at(38, "attic")},
+		{Kind: replica.SetAdd, Collection: records.CollProjects, Key: "p3/folders", Elem: "studio:/back/again",
+			Stamp: at(37, "studio"), Deleted: true, Removed: at(36, "studio")},
+	}
+	if _, err := f.Apply("evil", feed.Batch{Epoch: "e1", Upto: 1, Entries: legacy}); err != nil {
+		t.Fatal(err)
+	}
+	must(t, f.Do(feed.AddOp(records.CollProjects, "p3/folders", "studio:/back/again"))) // added again since
+	f.OnLegacy(hook(records.RebuildOwn(f, "studio", records.OwnFolders{}, nil)))
+	must(t, f.UseSeals(testSealer("studio"), nil))
+
+	b, err := f.Next("attic")
+	must(t, err)
+	var removal *replica.Entry
+	for _, e := range b.Entries {
+		if e.Key == "p352f1528/folders" && e.Elem == gone {
+			e := e
+			removal = &e
+		}
+		if e.Key == "p2/folders" && e.RmSeal != nil {
+			t.Error("a removal attic made was sealed as studio's")
+		}
+		if e.Key == "p3/folders" && e.Deleted && e.RmSeal != nil && e.Stamp == at(37, "studio") {
+			t.Error("the removal of a folder added again since was sealed")
+		}
+	}
+	if removal == nil || !removal.Deleted || removal.Seal == nil || removal.RmSeal == nil ||
+		removal.Stamp != at(50, "studio") || removal.Removed != at(40, "studio") {
+		t.Fatalf("studio's own folder removal wasn't sealed as it is: %+v", removal)
+	}
+	if folders, _ := f.Members(records.CollProjects, "p352f1528/folders"); len(folders) != 0 {
+		t.Errorf("the removed folder came back: %v", folders)
+	}
+	l, err := f.Legacy()
+	must(t, err)
+	for _, e := range l {
+		if e.Key == "p352f1528/folders" {
+			t.Errorf("still legacy after it was sealed: %+v", e)
+		}
+	}
+	// A restart: nothing of it is sealed or written again.
+	before, err := f.Next("garage")
+	must(t, err)
+	must(t, f.UseSeals(testSealer("studio"), nil))
+	after, err := f.Next("garage")
+	must(t, err)
+	if len(after.Entries) != len(before.Entries) {
+		t.Errorf("the restart wrote again: %d entries, then %d", len(before.Entries), len(after.Entries))
+	}
+}

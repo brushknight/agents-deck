@@ -57,15 +57,26 @@ func (o OwnFolders) own(folder string) bool {
 //     same whoever wrote it, but unsealed the other machines drop it on
 //     every full resend.
 //
-// A folder that was removed (a removed add) is never added back.
+// A folder that was removed (a removed add) is never added back. When
+// this machine removed it (a folder of its own, me:<folder>) and the feed,
+// read now, has it in no project's folders, the removal is sealed as it
+// is (Feed.Adopt): it means the same whoever wrote it, but unsealed the
+// other machines drop it on every full resend. The folder need not be on
+// this computer any more.
 //
 // The rest stays unsealed, and is told again at the next start. A write
 // that fails is the error; RetryRebuild tries again.
 func RebuildOwn(f Feed, me string, folders OwnFolders, spots map[string]agentmap.Spot) func([]replica.Entry) error {
 	return func(legacy []replica.Entry) error {
 		var ops []feed.Op
+		var adopt []replica.Entry
 		for _, e := range legacy {
 			switch {
+			case e.Collection == CollProjects && e.Kind == replica.SetAdd && e.Deleted && strings.HasSuffix(e.Key, "/folders"):
+				m, _, ok := strings.Cut(e.Elem, ":")
+				if ok && m == me && e.Removed.Node == me && !folderNow(f, e.Key, e.Elem) {
+					adopt = append(adopt, e)
+				}
 			case e.Collection == CollProjects && e.Kind == replica.SetAdd && !e.Deleted && strings.HasSuffix(e.Key, "/folders"):
 				m, folder, ok := strings.Cut(e.Elem, ":")
 				if ok && m == me && folders.own(folder) {
@@ -89,6 +100,16 @@ func RebuildOwn(f Feed, me string, folders OwnFolders, spots map[string]agentmap
 				}
 			}
 		}
+		if len(adopt) > 0 {
+			n, err := f.Adopt(adopt)
+			if err != nil {
+				log.Printf("records: this machine's own removals were not sealed: %v", err)
+				return err
+			}
+			if n > 0 {
+				log.Printf("records: %d of this machine's own folder removals sealed", n)
+			}
+		}
 		if len(ops) == 0 {
 			return nil
 		}
@@ -99,6 +120,21 @@ func RebuildOwn(f Feed, me string, folders OwnFolders, spots map[string]agentmap
 		log.Printf("records: %d of this machine's own records written again, sealed", len(ops))
 		return nil
 	}
+}
+
+// folderNow: the feed, read now, has elem in key's folders (added again
+// since it was removed). On an error, yes: nothing is sealed then.
+func folderNow(f Feed, key, elem string) bool {
+	members, err := f.Members(CollProjects, key)
+	if err != nil {
+		return true
+	}
+	for _, m := range members {
+		if m == elem {
+			return true
+		}
+	}
+	return false
 }
 
 // RebuildRetry is how long RetryRebuild waits after a failed write of
