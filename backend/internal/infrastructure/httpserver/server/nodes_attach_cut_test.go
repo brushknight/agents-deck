@@ -38,12 +38,16 @@ func TestAttachNarrowedScopeCuts(t *testing.T) {
 // studio removes attic while it watches attic's agent: the stream ends,
 // cut by studio or by attic (told it left), whichever is first.
 func TestAttachRemovedMachineCuts(t *testing.T) {
-	a, _, _, _, _, local := attachPair(t)
+	a, b, _, _, _, local := attachPair(t)
 	v, code, msg := open(t, local, "k3f9a2@a", rule.View, 80, 24)
 	if v == nil {
 		t.Fatalf("open: %d %s", code, msg)
 	}
 	v.screen("a screen", func(panes.Screen) bool { return true })
+	// attic is done with its own removal (it writes its files) before the
+	// test's folders go.
+	left := watchLeft(b)
+	defer waitFor(t, "attic done leaving", 5*time.Second, func() bool { return left.said() != "" })
 	start := time.Now()
 	_, _ = a.s.Node.Remove(context.Background(), "attic")
 	_ = v.conn.SetReadDeadline(time.Now().Add(6 * time.Second))
