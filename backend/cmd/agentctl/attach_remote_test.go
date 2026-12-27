@@ -47,7 +47,7 @@ func TestViewStreamTypesUntilCtrlQ(t *testing.T) {
 	var out bytes.Buffer
 	sizes := make(chan [2]int, 1)
 	sizes <- [2]int{100, 30}
-	in := &slowReader{parts: []string{"ls", "\r\x11ignored"}}
+	in := newSlowReader(t, "ls", "\r\x11ignored")
 	why, hello := viewStream(stream, conn, in, &out, rule.Type, sizes)
 	if why != wire.WhyDetached || hello.Title != "shop api" {
 		t.Fatalf("why %q hello %+v", why, hello)
@@ -72,7 +72,7 @@ func TestViewStreamTypesUntilCtrlQ(t *testing.T) {
 
 func TestViewStreamWatchingSendsNoKeys(t *testing.T) {
 	stream, conn, got := owner(t, false)
-	in := &slowReader{parts: []string{"rm -rf /\r", "\x03"}}
+	in := newSlowReader(t, "rm -rf /\r", "\x03")
 	why, _ := viewStream(stream, conn, in, io.Discard, rule.Type, nil) // typing asked, the owner said no
 	if why != wire.WhyDetached {
 		t.Fatalf("why %q", why)
@@ -84,12 +84,24 @@ func TestViewStreamWatchingSendsNoKeys(t *testing.T) {
 	}
 }
 
-// slowReader gives its parts one read at a time, a little apart.
-type slowReader struct{ parts []string }
+// slowReader gives its parts one read at a time, a little apart. With
+// none left it waits as a terminal with nothing more typed does, until the
+// test ends (stop), so no reader outlives its test.
+type slowReader struct {
+	parts []string
+	stop  chan struct{}
+}
+
+func newSlowReader(t *testing.T, parts ...string) *slowReader {
+	r := &slowReader{parts: parts, stop: make(chan struct{})}
+	t.Cleanup(func() { close(r.stop) })
+	return r
+}
 
 func (r *slowReader) Read(p []byte) (int, error) {
 	if len(r.parts) == 0 {
-		time.Sleep(time.Hour) // a terminal with nothing more typed
+		<-r.stop
+		return 0, io.EOF
 	}
 	time.Sleep(10 * time.Millisecond)
 	n := copy(p, r.parts[0])

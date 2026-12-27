@@ -236,7 +236,7 @@ func TestAttachViewShowsTheScreen(t *testing.T) {
 	if typed, resizes := pane.seen(); typed != "" || len(resizes) != 0 {
 		t.Fatalf("a viewer reached the agent: %q %v", typed, resizes)
 	}
-	waitFor(t, "attic's audit", time.Second, func() bool {
+	waitFor(t, "attic's audit", attachSlack, func() bool {
 		return strings.Contains(auditOf(b), "viewing ended after")
 	})
 	log := auditOf(b)
@@ -287,7 +287,7 @@ func TestAttachResize(t *testing.T) {
 	v.screen("resized", func(s panes.Screen) bool { return s.Rows == 30 })
 	v.send(attach.Frame{Kind: attach.Detach})
 	v.end()
-	waitFor(t, "window given back", time.Second, func() bool {
+	waitFor(t, "window given back", attachSlack, func() bool {
 		_, r := pane.seen()
 		return len(r) == 2 && r[0] == [2]int{100, 30} && r[1] == [2]int{0, 0}
 	})
@@ -322,10 +322,10 @@ func TestAttachTypingNeedsAct(t *testing.T) {
 	}
 	v.send(attach.Frame{Kind: attach.Keys, Payload: []byte("yes")})
 	v.send(attach.Frame{Kind: attach.Keys, Payload: []byte("\r")})
-	waitFor(t, "keys typed", time.Second, func() bool { typed, _ := pane.seen(); return typed == "yes\r" })
+	waitFor(t, "keys typed", attachSlack, func() bool { typed, _ := pane.seen(); return typed == "yes\r" })
 	v.send(attach.Frame{Kind: attach.Detach})
 	v.end()
-	waitFor(t, "audited", time.Second, func() bool { return strings.Contains(auditOf(b), "typing ended after") })
+	waitFor(t, "audited", attachSlack, func() bool { return strings.Contains(auditOf(b), "typing ended after") })
 	for _, want := range []string{"asked by local@studio: typing started", "; typed 4 bytes in 2 frames"} {
 		if !strings.Contains(auditOf(b), want) {
 			t.Errorf("attic audit lacks %q:\n%s", want, auditOf(b))
@@ -339,7 +339,7 @@ func TestAttachDetachAndDrop(t *testing.T) {
 	if v == nil {
 		t.Fatalf("open: %d %s", code, msg)
 	}
-	waitFor(t, "a stream on attic", time.Second, func() bool { return b.s.Node.Streams() == 1 })
+	waitFor(t, "a stream on attic", attachSlack, func() bool { return b.s.Node.Streams() == 1 })
 	v.send(attach.Frame{Kind: attach.Detach})
 	if why := v.end(); why != attach.WhyDetached {
 		t.Fatalf("detach: %q", why)
@@ -348,7 +348,7 @@ func TestAttachDetachAndDrop(t *testing.T) {
 
 	// agentctl killed: its side closes without a word. Attic lets it go too.
 	v, _, _ = open(t, local, "k3f9a2@a", rule.View, 80, 24)
-	waitFor(t, "a stream on attic", time.Second, func() bool { return b.s.Node.Streams() == 1 })
+	waitFor(t, "a stream on attic", attachSlack, func() bool { return b.s.Node.Streams() == 1 })
 	v.conn.Close()
 	waitFor(t, "attic let it go", 2*time.Second, func() bool { return b.s.Node.Streams() == 0 })
 
@@ -515,7 +515,7 @@ func TestAttachFloodIsBounded(t *testing.T) {
 	if allowed := rule.InputBurst + int(rule.InputRate*time.Since(t1).Seconds()); len(typed)-before > allowed {
 		t.Fatalf("%d bytes reached the agent, more than %d", len(typed)-before, allowed)
 	}
-	waitFor(t, "audited", time.Second, func() bool { return strings.Contains(auditOf(b), "typed too fast; typed") })
+	waitFor(t, "audited", attachSlack, func() bool { return strings.Contains(auditOf(b), "typed too fast; typed") })
 
 	// A frame bigger than the limit ends it, unread.
 	pr2, pw2 := io.Pipe()

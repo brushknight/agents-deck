@@ -61,7 +61,7 @@ func TestIndexReplicates(t *testing.T) {
 	// Relay cut: still there, not reachable, same slot.
 	ra.down()
 	rb.down()
-	waitFor(t, "grey on attic", node.AwayAfter+time.Second, func() bool { x, ok := remote(b, "k3f9a2"); return ok && !x.Reachable })
+	waitFor(t, "grey on attic", node.AwayAfter+awaySlack, func() bool { x, ok := remote(b, "k3f9a2"); return ok && !x.Reachable })
 	if slot() != before {
 		t.Errorf("slot moved: %d → %d", before, slot())
 	}

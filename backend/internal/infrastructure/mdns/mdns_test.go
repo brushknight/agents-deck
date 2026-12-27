@@ -230,7 +230,17 @@ func TestLegacyQueryGetsNoAnswer(t *testing.T) {
 	lan := NewMemNet()
 	run(t, lan.Join(ip5), Config{Self: Instance{Name: "attic", CA: fpAttic, Port: 7341}, Announce: true})
 	asker := lan.Join(ip9)
-	time.Sleep(1500 * time.Millisecond) // past attic's two announcements
+	// Past attic's two announcements: wait for them rather than a guess.
+	for seen, end := 0, time.After(5*time.Second); seen < 2; {
+		select {
+		case p := <-asker.Packets():
+			if m, err := unpack(p.Data); err == nil && m.response {
+				seen++
+			}
+		case <-end:
+			t.Fatalf("%d of attic's two announcements in 5 s", seen)
+		}
+	}
 	for len(asker.Packets()) > 0 {
 		<-asker.Packets()
 	}

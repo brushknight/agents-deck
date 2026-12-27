@@ -151,7 +151,7 @@ func TestStartProjectWhereItsFolderIs(t *testing.T) {
 	}
 	ra.down()
 	rb.down()
-	waitFor(t, "attic out of reach", node.AwayAfter+time.Second, func() bool { return !reachable(a, "attic") })
+	waitFor(t, "attic out of reach", node.AwayAfter+awaySlack, func() bool { return !reachable(a, "attic") })
 	code, r = startOn(t, a, `{"project": "harbor"}`)
 	if code != http.StatusServiceUnavailable || !strings.Contains(r.Error, "harbor has no folder on this machine") ||
 		!strings.Contains(r.Error, "attic since ") {
@@ -178,7 +178,7 @@ func TestStartOnUnknownOrAwayMachine(t *testing.T) {
 	}
 	ra.down()
 	rb.down()
-	waitFor(t, "attic out of reach", node.AwayAfter+time.Second, func() bool { return !reachable(a, "attic") })
+	waitFor(t, "attic out of reach", node.AwayAfter+awaySlack, func() bool { return !reachable(a, "attic") })
 	code, r := startOn(t, a, `{"folder": "/work/shop", "machine": "attic"}`)
 	if code != http.StatusServiceUnavailable || !strings.HasPrefix(r.Error, "attic is out of reach since ") ||
 		!strings.Contains(r.Error, "so it was not sent. Try again when attic is back") {

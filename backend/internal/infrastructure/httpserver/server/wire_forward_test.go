@@ -319,7 +319,7 @@ func TestWireForward(t *testing.T) {
 
 	ra.down()
 	rb.down()
-	waitFor(t, "attic out of reach", node.AwayAfter+time.Second, func() bool { return !reachable(a, "attic") })
+	waitFor(t, "attic out of reach", node.AwayAfter+awaySlack, func() bool { return !reachable(a, "attic") })
 	fmt.Fprintf(&out, "# the stream says attic went away\n  %s\n\n", machines(t))
 	_ = fwdTrail(a.s, "")
 	_ = fwdTrail(b.s, "")

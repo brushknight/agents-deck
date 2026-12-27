@@ -105,7 +105,25 @@ func TestStartLANAnnouncesOnlyWhenItShould(t *testing.T) {
 				close(done)
 			}()
 			r.start()
-			time.Sleep(1500 * time.Millisecond) // both rounds
+			if c.announce {
+				// Two announcements from attic heard (the second is its answer
+				// to studio's question): poll rather than guess how long they take.
+				for end := time.Now().Add(10 * time.Second); time.Now().Before(end); time.Sleep(20 * time.Millisecond) {
+					mu.Lock()
+					n := 0
+					for _, in := range heard {
+						if in.Name == "attic" && in.TTL > 0 {
+							n++
+						}
+					}
+					mu.Unlock()
+					if n >= 2 {
+						break
+					}
+				}
+			} else {
+				time.Sleep(1500 * time.Millisecond) // both rounds, to see nothing comes
+			}
 			r.cancel()
 			r.bg.Wait()
 			cancel()
