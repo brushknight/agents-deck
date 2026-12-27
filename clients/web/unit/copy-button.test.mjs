@@ -57,6 +57,9 @@ test('the Machines invite row: Copy and New code are the same size', () => {
   const src = readFileSync(new URL('pages/MachinesPage.js', statics), 'utf8');
   const copy = /CopyButton\(\{[^}]*'mn-copy'[^}]*\}[^)]*\)/.exec(src)?.[0] || '';
   assert.match(copy, /size: 'sm'/, 'Copy beside New code (a Button, btn sm) must be sm');
+  // its neighbour, New code, is still a Button (btn sm) through the page's btn helper
+  assert.match(src, /const btn = \(text, onClick, cls = '', attrs = \{\}\) => Button\(\{ text, onClick, cls, attrs \}\)\.el;/);
+  assert.match(src, /'mn-copy'[^\n]*\n\s*btn\('New code', /, 'New code beside Copy is no longer a Button');
 });
 
 test('the Telegram pairing row: Copy is md, like Open in Telegram (a plain btn p)', () => {
