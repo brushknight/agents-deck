@@ -128,7 +128,9 @@ back. The list also says why a machine can't be viewed: it is out of reach, view
 needs an update, or this machine is locked out after wrong passwords, and until when.
 
 On the Machines page, **Let other machines view this one** sets, changes and turns off this machine's
-view password, shows which machines are viewing it now with **End**, and which are locked out.
+view password. Changing it and turning it off ask for the current one; **Forgot it?** resets it without.
+The card also shows which machines are viewing this one now, with **End**, which are locked out, and
+when viewing is locked for every machine.
 
 The password is typed
 once, used for one check, and kept nowhere. The view is opened and read in the dashboard: `agentctl` has

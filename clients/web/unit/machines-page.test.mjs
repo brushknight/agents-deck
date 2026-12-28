@@ -150,3 +150,67 @@ test('the notes on a machine\'s CA show under its row, with the command', () => 
   assert.match(all, /12 ms/);
   assert.doesNotMatch(all, /under 1 ms/);
 });
+
+test('the view password: a wrong current one keeps the fields open and says why; the right one changes it; Turn off asks for it too', async () => {
+  const el = new El('div');
+  const page = MachinesPage({ el });
+  const machines = { enabled: true, name: 'studio', color: 1, machines: [{ name: 'garage', color: 2, reachable: true }], words: { away: 'out of reach' }, viewPassword: { set: true, since: '2026-12-12T09:00:00Z' } };
+  const toasts = [];
+  const sent = [];
+  let answer = () => ({ status: 200, body: { set: true } });
+  const fetchWas = globalThis.fetch;
+  globalThis.fetch = async (url, o) => {
+    sent.push(`${String(url)} ${o?.body || ''}`);
+    const a = answer();
+    return new Response(JSON.stringify(a.body), { status: a.status, headers: { 'Content-Type': 'application/json' } });
+  };
+  const props = {
+    arg: '', machines, settings: {}, system: { platform: 'darwin/arm64' }, agents: [], views: { views: [], locked: [] }, viewing: false,
+    busy: async (b, fn) => fn(), toast: (m) => toasts.push(m), copy: () => {}, patch: () => {}, reload: async () => {}, go: () => {},
+    viewsChanged: async () => {}, redraw: (force) => page.update({ ...props, force }),
+  };
+  const byKey = (k) => find(el, (x) => x.attrs['data-k'] === k);
+  const fill = (values) => { for (const [k, v] of Object.entries(values)) byKey(k).value = v; };
+  const press = async (k) => { const b = byKey(k); b.on.click({ currentTarget: b }); await tick(10); };
+  try {
+    page.update({ ...props, force: true });
+    await press('vp-change');
+    fill({ vp0: 'not the current one', vp1: 'a new view password', vp2: 'a new view password' });
+    answer = () => ({ status: 403, body: { error: 'wrong current password' } });
+    await press('vp-on');
+    assert.deepEqual(sent, ['/admin/v1/machines/view-password {"password":"a new view password","current":"not the current one"}']);
+    assert.match(texts(el), /wrong current password/);
+    assert.ok(byKey('vp0'), 'the fields stay open');
+    assert.equal(byKey('vp0').value || '', '', 'and empty');
+    assert.deepEqual(toasts, []);
+    assert.ok(!texts(el).includes('a new view password') && !texts(el).includes('not the current one'), 'no password is written on the page');
+
+    fill({ vp0: 'the current password', vp1: 'a new view password', vp2: 'a new view password' });
+    answer = () => ({ status: 200, body: { set: true } });
+    await press('vp-on');
+    assert.equal(sent[1], '/admin/v1/machines/view-password {"password":"a new view password","current":"the current password"}');
+    assert.deepEqual(toasts, ['The view password changed']);
+    assert.equal(byKey('vp0'), undefined, 'the fields close');
+
+    // Forgot it: a reset sends no current one.
+    await press('vp-change');
+    await press('vp-forgot');
+    fill({ vp1: 'another view password', vp2: 'another view password' });
+    await press('vp-on');
+    assert.equal(sent[2], '/admin/v1/machines/view-password/reset {"password":"another view password"}');
+    assert.equal(toasts[1], 'The view password was reset');
+
+    // Turn off: the current one, and a file the service can't read (409) is said too.
+    await press('vp-off');
+    fill({ vp0: 'the current password' });
+    answer = () => ({ status: 409, body: { error: 'the view password can\'t be read' } });
+    await press('vp-on');
+    assert.equal(sent[3], '/admin/v1/machines/view-password/clear {"current":"the current password"}');
+    assert.match(texts(el), /the view password can't be read/);
+    fill({ vp0: 'the current password' });
+    answer = () => ({ status: 200, body: { set: false } });
+    await press('vp-on');
+    assert.equal(toasts[2], 'Viewing is off');
+    assert.equal(sent.length, 5);
+  } finally { globalThis.fetch = fetchWas; }
+});

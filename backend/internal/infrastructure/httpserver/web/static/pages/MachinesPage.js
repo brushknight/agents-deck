@@ -39,7 +39,7 @@ import { ChoiceGroup } from '../molecules/ChoiceGroup.js';
 import { Terminal, prompt } from '../molecules/Terminal.js';
 import { ViewPasswordCard } from '../organisms/ViewPasswordCard.js';
 import { plural } from '../rules/words.js';
-import { viewersOf, passwordProblem, hereWord } from '../rules/view.js';
+import { viewersOf, passwordFormProblem, hereWord } from '../rules/view.js';
 import { whenAt } from '../rules/time.js';
 import { machineList, awayWord, colorOf, accountsOn, agentsOn, fpShort, inWorkspace, linkedNone, leftToast, rttText, memberNotes } from '../rules/machines.js';
 import * as commands from '../data/commands.js';
@@ -74,7 +74,7 @@ export function MachinesPage({ el }) {
 
   // The view password's two fields: open or not, and why the service
   // refused what was typed. What is typed is never kept here.
-  let vp = { form: false, problem: '' };
+  let vp = { form: '', problem: '' };
 
   const thisLabel = () => ((p.system?.platform || '').startsWith('darwin') ? 'this Mac' : 'this machine');
 
@@ -169,29 +169,32 @@ export function MachinesPage({ el }) {
 
   // ---- Let other machines view this one ----
 
+  // sendPassword: set, change, reset or clear the view password. What the
+  // service refuses (too short, a wrong current one, a password file it
+  // can't read) is said under the fields, which stay open.
+  async function sendPassword(button, send, done) {
+    const form = vp.form;
+    let failed = '';
+    await p.busy(button, async () => {
+      try { await send(); } catch (e) { if ([400, 403, 409].includes(e.status)) { failed = e.message; return; } throw e; }
+    });
+    vp = failed ? { form, problem: failed } : { form: '', problem: '' };
+    if (!failed) p.toast(done);
+    await p.viewsChanged();
+    p.redraw(true);
+  }
+
   function viewCard() {
     const color = (name) => colorOf((p.machines?.machines || []).find((m) => m.name === name)?.color);
     const away = (name) => (p.machines?.machines || []).find((m) => m.name === name)?.reachable === false;
     return ViewPasswordCard({
       status: p.machines?.viewPassword || null, viewers: viewersOf(p.views, hereWord(p.system?.platform)), colorOf: color, awayOf: away,
-      here: hereWord(p.system?.platform), readOnly: !!p.viewing, form: vp.form, problem: vp.problem, check: passwordProblem,
-      onForm: (open) => { vp = { form: open, problem: '' }; p.redraw(true); },
-      onSet: async (password, button) => {
-        // The password is this call's argument and the request's body only.
-        let failed = '';
-        await p.busy(button, async () => {
-          try { await commands.viewPasswordSet(password); } catch (e) { if (e.status === 400) { failed = e.message; return; } throw e; }
-        });
-        vp = failed ? { form: true, problem: failed } : { form: false, problem: '' };
-        if (!failed) p.toast('Viewing is on');
-        await p.viewsChanged();
-        p.redraw(true);
-      },
-      onOff: async () => {
-        await p.busy(null, async () => { await commands.viewPasswordClear(); }, 'Viewing is off');
-        await p.viewsChanged();
-        p.redraw(true);
-      },
+      here: hereWord(p.system?.platform), readOnly: !!p.viewing, form: vp.form, problem: vp.problem, check: passwordFormProblem,
+      onForm: (form) => { vp = { form, problem: '' }; p.redraw(true); },
+      // A password is its call's argument and the request's body only.
+      onSet: (password, button, current) => sendPassword(button, () => commands.viewPasswordSet(password, current), current ? 'The view password changed' : 'Viewing is on'),
+      onReset: (password, button) => sendPassword(button, () => commands.viewPasswordReset(password), 'The view password was reset'),
+      onOff: (current, button) => sendPassword(button, () => commands.viewPasswordClear(current), 'Viewing is off'),
       onEnd: async (name, button) => {
         await p.busy(button, async () => { await commands.viewsEnd(name); }, `${name}'s view ended`);
         await p.viewsChanged();
@@ -382,7 +385,7 @@ export function MachinesPage({ el }) {
     clearTimeout(checkTimer);
     inviteError = '';
     join = { address: join.joined ? '' : join.address, code: '', check: null, error: '', joined: null };
-    vp = { form: false, problem: '' };
+    vp = { form: '', problem: '' };
     checkRow = null; joinBtn = null;
   }
 

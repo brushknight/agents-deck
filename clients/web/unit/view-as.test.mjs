@@ -143,6 +143,13 @@ test('what a refused password says', () => {
   // No time, or one in the past: the wait in seconds counts.
   assert.equal(rules.problemOf(e(429, { reason: 'locked', retryAfter: 60 }), 'garage', NOW).until, NOW + 60e3);
   assert.equal(rules.problemOf(e(429, { reason: 'locked', until: 'never', retryAfter: -4 }), 'garage', NOW).until, NOW + 1000);
+  assert.equal(locked.all, false);
+  assert.equal(rules.lockedNote('garage', 'Mac', false), 'Only this Mac is locked out of garage. Only time lifts the lock.');
+  // Every machine is locked out there, not this one alone.
+  const all = rules.problemOf(e(429, { reason: 'locked', retryAfter: 3600, until, all: true }), 'garage', NOW);
+  assert.equal(all.all, true);
+  assert.match(all.text, /^Too many wrong passwords from all machines\. Try again at \d\d:\d\d\.$/);
+  assert.equal(rules.lockedNote('garage', 'Mac', true), 'No machine can view garage until then. Only time lifts the lock.');
   assert.equal(rules.problemOf(e(409, { reason: 'off' }), 'garage', NOW).kind, 'off');
   assert.equal(rules.problemOf(e(409, { reason: 'old' }), 'garage', NOW).kind, 'old');
   assert.equal(rules.problemOf(e(503, { reason: 'away' }), 'garage', NOW).kind, 'away');
@@ -155,6 +162,8 @@ test('what a view that ended says, how long one has left, and a new password\'s 
   assert.equal(rules.endedText('garage', 'ended by the owner'), 'garage ended the view.');
   assert.equal(rules.endedText('garage', 'password changed'), 'garage\'s password changed. The view ended.');
   assert.match(rules.endedText('garage', 'machine removed'), /no longer in this workspace/);
+  assert.equal(rules.endedText('garage', 'scope lowered'), 'This machine may no longer view garage. The view ended.');
+  assert.match(rules.endedText('garage', ''), /^The view of garage ended\./);
   assert.match(rules.endedText('garage', 'something new'), /^The view of garage ended\./);
   assert.equal(rules.minutesLeft(new Date(NOW + 14 * 60e3 - 5e3).toISOString(), NOW), '14 min left');
   assert.equal(rules.minutesLeft(new Date(NOW - 5e3).toISOString(), NOW), '1 min left');
@@ -167,7 +176,27 @@ test('what a view that ended says, how long one has left, and a new password\'s 
   assert.deepEqual(rows.map((r) => r.kind), ['viewing', 'locked']);
   assert.equal(rows[0].title, 'garage is viewing this Mac');
   assert.match(rows[1].title, /^studio is locked out until \d\d:\d\d$/);
+  assert.match(rows[1].sub, /Only time lifts the lock\./);
   assert.deepEqual(rules.viewersOf(null), []);
+  // Locked for every machine, or a count that can't be read: said first.
+  const every = rules.viewersOf({ views: [], locked: [], all: { lockedUntil: new Date(NOW + 36e5).toISOString(), wrong: 20 } }, 'Mac', NOW);
+  assert.equal(every[0].kind, 'all');
+  assert.match(every[0].title, /^Viewing is locked for every machine until \d\d:\d\d$/);
+  assert.equal(every[0].sub, '20 wrong passwords in the last hour. Only time lifts the lock.');
+  assert.deepEqual(rules.viewersOf({ all: { lockedUntil: new Date(NOW - 1).toISOString(), wrong: 3 } }, 'Mac', NOW), [], 'a lock that ran out');
+  assert.deepEqual(rules.viewersOf({ all: { wrong: 3 } }, 'Mac', NOW), []);
+  const broken = rules.viewersOf({ all: { unreadable: 'view-attempts.json is not what this version wrote' } }, 'Mac', NOW);
+  assert.equal(broken[0].title, 'No machine can view this one');
+  assert.match(broken[0].sub, /can't be read: view-attempts\.json/);
+  // What the card's fields need before they are sent.
+  assert.equal(rules.passwordFormProblem('set', { first: PASSWORD, again: PASSWORD }), '');
+  assert.equal(rules.passwordFormProblem('change', { first: PASSWORD, again: PASSWORD }), 'Enter the current password.');
+  assert.equal(rules.passwordFormProblem('change', { current: 'x', first: 'short', again: 'short' }), 'At least 12 characters.');
+  assert.equal(rules.passwordFormProblem('off', {}), 'Enter the current password.');
+  assert.equal(rules.passwordFormProblem('off', { current: 'x' }), '');
+  assert.equal(rules.passwordFormProblem('reset', { first: PASSWORD, again: `${PASSWORD}!` }), 'The two don\'t match.');
+  assert.equal(rules.resetText({ set: true }), '');
+  assert.equal(rules.resetText({ set: true, reset: '2026-12-27T09:00:00Z', resetBy: 'web' }), 'It was reset without the old one on 27 Dec (web).');
 });
 
 // ---- the data layer
@@ -195,7 +224,8 @@ test('while a view is open the reads come from the other machine, and nothing ca
     assert.equal(requests.length, 0);
     // Every command is refused before it is sent: but leaving the view.
     await assert.rejects(commands.restart(), (e) => e.status === client.VIEW_ONLY);
-    await assert.rejects(commands.viewPasswordClear(), (e) => e.status === client.VIEW_ONLY);
+    await assert.rejects(commands.viewPasswordClear(PASSWORD), (e) => e.status === client.VIEW_ONLY);
+    await assert.rejects(commands.viewPasswordReset(PASSWORD), (e) => e.status === client.VIEW_ONLY);
     await assert.rejects(commands.viewsEnd('garage'), (e) => e.status === client.VIEW_ONLY);
     await assert.rejects(client.upload('/admin/v1/ports/x/firmware-file', { name: 'f.bin' }), (e) => e.status === client.VIEW_ONLY);
     await assert.rejects(client.api('POST', '/admin/v1/machines/garage/view/../../restart', {}), (e) => e.status === client.VIEW_ONLY);
@@ -214,6 +244,18 @@ test('while a view is open the reads come from the other machine, and nothing ca
   requests.length = 0;
   await queries.read('state');
   assert.equal(requests[0].url, '/v1/state');
+  // The view password's calls: the current one goes along once one is set.
+  requests.length = 0;
+  await commands.viewPasswordSet(PASSWORD);
+  await commands.viewPasswordSet(PASSWORD, 'the one before it');
+  await commands.viewPasswordClear('the one before it');
+  await commands.viewPasswordReset(PASSWORD);
+  assert.deepEqual(requests.map((r) => `${r.url} ${r.body}`), [
+    `/admin/v1/machines/view-password {"password":"${PASSWORD}"}`,
+    `/admin/v1/machines/view-password {"password":"${PASSWORD}","current":"the one before it"}`,
+    '/admin/v1/machines/view-password/clear {"current":"the one before it"}',
+    `/admin/v1/machines/view-password/reset {"password":"${PASSWORD}"}`,
+  ]);
 });
 
 // ---- the components
@@ -285,7 +327,7 @@ test('ViewPrompt: the prompt, a wrong password, locked out, and busy', () => {
   assert.equal(byKey(locked.el, 'vpw'), undefined, 'locked out: no field');
   assert.equal(byKey(locked.el, 'view-open'), undefined);
   assert.equal(text(byKey(locked.el, 'view-cancel')), 'Close');
-  assert.match(text(locked.el), /Try again at 10:32\..*Only this Mac is locked out\. A new view password on garage clears the lock\./);
+  assert.match(text(locked.el), /Try again at 10:32\..*Only this Mac is locked out of garage\. Only time lifts the lock\./);
 
   const busy = ViewPrompt({ machine: m, busy: true, onOpen: () => { sent = 'again'; }, onCancel() {} });
   assert.equal(byKey(busy.el, 'view-open').disabled, true);
@@ -313,21 +355,24 @@ test('ViewBanner: viewing, out of reach, and being viewed', () => {
 });
 
 const card = (over = {}) => ViewPasswordCard({
-  status: { set: false }, viewers: [], colorOf: () => 2, awayOf: () => false, here: 'Mac', check: rules.passwordProblem,
-  onForm() {}, onSet() {}, onOff() {}, onEnd() {}, ...over,
+  status: { set: false }, viewers: [], colorOf: () => 2, awayOf: () => false, here: 'Mac', check: rules.passwordFormProblem,
+  onForm() {}, onSet() {}, onReset() {}, onOff() {}, onEnd() {}, ...over,
 });
+const OLD = 'the password before this one';
 
-test('ViewPasswordCard: off, turning it on, on, who views, who is locked out', async () => {
+test('ViewPasswordCard: off, and the first password', () => {
   assert.equal(card({ status: null }).el, null, 'a machine that keeps no view password has no card');
   let form = null;
-  const off = card({ onForm: (open) => { form = open; } });
+  const off = card({ onForm: (f) => { form = f; } });
   assert.match(text(off.el), /Let other machines view this one always behind a password Viewing is off No other machine can view this one\./);
   byKey(off.el, 'vp-set').on.click({});
-  assert.equal(form, true);
+  assert.equal(form, 'set');
 
   let set = null;
-  const turning = card({ form: true, onSet: (pw) => { set = pw; }, onForm: (open) => { form = open; } });
+  const turning = card({ form: 'set', onSet: (pw, b, current) => { set = { pw, current }; }, onForm: (f) => { form = f; } });
   assert.match(text(turning.el), /View password Once more At least 12 characters\. It is never shown again\. Use a different one on each machine\. Cancel Turn on/);
+  assert.equal(byKey(turning.el, 'vp0'), undefined, 'no current password to ask for');
+  assert.equal(byKey(turning.el, 'vp-forgot'), undefined);
   const [one, two] = [byKey(turning.el, 'vp1'), byKey(turning.el, 'vp2')];
   for (const f of [one, two]) { assert.equal(f.attrs.type, 'password'); assert.equal(f.attrs.autocomplete, 'new-password'); }
   const on = byKey(turning.el, 'vp-on');
@@ -341,31 +386,86 @@ test('ViewPasswordCard: off, turning it on, on, who views, who is locked out', a
   assert.match(text(turning.el), /The two don't match\./);
   two.value = PASSWORD;
   on.on.click({ currentTarget: on });
-  assert.equal(set, PASSWORD);
+  assert.deepEqual(set, { pw: PASSWORD, current: '' });
   assert.equal(one.value + two.value, '', 'both fields are emptied when they are read');
   byKey(turning.el, 'vp-cancel').on.click({});
-  assert.equal(form, false);
+  assert.equal(form, '');
   // What the service refused is said under the fields.
-  assert.match(text(card({ form: true, problem: 'the password is too short' }).el), /the password is too short/);
+  assert.match(text(card({ form: 'set', problem: 'the password is too short' }).el), /the password is too short/);
+});
 
-  let turnedOff = 0, ended = null;
-  const viewers = rules.viewersOf({ views: [{ viewer: 'garage', opened: new Date(NOW).toISOString() }], locked: [{ viewer: 'studio', until: new Date(NOW + 9e5).toISOString() }] }, 'Mac');
-  const isOn = card({ status: { set: true, since: '2026-12-12T09:00:00Z' }, viewers, onOff: () => { turnedOff++; }, onEnd: (name) => { ended = name; } });
+test('ViewPasswordCard: on; changing and turning off ask for the current password; a forgotten one is reset', () => {
+  let form = null;
+  const isOn = card({ status: { set: true, since: '2026-12-12T09:00:00Z' }, onForm: (f) => { form = f; } });
   assert.match(text(isOn.el), /Viewing is on On since 12 Dec\. Other machines enter this password every time and see this Mac read-only\. Change password Turn off/);
+  byKey(isOn.el, 'vp-change').on.click({});
+  assert.equal(form, 'change');
+  byKey(isOn.el, 'vp-off').on.click({});
+  assert.equal(form, 'off', 'Turn off asks for the current password first');
+  // For a day after a reset the card says so.
+  assert.match(text(card({ status: { set: true, since: '2026-12-27T09:00:00Z', reset: '2026-12-27T09:00:00Z', resetBy: 'web' } }).el), /On since 27 Dec\. It was reset without the old one on 27 Dec \(web\)\. Other machines/);
+
+  // Change: the current one, then the new one twice.
+  let set = null;
+  const change = card({ status: { set: true }, form: 'change', onSet: (pw, b, current) => { set = { pw, current }; }, onForm: (f) => { form = f; } });
+  assert.match(text(change.el), /Current password New password Once more The new one needs at least 12 characters\. Every open view ends\. Forgot it\? Cancel Change/);
+  const [was, one, two, go] = ['vp0', 'vp1', 'vp2', 'vp-on'].map((k) => byKey(change.el, k));
+  assert.equal(was.attrs.type, 'password');
+  assert.equal(was.attrs.autocomplete, 'current-password');
+  one.value = PASSWORD; two.value = PASSWORD;
+  go.on.click({ currentTarget: go });
+  assert.equal(set, null);
+  assert.match(text(change.el), /Enter the current password\./);
+  was.value = OLD;
+  go.on.click({ currentTarget: go });
+  assert.deepEqual(set, { pw: PASSWORD, current: OLD });
+  assert.equal(was.value + one.value + two.value, '', 'all three fields are emptied when they are read');
+  assert.match(text(card({ status: { set: true }, form: 'change', problem: 'wrong current password' }).el), /wrong current password/);
+  byKey(change.el, 'vp-forgot').on.click({});
+  assert.equal(form, 'reset');
+
+  // Reset: no current one, and it says what it costs.
+  let reset = null;
+  const forgot = card({ status: { set: true }, form: 'reset', onReset: (pw) => { reset = pw; }, onSet: () => { reset = 'set was called'; } });
+  assert.match(text(forgot.el), /New password Once more For a password you forgot\. Every open view ends, locked-out machines stay locked out, and this machine says for a day that the password was reset\. Cancel Reset password/);
+  assert.equal(byKey(forgot.el, 'vp0'), undefined);
+  byKey(forgot.el, 'vp1').value = PASSWORD; byKey(forgot.el, 'vp2').value = PASSWORD;
+  const rgo = byKey(forgot.el, 'vp-on');
+  rgo.on.click({ currentTarget: rgo });
+  assert.equal(reset, PASSWORD);
+
+  // Turn off: the current one only.
+  let cleared = null;
+  const turnOff = card({ status: { set: true }, form: 'off', onOff: (current) => { cleared = current; } });
+  assert.match(text(turnOff.el), /Current password Enter the current password to turn viewing off\. Every open view ends\. Cancel Turn off/);
+  assert.equal(byKey(turnOff.el, 'vp1'), undefined);
+  const ogo = byKey(turnOff.el, 'vp-on');
+  ogo.on.click({ currentTarget: ogo });
+  assert.equal(cleared, null, 'nothing typed, nothing sent');
+  byKey(turnOff.el, 'vp0').value = OLD;
+  byKey(turnOff.el, 'vp0').on.keydown({ key: 'Enter', preventDefault() {} });
+  assert.equal(cleared, OLD);
+  assert.equal(byKey(turnOff.el, 'vp0').value, '');
+  // In every form the buttons are in one fixed-size row.
+  for (const c of [change, forgot, turnOff]) for (const r of byClass(c.el, 'row')) assert.ok(r.classList.contains('fixr'));
+});
+
+test('ViewPasswordCard: who views, who is locked out, and viewing locked for every machine', () => {
+  let ended = null;
+  const viewers = rules.viewersOf({
+    views: [{ viewer: 'garage', opened: new Date(NOW).toISOString() }], locked: [{ viewer: 'studio', until: new Date(NOW + 9e5).toISOString() }],
+    all: { lockedUntil: new Date(NOW + 36e5).toISOString(), wrong: 20 },
+  }, 'Mac', NOW);
+  const isOn = card({ status: { set: true }, viewers, onEnd: (name) => { ended = name; } });
+  assert.match(text(isOn.el), /Viewing is locked for every machine until \d\d:\d\d 20 wrong passwords in the last hour\. Only time lifts the lock\. Locked/);
   assert.match(text(isOn.el), /garage is viewing this Mac since \d\d:\d\d · read-only · it ends by itself after 15 min without use End/);
-  assert.match(text(isOn.el), /studio is locked out until \d\d:\d\d .*Locked out/);
-  // Turn off asks for a second press.
-  const offBtn = byKey(isOn.el, 'vp-off');
-  await offBtn.on.click({});
-  assert.equal(turnedOff, 0);
-  assert.equal(text(offBtn), 'Really turn off?');
-  await offBtn.on.click({});
-  assert.equal(turnedOff, 1);
+  assert.match(text(isOn.el), /studio is locked out until \d\d:\d\d Wrong passwords from studio\. Only time lifts the lock\. Locked out/);
   const endBtn = byKey(isOn.el, 'vp-end:garage');
   endBtn.on.click({ currentTarget: endBtn });
   assert.equal(ended, 'garage');
-  // The rows' buttons are one size: every row is a fixed-width row.
   for (const r of byClass(isOn.el, 'row')) assert.ok(r.classList.contains('fixr'));
+  // The rows are not shown over the fields.
+  assert.doesNotMatch(text(card({ status: { set: true }, viewers, form: 'change' }).el), /is viewing this Mac/);
   // While another machine's deck is on screen nothing here can be pressed.
   const ro = card({ status: { set: true }, viewers, readOnly: true });
   for (const k of ['vp-change', 'vp-off', 'vp-end:garage']) assert.equal(byKey(ro.el, k).disabled, true, k);
@@ -384,7 +484,8 @@ test('names and words from another machine go in as text, never as markup', () =
     ViewBanner({ kind: 'viewing', machine: { name: EVIL, color: 2 }, left: EVIL, onLeave() {} }).el,
     ViewBanner({ kind: 'away', machine: { name: EVIL, color: 2 }, word: EVIL, since: EVIL, onLeave() {} }).el,
     ViewBanner({ kind: 'viewed', machine: { name: EVIL, color: 2 }, since: EVIL, onEnd() {} }).el,
-    card({ status: { set: true, since: EVIL }, viewers: rules.viewersOf({ views: [{ viewer: EVIL, opened: EVIL }], locked: [{ viewer: EVIL, until: EVIL }] }) }).el,
+    card({ status: { set: true, since: EVIL, reset: '2026-12-27T09:00:00Z', resetBy: EVIL }, viewers: rules.viewersOf({ views: [{ viewer: EVIL, opened: EVIL }], locked: [{ viewer: EVIL, until: EVIL }], all: { unreadable: EVIL } }) }).el,
+    card({ status: { set: true }, form: 'change', problem: EVIL }).el,
   ];
   for (const el of parts) {
     assert.ok(text(el).includes(EVIL), 'the name is shown as it is');
@@ -478,7 +579,7 @@ test('opening, the banner, the lock, and how a view ends', async () => {
   byKey(p.dialog, 'vpw').value = 'not the password at all';
   byKey(p.dialog, 'view-open').on.click({});
   await tick();
-  assert.match(text(p.dialog), /Too many wrong passwords\. Try again at \d\d:\d\d\..*Only this Mac is locked out/);
+  assert.match(text(p.dialog), /Too many wrong passwords\. Try again at \d\d:\d\d\..*Only this Mac is locked out of garage\. Only time lifts the lock\./);
   assert.equal(byKey(p.dialog, 'vpw'), undefined);
   byKey(p.dialog, 'view-cancel').on.click({});
   assert.equal(p.dialog.hidden, true);

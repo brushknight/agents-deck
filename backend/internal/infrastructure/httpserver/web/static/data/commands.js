@@ -111,7 +111,12 @@ export const telegram = (op, body = {}) => api('POST', '/admin/v1/telegram', { o
 // and is kept nowhere (not here, not there).
 export const viewOpen = (name, password) => api('POST', `/admin/v1/machines/${enc(name)}/view`, { password });
 export const viewLeave = (name) => api('POST', `/admin/v1/machines/${enc(name)}/view/leave`, {});
-export const viewPasswordSet = (password) => api('POST', '/admin/v1/machines/view-password', { password });
-export const viewPasswordClear = () => api('POST', '/admin/v1/machines/view-password/clear', {});
+// viewPasswordSet: this machine's view password. current is the one set
+// now, needed once one is set (403 without it or with a wrong one).
+export const viewPasswordSet = (password, current) => api('POST', '/admin/v1/machines/view-password', current ? { password, current } : { password });
+export const viewPasswordClear = (current) => api('POST', '/admin/v1/machines/view-password/clear', { current });
+// viewPasswordReset: a new one without the current one, for one that was
+// forgotten. Every open view ends, and the machine says so for a day.
+export const viewPasswordReset = (password) => api('POST', '/admin/v1/machines/view-password/reset', { password });
 // viewsEnd: end that machine's view of this one; no name ends every view.
 export const viewsEnd = (name) => api('POST', '/admin/v1/machines/views/end', name ? { name } : {});

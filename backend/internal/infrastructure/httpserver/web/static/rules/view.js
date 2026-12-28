@@ -78,7 +78,8 @@ export function problemOf(e, name, now = Date.now()) {
     case 'locked': {
       const at = Date.parse(d.until);
       const until = Number.isFinite(at) && at > now ? at : now + Math.max(1, Number(d.retryAfter) || 60) * 1000;
-      return { kind: 'locked', until, text: lockedText(until) };
+      // all: every machine is locked out there, not this one alone.
+      return { kind: 'locked', until, all: d.all === true, text: lockedText(until, d.all === true) };
     }
     case 'off': return { kind: 'off', text: `Viewing is off on ${name}. Set a view password there first.` };
     case 'old': return { kind: 'old', text: `${name} runs a version from before viewing. Update it first.` };
@@ -87,17 +88,22 @@ export function problemOf(e, name, now = Date.now()) {
   }
 }
 
-export const lockedText = (until) => `Too many wrong passwords. Try again at ${hhmm(new Date(until))}.`;
-export const lockedNote = (name, here) => `Only this ${here || 'computer'} is locked out. A new view password on ${name} clears the lock.`;
+export const lockedText = (until, all = false) => `Too many wrong passwords${all ? ' from all machines' : ''}. Try again at ${hhmm(new Date(until))}.`;
+// lockedNote: the second line. Nothing but time lifts a lock: not a right
+// password, not a new one.
+export const lockedNote = (name, here, all = false) => (all
+  ? `No machine can view ${name} until then. Only time lifts the lock.`
+  : `Only this ${here || 'computer'} is locked out of ${name}. Only time lifts the lock.`);
 
 // endedText: the toast when a view ends by itself. why is the service's
 // word for how it ended (domain/viewpass: idle, ran out, ended by the
-// owner, password changed, machine removed, opened again).
+// owner, password changed, machine removed, scope lowered, opened again).
 export function endedText(name, why) {
   switch (why) {
     case 'idle': case 'ran out': return `The view of ${name} ran out. Pick ${name} again and enter its password.`;
     case 'ended by the owner': return `${name} ended the view.`;
     case 'password changed': return `${name}'s password changed. The view ended.`;
+    case 'scope lowered': return `This machine may no longer view ${name}. The view ended.`;
     case 'machine removed': return `${name} is no longer in this workspace. The view ended.`;
     case 'opened again': return `The view of ${name} was opened again somewhere else. This one ended.`;
     default: return `The view of ${name} ended. Pick ${name} again and enter its password.`;
@@ -131,16 +137,52 @@ export function sinceDay(iso) {
   return Number.isFinite(d.getTime()) ? d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short' }) : '';
 }
 
+// PASSWORD_NOTES: under the fields, for each thing the card can ask.
+export const PASSWORD_NOTES = {
+  set: PASSWORD_NOTE,
+  change: `The new one needs at least ${MIN_PASSWORD} characters. Every open view ends.`,
+  off: 'Enter the current password to turn viewing off. Every open view ends.',
+  reset: 'For a password you forgot. Every open view ends, locked-out machines stay locked out, and this machine says for a day that the password was reset.',
+};
+
+// passwordFormProblem: why the card's fields can't be sent ('' when they
+// can). mode is set, change, off or reset.
+export function passwordFormProblem(mode, { current = '', first = '', again = '' } = {}) {
+  if ((mode === 'change' || mode === 'off') && !current) return 'Enter the current password.';
+  return mode === 'off' ? '' : passwordProblem(first, again);
+}
+
+// resetText: said for a day after the password was reset without the old
+// one (viewPassword.reset, resetBy); '' when it wasn't.
+export function resetText(status) {
+  const day = status?.reset ? sinceDay(status.reset) : '';
+  if (!day) return '';
+  return `It was reset without the old one on ${day}${status.resetBy ? ` (${status.resetBy})` : ''}.`;
+}
+
 // viewersOf: who views this machine now and who is locked out, from GET
-// /admin/v1/machines/views, as rows: { kind: 'viewing' or 'locked', name,
-// title, sub }. here is "Mac" or "machine".
-export function viewersOf(views, here = 'machine') {
-  const rows = (views?.views || []).map((v) => ({
-    kind: 'viewing', name: v.viewer, title: `${v.viewer} is viewing this ${here}`,
-    sub: `since ${hhmm(new Date(v.opened))} · read-only · it ends by itself after 15 min without use`,
-  }));
+// /admin/v1/machines/views, as rows: { kind: 'all', 'viewing' or 'locked',
+// name, title, sub }. 'all' is first: viewing is locked for every machine
+// (20 wrong passwords within an hour), or the count can't be read. here is
+// "Mac" or "machine".
+export function viewersOf(views, here = 'machine', now = Date.now()) {
+  const rows = [];
+  const all = views?.all || {};
+  const until = Date.parse(all.lockedUntil);
+  if (all.unreadable) {
+    rows.push({ kind: 'all', name: '', title: 'No machine can view this one', sub: `The count of wrong passwords can't be read: ${all.unreadable}` });
+  } else if (Number.isFinite(until) && until > now) {
+    const n = Number.isInteger(all.wrong) && all.wrong > 0 ? `${all.wrong} wrong ${all.wrong === 1 ? 'password' : 'passwords'} in the last hour. ` : '';
+    rows.push({ kind: 'all', name: '', title: `Viewing is locked for every machine until ${hhmm(new Date(until))}`, sub: `${n}Only time lifts the lock.` });
+  }
+  for (const v of views?.views || []) {
+    rows.push({
+      kind: 'viewing', name: v.viewer, title: `${v.viewer} is viewing this ${here}`,
+      sub: `since ${hhmm(new Date(v.opened))} · read-only · it ends by itself after 15 min without use`,
+    });
+  }
   for (const l of views?.locked || []) {
-    rows.push({ kind: 'locked', name: l.viewer, title: `${l.viewer} is locked out until ${hhmm(new Date(l.until))}`, sub: `Wrong passwords from ${l.viewer}. A new password clears the lock.` });
+    rows.push({ kind: 'locked', name: l.viewer, title: `${l.viewer} is locked out until ${hhmm(new Date(l.until))}`, sub: `Wrong passwords from ${l.viewer}. Only time lifts the lock.` });
   }
   return rows;
 }

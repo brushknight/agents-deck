@@ -101,7 +101,7 @@ export function Viewing(ctx) {
     const m = machineOf(prompt.name);
     const p = ViewPrompt({
       machine: { name: prompt.name, color: colorFor(prompt.name) }, fingerprint: fpShort(m?.caFingerprint), problem: prompt.problem,
-      lockedNote: lockedNote(prompt.name, here()), here: here(), busy: prompt.busy,
+      lockedNote: lockedNote(prompt.name, here(), !!prompt.problem?.all), here: here(), busy: prompt.busy,
       onOpen: (password) => open(prompt.name, password), onCancel: () => closePrompt(),
     });
     put(dialog, p.el);
