@@ -10,20 +10,37 @@ import (
 // that isn't in the shape is left out on the machine viewed, so a new
 // field of a read stays there until someone adds it here.
 //
-// A shape is a list of field names. A bare name lets the whole value
-// through; name{...} is an object with its own shape; name[...] is a list
-// of objects of that shape. "*" alone lets the whole read through: the
-// reads of the web API (/v1), which are what any paired device with view
-// scope gets already.
+// A shape is a list of field names. A bare name lets the value through;
+// name{...} is an object with its own shape; name[...] is a list of
+// objects of that shape.
+//
+// The same shapes are used twice: on the machine viewed, before a read
+// leaves it (the fields it doesn't list stay there), and again on the
+// viewing machine, on what came (Clean), so a machine that sends more
+// than its shape shows none of it. No read is let through whole. The
+// first four are the reads of the web API (/v1), which any paired device
+// with view scope gets already; their shapes list every field of their
+// types, and a test in httpserver/server keeps them in step.
 //
 // Left out on purpose, in every shape: anything kept in the Keychain or
 // under keys/, token hashes and marks, certificates, pairing codes, and
 // the paths of files and serial ports.
 var shapes = map[string]string{
-	"state":    "*",
-	"map":      "*",
-	"accounts": "*",
-	"machines": "*",
+	"state": `server{name time version}
+		agents[id title aiTitle tool app model modelLabel effort status statusSince stuck error{message}
+			cwd folder projectFolder project{id name} branch account{color name} hat{auto color shape}
+			machine machineTag machineColor reachable outUntil external lost resumable attached focused
+			slot attentionSlot rank unseen queued turns costUsd cpu slowed slowedByYou
+			startedAt updatedAt lastActive lastPrompt lastAnswer lastAnswerAt results
+			activity{detail tool} context{used window} tokens{cacheRead cacheWrite input output}
+			subagents[id title tool type]
+			waiting{id kind title detail context options[key label primary selected]}
+			pet{name stage level levelFrom nextAt ate hearts mood ready hatchedAt hat{color shape}}]
+		limits[tool account plan level asOf source windows[id label minutes model used resetsAt level hit reset hidden]]
+		magic{role arrive leave taken} notices[kind count since]`,
+	"map":      `center{x y} zoom nodes[id x y] lines traffic[from to count1h last]`,
+	"accounts": `accounts[name color default]`,
+	"machines": `machines[name color version reachable awaySince rttMs oneWay waiting]`,
 
 	"system": `version platform install started boards{online total pending} ports{new} update{state version}
 		firmware_updates configProblem tmuxProblem clockProblem feedProblem folderProblem workspaceProblems`,
@@ -31,8 +48,8 @@ var shapes = map[string]string{
 		updates pets petFirstLevel petStep stuckAfterMinutes countMessages network networkRunning configProblem
 		magic{on giver receiver giverLeave giverArrive receiverArrive receiverLeave}
 		cpuGuard{on limit for hold slow schedule} wifi{ssid} cli{installed} onAway startOn startByTag startRules`,
-	"update": `state current version notes error message install mode checked releaseKey`,
-	"agents": `tools[id name found on agents state note] accounts[name color default agents costUsd] colors`,
+	"update":   `state current version notes error message install mode checked releaseKey`,
+	"agents":   `tools[id name found on agents state note] accounts[name color default agents costUsd] colors`,
 	"projects": `canStart tools projects[id name folders[machine folder] folder tool account hat tags elsewhere aliases]`,
 	"devices": `devices[id name kind scope state online connection lastSeen created type board model firmware chip status]
 		ota releaseKey latest`,
@@ -56,10 +73,45 @@ func CanRead(what string) bool {
 	return ok
 }
 
+// Shape is the shape of the read what, written in one line with its fields
+// sorted ("*" for a read let through whole, "" for a name that is no
+// read). A test compares it with the fields of the read's Go type.
+func Shape(what string) string {
+	s, ok := parsed[what]
+	if !ok {
+		return ""
+	}
+	return s.String()
+}
+
+func (s *shape) String() string {
+	if s.all {
+		return "*"
+	}
+	names := make([]string, 0, len(s.keys))
+	for name := range s.keys {
+		names = append(names, name)
+	}
+	sort.Strings(names)
+	parts := make([]string, 0, len(names))
+	for _, name := range names {
+		switch k := s.keys[name]; {
+		case k.all:
+			parts = append(parts, name)
+		case k.list:
+			parts = append(parts, name+"["+k.String()+"]")
+		default:
+			parts = append(parts, name+"{"+k.String()+"}")
+		}
+	}
+	return strings.Join(parts, " ")
+}
+
 // shape is a parsed shape: all lets the whole value through; else keys
 // names the fields that stay, each with its own shape.
 type shape struct {
 	all  bool
+	list bool // written name[...]: a list of objects (Trim takes either)
 	keys map[string]*shape
 }
 
@@ -109,6 +161,7 @@ func parseFields(toks []string) (*shape, []string) {
 			if len(rest) == 0 || rest[0] != closer {
 				panic("viewpass: a shape leaves " + name + " open")
 			}
+			inner.list = closer == "]"
 			s.keys[name], toks = inner, rest[1:]
 			continue
 		}

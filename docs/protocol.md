@@ -1687,11 +1687,13 @@ below. Each stands for a GET of this machine's own dashboard: the viewed machine
 that GET asks, as its dashboard would, and never sends it on to a third machine. No name has a command
 behind it. The viewed machine then cuts the answer to
 the fields listed in `domain/viewpass` (`reads.go`): a field that isn't listed there stays on the
-machine, so a new field of a read is not shown until someone adds it.
+machine, so a new field of a read is not shown until someone adds it. No read is let through whole. The
+management pages among them are asked with `admin` scope, which is why the viewing machine needs `admin`
+scope here; a machine with less reads nothing (`403`).
 
 | `what` | the read | left out |
 |---|---|---|
-| `state`, `map`, `accounts`, `machines` | `GET /v1/state`, `/v1/map`, `/v1/accounts`, `/v1/machines`: what a paired device with `view` scope gets | nothing more |
+| `state`, `map`, `accounts`, `machines` | `GET /v1/state`, `/v1/map`, `/v1/accounts`, `/v1/machines`: what a paired device with `view` scope gets | nothing today: every field of the four is listed, and a test keeps the lists in step with their types, so a field added later stays on the machine until it is listed |
 | `system` | `GET /admin/v1/system` | the CPU numbers |
 | `settings` | `GET /admin/v1/settings` | where the `agentctl` command is |
 | `update` | `GET /admin/v1/update` | a running job, the release page |

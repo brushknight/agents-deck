@@ -39,8 +39,12 @@ func TestTrimKeepsOnlyTheShape(t *testing.T) {
 			`{"devices":[{"id":"phone","name":"phone","scope":"view"}],"ota":true}`},
 		// A field that changed its type sends nothing.
 		{"settings", `{"wifi":"home","cli":[{"installed":true,"path":"/x"}],"magic":null}`, `{"cli":[{"installed":true}],"magic":null}`},
-		// A web API read goes through whole.
-		{"state", `{"agents":[{"id":"k3f9a2","title":"docs"}],"version":"0.9.0"}`, `{"agents":[{"id":"k3f9a2","title":"docs"}],"version":"0.9.0"}`},
+		// A web API read is cut to its fields like the others.
+		{"state", `{"agents":[{"id":"k3f9a2","title":"docs","url":"javascript:alert(1)","pet":{"name":"Bo","secret":1}}],"version":"0.9.0","server":{"name":"garage","token":"t"}}`,
+			`{"agents":[{"id":"k3f9a2","pet":{"name":"Bo"},"title":"docs"}],"server":{"name":"garage"}}`},
+		{"map", `{"zoom":1,"nodes":[{"id":"k3f9a2","x":1,"y":2,"note":"x"}],"notAField":{"deep":[1]}}`, `{"nodes":[{"id":"k3f9a2","x":1,"y":2}],"zoom":1}`},
+		{"accounts", `{"accounts":[{"name":"work","color":"blue","dir":"/Users/ada/.claude-work"}]}`, `{"accounts":[{"color":"blue","name":"work"}]}`},
+		{"machines", `{"machines":[{"name":"studio","reachable":true,"address":"192.0.2.7:7341","cert":"PEM"}]}`, `{"machines":[{"name":"studio","reachable":true}]}`},
 	} {
 		got := encode(t, Trim(c.what, decode(t, c.in), "/Users/ada"))
 		if got != c.want {
@@ -63,7 +67,7 @@ func TestTrimWritesTheHomeFolderAsTilde(t *testing.T) {
 	if got != `{"agents":[{"cwd":"~/dev/site"}]}` {
 		t.Errorf("state: %s", got)
 	}
-	if got := encode(t, Trim("state", decode(t, `{"cwd":"/Users/ada"}`), "")); got != `{"cwd":"/Users/ada"}` {
+	if got := encode(t, Trim("state", decode(t, `{"agents":[{"cwd":"/Users/ada"}]}`), "")); got != `{"agents":[{"cwd":"/Users/ada"}]}` {
 		t.Errorf("without a home: %s", got)
 	}
 }
@@ -85,11 +89,31 @@ func TestReadsAndTheirShapes(t *testing.T) {
 	}
 	// No shape names a field that would carry a secret or a path.
 	for name, text := range shapes {
+		if text == "*" {
+			t.Errorf("%s is let through whole: every read lists its fields", name)
+		}
 		for _, tok := range tokens(text) {
+			if name == "state" && tok == "key" {
+				continue // an answer's option, "1" or "y", as /v1/state has it
+			}
 			switch strings.ToLower(tok) {
 			case "hash", "mark", "token", "secret", "password", "key", "cert", "certserial", "csr", "code", "path", "paths", "port", "url", "agentctl", "dir":
 				t.Errorf("the shape of %s lets %q through", name, tok)
 			}
 		}
+	}
+}
+
+// Shape writes a shape back in one line, sorted: what the test of the web
+// reads compares with their Go types.
+func TestShape(t *testing.T) {
+	if got := Shape("ports"); got != "ports[id likely likelyName pid registered state vid]" {
+		t.Errorf("ports: %s", got)
+	}
+	if got := Shape("map"); got != "center{x y} lines nodes[id x y] traffic[count1h from last to] zoom" {
+		t.Errorf("map: %s", got)
+	}
+	if Shape("diagnostics") != "" {
+		t.Error("a shape for a name that is no read")
 	}
 }
