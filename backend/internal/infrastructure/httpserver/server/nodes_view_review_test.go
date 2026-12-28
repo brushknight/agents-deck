@@ -43,12 +43,9 @@ func doctorLines(d *deck) string {
 // TotalTries of them lock viewing for every machine. The owner sees it in
 // agentctl machines views, in agentctl doctor and in the audit log.
 func TestViewWrongPasswordsFromAllMachinesLockViewing(t *testing.T) {
-	garage, studio := viewPair(t)
-	attic := newDeck(t, "attic")
-	join(t, garage, attic, garage.addr)
-	if err := garage.s.Node.Views.SetPassword("local", viewPassword); err != nil {
-		t.Fatal(err)
-	}
+	// The file is there before the service first reads it, as after a
+	// restart: it reads the count once and keeps it in memory.
+	garage := newDeck(t, "garage")
 	// The count so far, as a restart would find it: 18 wrong passwords in
 	// the last minutes, from machines that are gone again.
 	recent := make([]time.Time, viewpass.TotalTries-2)
@@ -59,6 +56,12 @@ func TestViewWrongPasswordsFromAllMachinesLockViewing(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(garage.dir, "view-attempts.json"), kept, 0o600); err != nil {
 		t.Fatal(err)
 	}
+	if err := garage.s.Node.Views.SetPassword("local", viewPassword); err != nil {
+		t.Fatal(err)
+	}
+	studio, attic := newDeck(t, "studio"), newDeck(t, "attic")
+	join(t, garage, studio, garage.addr)
+	join(t, garage, attic, garage.addr)
 	if code, o := tryView(t, studio, garage, "not the password!"); code != http.StatusUnauthorized || o.Left != viewpass.MaxTries-1 {
 		t.Fatalf("studio's wrong password: %d %+v", code, o)
 	}
@@ -75,7 +78,7 @@ func TestViewWrongPasswordsFromAllMachinesLockViewing(t *testing.T) {
 	if getJSON(t, garage.s.UnixHandler(nil), "/local/machines/views", &views); views.All.LockedUntil.IsZero() || len(views.Locked) != 0 {
 		t.Fatalf("agentctl machines views: %+v", views)
 	}
-	if lines := doctorLines(garage); !strings.Contains(lines, "no machine can view this one until") || !strings.Contains(lines, "20 wrong view passwords came within an hour") {
+	if lines := doctorLines(garage); !strings.Contains(lines, "no machine can view this one until") || !strings.Contains(lines, "20 within an hour, or 50 within a day") {
 		t.Fatalf("agentctl doctor: %q", lines)
 	}
 	if log := auditLog(t, garage); !strings.Contains(log, `"device":"attic","action":"view-lock-all","status":429,"detail":"20 wrong passwords within 1h0m0s from all machines together: viewing is locked for every machine until `) {
@@ -91,12 +94,9 @@ func TestViewAttemptsThatCantBeReadLockViewing(t *testing.T) {
 	if os.Geteuid() == 0 {
 		t.Skip("root reads a file without permission")
 	}
-	garage, studio := viewPair(t)
-	attic := newDeck(t, "attic")
-	join(t, garage, attic, garage.addr)
-	if err := garage.s.Node.Views.SetPassword("local", viewPassword); err != nil {
-		t.Fatal(err)
-	}
+	// The file is there before the service first reads it, as after a
+	// restart: it reads the count once and keeps it in memory.
+	garage := newDeck(t, "garage")
 	path := filepath.Join(garage.dir, "view-attempts.json")
 	until := time.Now().Add(viewpass.MaxLock).UTC().Truncate(time.Second)
 	kept, _ := json.Marshal(viewpass.Tries{Machines: map[string]viewpass.Attempts{"studio": {Locks: 7, LockedUntil: until, Last: time.Now()}}})
@@ -106,6 +106,12 @@ func TestViewAttemptsThatCantBeReadLockViewing(t *testing.T) {
 	if err := os.Chmod(path, 0); err != nil {
 		t.Fatal(err)
 	}
+	if err := garage.s.Node.Views.SetPassword("local", viewPassword); err != nil {
+		t.Fatal(err)
+	}
+	studio, attic := newDeck(t, "studio"), newDeck(t, "attic")
+	join(t, garage, studio, garage.addr)
+	join(t, garage, attic, garage.addr)
 	for _, from := range []*deck{studio, attic} {
 		if code, o := tryView(t, from, garage, viewPassword); code != http.StatusTooManyRequests || !o.All {
 			t.Fatalf("%s while the count can't be read: %d %+v", from.s.Node.Name, code, o)

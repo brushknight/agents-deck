@@ -157,8 +157,11 @@ func TestViewPasswordResetIsLoud(t *testing.T) {
 	if w := post(t, h, "/local/machines/view-password", `{"password":"`+viewPassword+`"}`); w.Code != http.StatusOK {
 		t.Fatalf("the first password: %d %s", w.Code, w.Body)
 	}
-	if f := d.s.Node.WorkspaceFacts(); !f.View.Reset.IsZero() {
-		t.Fatalf("a first password counts as a reset: %+v", f.View)
+	if f := d.s.Node.WorkspaceFacts(); !f.View.Reset.IsZero() || f.View.First.IsZero() || f.View.FirstBy != "local" {
+		t.Fatalf("a first password is no reset, and is said: %+v", f.View)
+	}
+	if p := diagnostics.WorkspaceProblemsOf(d.s.Node.WorkspaceFacts()); len(p) != 1 || !strings.Contains(p[0].Detail, "viewing was turned on") {
+		t.Fatalf("agentctl doctor after a first password: %+v", p)
 	}
 	for body, want := range map[string]int{`{}`: http.StatusBadRequest, `{"password":"short"}`: http.StatusBadRequest} {
 		if w := post(t, h, "/local/machines/view-password/reset", body); w.Code != want {
@@ -184,7 +187,7 @@ func TestViewPasswordResetIsLoud(t *testing.T) {
 		t.Fatalf("the facts for agentctl doctor: %+v", f.View)
 	}
 	problems := diagnostics.WorkspaceProblemsOf(f)
-	if len(problems) != 1 || !strings.Contains(problems[0].Detail, "view password was reset") || !strings.Contains(problems[0].Detail, "without the old one") {
+	if len(problems) != 2 || !strings.Contains(problems[1].Detail, "view password was reset") || !strings.Contains(problems[1].Detail, "without the old one") {
 		t.Fatalf("agentctl doctor: %+v", problems)
 	}
 	// The old password is gone; the new one is the current one.
@@ -194,6 +197,36 @@ func TestViewPasswordResetIsLoud(t *testing.T) {
 	if w := post(t, h, "/local/machines/view-password/clear", `{"current":"`+fresh+`"}`); w.Code != http.StatusOK {
 		t.Fatalf("a clear with the new password: %d %s", w.Code, w.Body)
 	}
+
+	// R-3 of the recheck: reset, clear, set. Three calls on the unix
+	// socket took the mark away. It stays now: in the status, with and
+	// without a password, and in agentctl doctor.
+	said := func(when string) {
+		t.Helper()
+		var m struct {
+			ViewPassword struct {
+				Set     bool
+				Reset   time.Time
+				ResetBy string
+			} `json:"viewPassword"`
+		}
+		getJSON(t, h, "/local/machines", &m)
+		if m.ViewPassword.Reset.IsZero() || m.ViewPassword.ResetBy != "local" {
+			t.Fatalf("%s: the status doesn't say reset: %+v", when, m.ViewPassword)
+		}
+		found := false
+		for _, p := range diagnostics.WorkspaceProblemsOf(d.s.Node.WorkspaceFacts()) {
+			found = found || strings.Contains(p.Detail, "view password was reset")
+		}
+		if !found {
+			t.Fatalf("%s: agentctl doctor doesn't say reset", when)
+		}
+	}
+	said("after the clear")
+	if w := post(t, h, "/local/machines/view-password", `{"password":"`+fresh+`"}`); w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `"reset"`) {
+		t.Fatalf("set after the clear: %d %s", w.Code, w.Body)
+	}
+	said("after reset, clear, set")
 }
 
 // Another machine of the workspace, with its certificate, can't set or
