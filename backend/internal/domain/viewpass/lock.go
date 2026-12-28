@@ -5,16 +5,22 @@ import "time"
 // Attempts is what a machine keeps about one viewing machine's wrong
 // passwords.
 type Attempts struct {
-	Wrong       int       `json:"wrong"`                // wrong passwords since the last right one or the last lock
+	Wrong       int       `json:"wrong"`                // wrong passwords counted towards the next lock
 	Locks       int       `json:"locks,omitempty"`      // locks in a row
 	LockedUntil time.Time `json:"lockedUntil,omitzero"` // zero: not locked
 	Last        time.Time `json:"last,omitzero"`        // the last wrong password
 }
 
+// wall is t on the wall clock alone. A time from time.Now also carries a
+// monotonic reading, which Go compares first, and that one stops while the
+// computer sleeps: a lock or a view measured with it would outlast its
+// time by the length of the sleep.
+func wall(t time.Time) time.Time { return t.Round(0) }
+
 // Locked says whether the viewing machine is locked out at now, and until
 // when.
 func (a Attempts) Locked(now time.Time) (until time.Time, locked bool) {
-	if now.Before(a.LockedUntil) {
+	if wall(now).Before(wall(a.LockedUntil)) {
 		return a.LockedUntil, true
 	}
 	return time.Time{}, false
@@ -23,32 +29,47 @@ func (a Attempts) Locked(now time.Time) (until time.Time, locked bool) {
 // Left is how many wrong passwords are left before the next lock.
 func (a Attempts) Left() int { return max(MaxTries-a.Wrong, 0) }
 
+// halvings is how many whole HalfLifes passed at now without a wrong
+// password: counted from the last one, or from the end of the last lock
+// when that is later.
+func halvings(last, lockedUntil, now time.Time) uint {
+	quiet := wall(last)
+	if wall(lockedUntil).After(quiet) {
+		quiet = wall(lockedUntil)
+	}
+	if quiet.IsZero() || !wall(now).After(quiet) {
+		return 0
+	}
+	return uint(min(wall(now).Sub(quiet)/HalfLife, 62))
+}
+
 // Failed notes a wrong password at now. The MaxTries-th locks the viewing
 // machine out: for FirstLock, then twice as long each time, up to MaxLock.
-// After QuietTime without a wrong password, counted from the end of the
-// last lock, the locks start at FirstLock again.
+// What was counted before is halved first for each HalfLife that passed
+// without a wrong password. Nothing else takes it back: there is no
+// "passed" for a right password, on purpose. Someone who guesses with a
+// machine's certificate between its owner's own views would otherwise
+// never be locked out.
 func (a Attempts) Failed(now time.Time) (next Attempts, locked bool) {
-	quiet := a.Last // the quiet time starts when the last lock ended
-	if a.LockedUntil.After(quiet) {
-		quiet = a.LockedUntil
-	}
-	if !quiet.IsZero() && now.Sub(quiet) >= QuietTime {
-		a.Locks, a.Wrong = 0, 0
-	}
+	n := halvings(a.Last, a.LockedUntil, now)
+	a.Wrong >>= n
+	a.Locks >>= n
 	a.Last = now
 	a.Wrong++
 	if a.Wrong < MaxTries {
 		return a, false
 	}
-	a.LockedUntil = now.Add(LockFor(a.Locks))
+	a.LockedUntil = now.Add(lockFrom(FirstLock, a.Locks))
 	a.Locks++
 	a.Wrong = 0
 	return a, true
 }
 
 // LockFor is how long the lock after locks earlier ones lasts.
-func LockFor(locks int) time.Duration {
-	d := FirstLock
+func LockFor(locks int) time.Duration { return lockFrom(FirstLock, locks) }
+
+func lockFrom(first time.Duration, locks int) time.Duration {
+	d := first
 	for range locks {
 		if d >= MaxLock {
 			break
@@ -58,16 +79,76 @@ func LockFor(locks int) time.Duration {
 	return min(d, MaxLock)
 }
 
-// Passed is the state after a right password: nothing counted.
-func (Attempts) Passed() Attempts { return Attempts{} }
+// Budget is what a machine keeps about the wrong passwords of all viewing
+// machines together. The lock of Attempts is per machine name, and a
+// member of the workspace can bring in new names; this one doesn't care
+// under which name a guess came.
+type Budget struct {
+	Recent      []time.Time `json:"recent,omitempty"`     // the wrong passwords of the last TotalWindow
+	Locks       int         `json:"locks,omitempty"`      // locks in a row
+	LockedUntil time.Time   `json:"lockedUntil,omitzero"` // zero: viewing isn't locked
+	Last        time.Time   `json:"last,omitzero"`        // the last wrong password
+}
+
+// Locked says whether viewing is locked for every machine at now, and
+// until when.
+func (b Budget) Locked(now time.Time) (until time.Time, locked bool) {
+	if wall(now).Before(wall(b.LockedUntil)) {
+		return b.LockedUntil, true
+	}
+	return time.Time{}, false
+}
+
+// Count is how many wrong passwords of the last TotalWindow count at now.
+func (b Budget) Count(now time.Time) int {
+	n := 0
+	for _, t := range b.Recent {
+		if wall(now).Sub(wall(t)) < TotalWindow {
+			n++
+		}
+	}
+	return n
+}
+
+// Failed notes a wrong password at now, from whichever machine. The
+// TotalTries-th within TotalWindow locks viewing for every machine: for
+// FirstTotalLock, then twice as long each time, up to MaxLock. The locks
+// in a row are halved for each HalfLife without a wrong password, and by
+// nothing else.
+func (b Budget) Failed(now time.Time) (next Budget, locked bool) {
+	b.Locks >>= halvings(b.Last, b.LockedUntil, now)
+	recent := make([]time.Time, 0, TotalTries)
+	for _, t := range b.Recent {
+		if wall(now).Sub(wall(t)) < TotalWindow && len(recent) < TotalTries-1 {
+			recent = append(recent, t)
+		}
+	}
+	b.Recent = append(recent, now)
+	b.Last = now
+	if len(b.Recent) < TotalTries {
+		return b, false
+	}
+	b.LockedUntil = now.Add(lockFrom(FirstTotalLock, b.Locks))
+	b.Locks++
+	b.Recent = nil
+	return b, true
+}
+
+// Tries is everything a machine keeps about wrong view passwords: each
+// viewing machine's, and the count across all of them.
+type Tries struct {
+	Machines map[string]Attempts `json:"machines"`
+	All      Budget              `json:"all"`
+}
 
 // Ended says whether a view that started at opened and last read at last
-// has ended at now, and why: "idle" or "ran out".
+// has ended at now, and why: "idle" or "ran out". By the wall clock, so
+// the time a computer slept counts.
 func Ended(opened, last, now time.Time) (why string, ended bool) {
 	switch {
-	case now.Sub(opened) >= MaxLife:
+	case wall(now).Sub(wall(opened)) >= MaxLife:
 		return EndedRanOut, true
-	case now.Sub(last) >= IdleTime:
+	case wall(now).Sub(wall(last)) >= IdleTime:
 		return EndedIdle, true
 	}
 	return "", false
@@ -81,5 +162,6 @@ const (
 	EndedByOwner  = "ended by the owner"
 	EndedPassword = "password changed"
 	EndedRemoved  = "machine removed"
+	EndedScope    = "scope lowered"
 	EndedReplaced = "opened again"
 )

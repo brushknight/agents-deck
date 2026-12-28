@@ -50,6 +50,7 @@ type viewStartAnswer struct {
 	Nonce  []byte `json:"nonce"`
 	Reason string `json:"reason"`
 	Error  string `json:"error"`
+	All    bool   `json:"all"`
 }
 
 type viewOpenAnswer struct {
@@ -59,6 +60,7 @@ type viewOpenAnswer struct {
 	Signature  []byte    `json:"signature"`
 	Left       int       `json:"left"`
 	RetryAfter int       `json:"retryAfter"`
+	All        bool      `json:"all"`
 	Why        string    `json:"why"`
 	Error      string    `json:"error"`
 }
@@ -70,7 +72,7 @@ func tryView(t *testing.T, from, to *deck, pw string) (int, viewOpenAnswer) {
 	mine := bytes.Repeat([]byte{9}, viewpass.NonceBytes)
 	var c viewStartAnswer
 	if code := nodePost(t, from, to, "/node/v1/view/start", map[string]any{"nonce": mine}, &c); code != http.StatusOK {
-		return code, viewOpenAnswer{Error: c.Error, Why: c.Reason}
+		return code, viewOpenAnswer{Error: c.Error, Why: c.Reason, All: c.All}
 	}
 	x, _ := from.s.Node.Get(to.s.Node.Name)
 	proof, expect, err := viewpass.Proof(pw, viewpass.Exchange{Viewer: from.s.Node.Name, ViewerCA: from.s.CA.Fingerprint(),
@@ -232,11 +234,11 @@ func TestViewWrongPasswordsLockTheMachineOut(t *testing.T) {
 			t.Errorf("the audit log has no line %s:\n%s", want, log)
 		}
 	}
-	// A new password lifts the lock.
-	if err := garage.s.Node.Views.SetPassword("local", viewPassword); err != nil {
+	// A new password lifts no lock.
+	if err := garage.s.Node.Views.ChangePassword("local", viewPassword, "another long password"); err != nil {
 		t.Fatal(err)
 	}
-	if code, _ := tryView(t, studio, garage, viewPassword); code != http.StatusOK {
+	if code, _ := tryView(t, studio, garage, "another long password"); code != http.StatusTooManyRequests {
 		t.Fatalf("after a new password: %d", code)
 	}
 }

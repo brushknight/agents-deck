@@ -158,7 +158,7 @@ _agentctl() {
           'view-password:let other machines view this one' 'views:which machines view this one')
         _describe -t machines 'machines command' sub
       elif (( CURRENT == 4 )) && [[ ${words[3]} == remove ]]; then _agentctl_values machines 'machines'
-      elif (( CURRENT == 4 )) && [[ ${words[3]} == view-password ]]; then _values 'view password' status set clear
+      elif (( CURRENT == 4 )) && [[ ${words[3]} == view-password ]]; then _values 'view password' status set clear reset
       fi ;;
     telegram)
       if (( CURRENT == 3 )); then

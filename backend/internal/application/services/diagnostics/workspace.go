@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/deckfacts"
+	"github.com/brushknight/agents-deck/backend/internal/domain/viewpass"
 )
 
 // WorkspaceProblem is one way the machines of a workspace can be stuck,
@@ -106,7 +107,47 @@ func WorkspaceProblemsOf(f deckfacts.WorkspaceFacts) []WorkspaceProblem {
 		add(name+" was offered with two CAs: the shared feed leaves out what is written in its name until an admin here keeps one",
 			"run agentctl machines on "+name+" (its first line shows its CA), then here: agentctl machines resolve "+name+" --ca <that fingerprint>")
 	}
+	out = append(out, viewProblems(f.View, now)...)
 	return out
+}
+
+// viewProblems words what the owner should know about this machine's view
+// password.
+func viewProblems(v deckfacts.ViewFacts, now time.Time) []WorkspaceProblem {
+	var out []WorkspaceProblem
+	if !v.Reset.IsZero() {
+		by := "a program on this computer"
+		if v.ResetBy == "web" {
+			by = "the dashboard"
+		}
+		out = append(out, WorkspaceProblem{
+			Detail: "this machine's view password was reset " + when(v.Reset, now) + " without the old one, by " + by +
+				": whoever knows the new one can view this machine from another machine of the workspace",
+			Fix: "if that wasn't you, set your own (agentctl machines view-password reset) and look at audit.log for what asked; this line goes a day after the reset",
+		})
+	}
+	if now.Before(v.LockedUntil) {
+		out = append(out, WorkspaceProblem{
+			Detail: fmt.Sprintf("no machine can view this one until %s: %d wrong view passwords came within %s, from all machines together",
+				when(v.LockedUntil, now), viewpass.TotalTries, hours(viewpass.TotalWindow)),
+			Fix: "audit.log has each one (view-open, 401) under the machine it came from; take out a machine you don't know (agentctl machines remove <name>). The lock ends by itself, and a new password doesn't lift it",
+		})
+	}
+	if v.Unreadable != "" {
+		out = append(out, WorkspaceProblem{
+			Detail: "no machine can view this one: the count of wrong view passwords can't be read (" + v.Unreadable + ")",
+			Fix:    "make view-attempts.json in the data folder readable again. It is never written over while it can't be read; if it is broken for good, move it away and the count starts again",
+		})
+	}
+	return out
+}
+
+// hours is d as "an hour" or "N hours".
+func hours(d time.Duration) string {
+	if d == time.Hour {
+		return "an hour"
+	}
+	return fmt.Sprintf("%d hours", int(d.Hours()))
 }
 
 // versions says which version each machine runs, as far as it is known.
