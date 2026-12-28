@@ -125,7 +125,8 @@ func anonLimits(h http.Handler) http.Handler {
 // (a handshake under way, pairing, joining): at most perSource from one
 // source (an IPv4 address, or an IPv6 /64, since one machine can use any
 // address in its /64) and max in all. Past either, the oldest such
-// connection (of that source, or of all) is closed to make room: a new
+// connection of that source, or (past max) of the source with the most
+// open, is closed to make room: a new
 // connection is never refused, so a flood of stalled handshakes can't
 // keep a paired device out. Once a request on a connection comes with a
 // verified certificate (verified), it no longer counts.
@@ -157,7 +158,21 @@ func (c *connLimit) Accept() (net.Conn, error) {
 			}
 		}
 	} else if c.unverified.Len() >= c.max {
-		out = c.unverified.Front().Value.(*limitedConn)
+		// Fair share: the oldest of the source with the most open goes, so
+		// a flood from many sources pushes out its own connections, not a
+		// slow board's handshake.
+		most := ""
+		for src, n := range c.open {
+			if n > c.open[most] || (n == c.open[most] && src < most) {
+				most = src
+			}
+		}
+		for e := c.unverified.Front(); e != nil; e = e.Next() {
+			if x := e.Value.(*limitedConn); x.src == most {
+				out = x
+				break
+			}
+		}
 	}
 	if out != nil {
 		c.dropLocked(out)

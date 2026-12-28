@@ -533,8 +533,9 @@ the deck's CA and belong to an active device in `devices.json`; a revoked device
 
 It has limits, since anyone on the network can reach it. At most 512 connections that haven't shown a
 certificate yet (a handshake under way, pairing, joining) are open at once, and 64 from one source (an
-IPv4 address, or an IPv6 /64). Past either, the oldest such connection, of that source or of all, is
-closed to make room: a new connection is never refused, so stalled handshakes can't keep a paired
+IPv4 address, or an IPv6 /64). Past either, the oldest such connection is closed to make room, of
+that source, or past 512 of the source with the most open (so a flood from many addresses pushes out
+its own connections, not a slow board's handshake): a new connection is never refused, so stalled handshakes can't keep a paired
 device out. Once a request on a connection comes with a verified certificate, that connection no
 longer counts. A request's line and headers must fit in 16 KiB and arrive within 10 s. On HTTP/2, at
 most 100 streams run at once on a connection. A request without a certificate gets 30 s to send its
