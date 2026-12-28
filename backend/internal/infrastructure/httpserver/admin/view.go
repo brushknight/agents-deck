@@ -77,6 +77,9 @@ func writeViewErr(w http.ResponseWriter, err error) {
 		if !ve.Until.IsZero() {
 			body["until"] = ve.Until.UTC()
 		}
+		if ve.All {
+			body["all"] = true // every machine is locked out there, not this one alone
+		}
 	case node.ViewEnded:
 		body["why"] = ve.Why
 	}

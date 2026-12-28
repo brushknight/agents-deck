@@ -121,9 +121,15 @@ again. The time a computer slept counts.
   remove it, and its view ends.
 
 To view another machine, this machine's dashboard asks for that machine's view password. It is typed
-once, used for one check, and kept nowhere. The view is open in the browser only: `agentctl` and agents
-on this machine can't read through it. Five wrong passwords lock this machine out of that one for 15
-minutes, and longer each time after.
+once, used for one check, and kept nowhere. The view is opened and read in the dashboard: `agentctl` has
+no command for it. That is not a wall against a program running on this machine as you, an agent
+included: it can ask for a dashboard login code and then read through a view you opened. Five wrong
+passwords lock this machine out of that one for 15 minutes, and longer each time after.
+
+What the other machine sends is treated as another machine's words. This machine keeps only the fields
+a view may have, takes control characters and direction overrides out of every text, and cuts long
+texts and lists, before the dashboard gets it. If that machine is removed from the workspace, or joins
+again with another certificate, this machine's view of it ends.
 
 **Wrong passwords.** Five wrong passwords lock that machine out for 15 minutes, and twice as long each
 time after, up to a day. So one machine gets about 40 guesses on its first day and 5 a day after.

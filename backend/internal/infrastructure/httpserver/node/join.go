@@ -430,6 +430,9 @@ func (m *Manager) forgetRemoved(r workspace.Member, why string) (forgot bool, er
 	}
 	m.forgetIntrosLocked(name)
 	m.wmu.Unlock()
+	m.vmu.Lock()
+	delete(m.viewing, name) // this machine's view of it, and its token (as forgetWith does)
+	m.vmu.Unlock()
 	m.forgetRemote(name)
 	m.dropClient(name)
 	m.cutStreams(name, name+" is no longer in the workspace")

@@ -1749,10 +1749,32 @@ salt or a token.
 service on `127.0.0.1`; the service makes the proof, forgets the password and keeps the token in memory,
 one view per machine viewed. A restart of either service ends the view. Before the view counts, the
 viewing machine checks the other machine's signature: one that let the proof through without holding
-the verifier is not read from. What comes back is another machine's data: it must be JSON, at most 4 MB,
-and it is cut to the same list of fields again on the viewing machine; a refusal's words are cut to 200
-plain characters. The viewing machine's audit log has `view-open <name>` and `view-close <name>` under
-who asked.
+the verifier is not read from. It makes no proof for a challenge with fewer rounds than every machine
+keeps its verifier at (600,000), or with a salt that isn't 16 bytes: the machine asked picks both, and a
+proof at fewer rounds would be cheaper to guess the typed password against. The viewing machine's audit
+log has `view-open <name>` and `view-close <name>` under who asked.
+
+*What the viewing machine lets through.* The machine viewed may be hostile: it knows its own password
+and holds its own CA. So its answer to a read must be JSON, at most 4 MB, and goes through
+`viewpass.Clean` before the dashboard gets it:
+
+- it is cut to the same list of fields again, for every read; none is let through whole, so a field
+  that machine added on its own is dropped at any depth, and a listed field of the wrong type is dropped;
+- every text loses control characters, escape sequences, invalid UTF-8 and the characters that turn the
+  reading direction around or draw nothing (U+202A to U+202E, U+2066 to U+2069, U+200E, U+200F, U+061C,
+  U+200B, U+2028, U+2029, U+FEFF); line breaks and tabs stay;
+- a text is cut at 64 KB, a list at 2,000 entries, and a value a shape lets through as it is (a bare
+  name) at 6 levels deep, 2,000 fields and field names of 128 bytes.
+
+Text stays text: markup in it is not removed, and the dashboard must never make markup of it. None of
+that machine's words reach the screen when it refuses: the sentence is the viewing machine's own, picked
+by the status, and `why` is one of the fixed words a view ends with or nothing.
+
+The view is of the machine it was opened on. The viewing machine keeps the CA fingerprint and the
+certificate it held for it then; when that machine is removed (also when the removal comes from another
+member), or the name is linked again with another CA or certificate, the view and its token are dropped
+(`410`, `why` `"machine removed"`). Its lifetime is counted on the wall clock, so the time a computer
+sleeps counts.
 
 These three calls answer the dashboard only. On the unix socket they are `404`, so a script or an agent
 on the viewing machine can't read through a view someone opened in the browser. This is not a wall
@@ -1813,7 +1835,7 @@ admin package checks this table against its own routes (`TestDocsListEveryCall`)
 | POST | `/admin/v1/machines/view-password/reset` | `{"password"}` | `{"set": true, "since", "reset", "resetBy"}`: a new view password without the current one, for one that was forgotten (`agentctl machines view-password reset`). Every open view ends, no lock is lifted, and the owner is told for 24 hours (`workspaceProblems`, `agentctl doctor`) |
 | GET | `/admin/v1/machines/views` | – | `{"views": [{"viewer", "by", "opened", "last", "expires"}], "locked": [{"viewer", "until"}], "all": {"lockedUntil", "wrong", "unreadable"}}`: the machines viewing this one now, and the ones locked out after wrong passwords (`agentctl machines views`). `all` is the count across machines: with `lockedUntil`, no machine can view this one until then |
 | POST | `/admin/v1/machines/views/end` | `{"name"}`, or `{}` for every machine | `{"ended"}`: how many views it ended (`agentctl machines views end [<name>]`). That machine needs the password again |
-| POST | `/admin/v1/machines/{name}/view` | `{"password"}` | `{"machine", "idle", "expires"}`: opens this machine's view of that machine with its view password (see "Viewing another machine"). `idle` is how many seconds it may go without a read, `expires` when it ends at the latest. The password goes into one proof and is kept nowhere. From the dashboard only: `404` on the unix socket. `403` with `"reason": "wrong"` and `left` (tries before a lock); `429` with `retryAfter` (seconds) and `until` while this machine is locked out there; `409` with `"reason": "off"` when that machine has no view password, `"old"` when its version is from before viewing; `503` when it is out of reach; `502` for anything else it refused. Never `401`, which on the dashboard means its own session ended |
+| POST | `/admin/v1/machines/{name}/view` | `{"password"}` | `{"machine", "idle", "expires"}`: opens this machine's view of that machine with its view password (see "Viewing another machine"). `idle` is how many seconds it may go without a read, `expires` when it ends at the latest. The password goes into one proof and is kept nowhere. From the dashboard only: `404` on the unix socket. `403` with `"reason": "wrong"` and `left` (tries before a lock); `429` with `retryAfter` (seconds) and `until` while this machine is locked out there, and `"all": true` when every machine is; `409` with `"reason": "off"` when that machine has no view password, `"old"` when its version is from before viewing; `503` when it is out of reach; `502` for anything else it refused. Never `401`, which on the dashboard means its own session ended |
 | GET | `/admin/v1/machines/{name}/view/{what}` | – | one read of that machine through the open view: `what` is a name from the list under "Viewing another machine", and the answer is that read's JSON with only the fields a view may have. From the dashboard only. `410` with `why` when no view is open or it ended (ask for the password again); `400` for a name that isn't a read; `503` and `502` as above |
 | POST | `/admin/v1/machines/{name}/view/leave` | – | `{"left"}`: leaves the view. It is forgotten here at once and that machine is told. From the dashboard only |
 | GET | `/admin/v1/outbox` | – | `{"outbox": [{"machine", "waiting", "answers"}]}`: the calls waiting for each machine (`agentctl machines waiting`) |
