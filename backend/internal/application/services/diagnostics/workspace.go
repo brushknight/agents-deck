@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/deckfacts"
+	"github.com/brushknight/agents-deck/backend/internal/domain/viewpass"
 )
 
 // WorkspaceProblem is one way the machines of a workspace can be stuck,
@@ -135,7 +136,34 @@ func viewProblems(v deckfacts.ViewFacts, now time.Time) []WorkspaceProblem {
 			Fix: "if that wasn't you, set your own (agentctl machines view-password reset) and look at audit.log for what asked; this line goes a day after the reset",
 		})
 	}
+	if now.Before(v.LockedUntil) {
+		out = append(out, WorkspaceProblem{
+			Detail: fmt.Sprintf("no machine can view this one until %s: too many wrong view passwords came from all machines together (%d within %s, or %d within a day)",
+				when(v.LockedUntil, now), viewpass.TotalTries, hours(viewpass.TotalWindow), viewpass.DayTries),
+			Fix: "audit.log has each one (view-open, 401) under the machine it came from; take out a machine you don't know (agentctl machines remove <name>). The lock ends by itself, and a new password doesn't lift it. To end it now: move view-attempts.json out of the data folder and restart agents deck (the count starts again)",
+		})
+	} else if v.WrongDay >= viewpass.DayTries/2 {
+		out = append(out, WorkspaceProblem{
+			Detail: fmt.Sprintf("%d wrong view passwords came for this machine in the last day, from all machines together: at %d no machine can view it for a while",
+				v.WrongDay, viewpass.DayTries),
+			Fix: "audit.log has each one (view-open, 401) under the machine it came from; take out a machine you don't know (agentctl machines remove <name>)",
+		})
+	}
+	if v.Unreadable != "" {
+		out = append(out, WorkspaceProblem{
+			Detail: "no machine can view this one: the count of wrong view passwords can't be read (" + v.Unreadable + ")",
+			Fix:    "make view-attempts.json in the data folder readable again. It is never written over while it can't be read; if it is broken for good, move it away and the count starts again",
+		})
+	}
 	return out
+}
+
+// hours is d as "an hour" or "N hours".
+func hours(d time.Duration) string {
+	if d == time.Hour {
+		return "an hour"
+	}
+	return fmt.Sprintf("%d hours", int(d.Hours()))
 }
 
 // versions says which version each machine runs, as far as it is known.

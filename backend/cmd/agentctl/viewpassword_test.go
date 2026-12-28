@@ -51,3 +51,30 @@ func TestViewStatusLine(t *testing.T) {
 		t.Error(reset)
 	}
 }
+
+func TestPrintViews(t *testing.T) {
+	now := time.Date(2026, 12, 28, 10, 0, 0, 0, time.Local)
+	var b bytes.Buffer
+	printViews(&b, viewsReply{}, now)
+	if b.String() != "no machine is viewing this one\n" {
+		t.Errorf("nothing: %q", b.String())
+	}
+	b.Reset()
+	printViews(&b, viewsReply{All: viewsvc.Guard{LockedUntil: now.Add(30 * time.Minute)},
+		Locked: []viewsvc.Lock{{Viewer: "studio", Until: now.Add(15 * time.Minute)}}}, now)
+	for _, want := range []string{"no machine can view this one until 28 Dec 10:30: too many wrong passwords from all machines together", "studio is locked out until 28 Dec 10:15"} {
+		if !strings.Contains(b.String(), want) {
+			t.Errorf("no %q in:\n%s", want, b.String())
+		}
+	}
+	b.Reset()
+	printViews(&b, viewsReply{All: viewsvc.Guard{LockedUntil: now.Add(-time.Minute)}}, now)
+	if strings.Contains(b.String(), "no machine can view") {
+		t.Errorf("a lock that is over: %q", b.String())
+	}
+	b.Reset()
+	printViews(&b, viewsReply{All: viewsvc.Guard{Unreadable: "view-attempts.json can't be read (permission denied)"}}, now)
+	if !strings.Contains(b.String(), "the count of wrong passwords can't be read (view-attempts.json") {
+		t.Errorf("unreadable: %q", b.String())
+	}
+}

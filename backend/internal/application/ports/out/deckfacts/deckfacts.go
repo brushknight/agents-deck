@@ -169,6 +169,15 @@ type ViewFacts struct {
 	// than a day ago: viewing was turned on.
 	First   time.Time
 	FirstBy string
+	// LockedUntil: viewing is locked for every machine until then, after
+	// too many wrong passwords from all machines together (zero: it isn't).
+	LockedUntil time.Time
+	// WrongDay: the wrong view passwords of the last day, from all
+	// machines together.
+	WrongDay int
+	// Unreadable: why the kept count of wrong passwords can't be read ("":
+	// it reads). While it can't, every machine is locked out.
+	Unreadable string
 }
 
 // PeerWorkspace is one machine linked here, as far as the workspace goes.

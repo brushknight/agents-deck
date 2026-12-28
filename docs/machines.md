@@ -112,6 +112,32 @@ this machine has a **view password**. Without one, viewing is off. That is how e
 - `agentctl machines view-password` says whether one is set, and since when.
 - `agentctl machines view-password reset` is for a password you forgot (see below).
 
+A view is read-only, ends after 15 minutes without use or after an hour, and then asks for the password
+again. The time a computer slept counts.
+
+- `agentctl machines views` lists the machines viewing this one now, and the ones locked out.
+- `agentctl machines views end <name>` ends that machine's view. Without a name it ends every view.
+- A machine needs admin scope here to view this one (the scope it joined with). Lower its scope, or
+  remove it, and its view ends.
+
+**Wrong passwords.** Five wrong passwords lock that machine out for 15 minutes, and twice as long each
+time after, up to a day. So one machine gets about 40 guesses on its first day and 5 a day after.
+Nothing but time takes a wrong password back: not a right password, not a new one. What was counted is
+halved for each week without a wrong password.
+
+Wrong passwords are also counted across all machines together: 20 within an hour, or 50 within a day,
+lock viewing for every machine, for an hour, then twice as long each time, up to a day. This is because
+a member of your workspace can bring in new machines, and each new name would otherwise get its own five
+guesses. `agentctl machines views` and `agentctl doctor` say when viewing is locked, and until when, and
+`agentctl doctor` already says so when half of a day's 50 have come. One machine alone can't cause it:
+its own locks keep it under 20 an hour and under 50 a day.
+
+A member that keeps sending wrong passwords under new names can keep viewing locked. The audit log has
+each one under the name it came from: remove that member (`agentctl machines remove <name>`), and the
+machines it brought in are held with it. The lock then ends by itself. To end it at once, move
+`view-attempts.json` out of the data folder and restart agents deck: the count is read when the service
+starts, so moving the file alone changes nothing. A new or reset password does not end a lock.
+
 You set it on the machine itself. The machine keeps a slow hash of the password, not the password. Use
 a different one on each machine.
 
@@ -180,6 +206,7 @@ Only an admin on this machine can do either.
 | `agentctl machines cancel <key>` | take back a waiting call |
 | `agentctl machines start-on …` | where new agents start (`--tag`, `--confirm`, `--drop`) |
 | `agentctl machines view-password [set \| clear \| reset]` | the password other machines need to view this one |
+| `agentctl machines views [end [<name>]]` | which machines view this one, and ending a view |
 | `agentctl new <folder> --on <machine>` | start an agent on another machine |
 | `agentctl attach [--view] <id>@<tag>` | watch or type into another machine's agent |
 | `agentctl result <agent>` | what an agent left |

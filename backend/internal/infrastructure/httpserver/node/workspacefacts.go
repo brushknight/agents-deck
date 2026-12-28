@@ -37,6 +37,8 @@ func (m *Manager) WorkspaceFacts() deckfacts.WorkspaceFacts {
 		st := m.Views.Status()
 		f.View.Reset, f.View.ResetBy = st.Reset, st.ResetBy
 		f.View.First, f.View.FirstBy = st.First, st.FirstBy
+		g := m.Views.Guard()
+		f.View.LockedUntil, f.View.Unreadable, f.View.WrongDay = g.LockedUntil, g.Unreadable, g.WrongDay
 	}
 	list := m.List()
 	linked := map[string]bool{m.Name: true}

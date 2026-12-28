@@ -4,7 +4,8 @@
 //
 // The password is an extra gate on top of the machines' link (TLS 1.3 and a
 // device certificate): the service is asked only for a machine the link
-// already let in. Setting and clearing the password is for this computer
+// already let in. A right password opens a view (sessions.go): short,
+// read-only, and for that machine's certificate alone. Setting and clearing the password is for this computer
 // only; the transports that reach those calls are the unix socket and the
 // dashboard on 127.0.0.1.
 //
@@ -30,6 +31,7 @@ import (
 	"github.com/brushknight/agents-deck/backend/internal/application/devices"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/audit"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/viewstore"
+	"github.com/brushknight/agents-deck/backend/internal/domain/throttle"
 	"github.com/brushknight/agents-deck/backend/internal/domain/viewpass"
 )
 
@@ -43,6 +45,14 @@ type Service struct {
 	Random io.Reader
 
 	mu sync.Mutex
+	// What follows is kept in memory only, so a restart ends every view
+	// (sessions.go). tries is the store's attempts, read once (nil: not
+	// read yet, or they couldn't be).
+	tries      *viewpass.Tries
+	challenges map[string]*challenge
+	sessions   map[string]*session // by viewing machine: one view each
+	ended      map[string]string   // why a machine's last view ended
+	lockNoted  throttle.Every      // audit lines for a locked-out machine's tries
 	// storeSaid is what the store last said was wrong with each file ("":
 	// nothing), so a file that stays unreadable is logged once, not at
 	// every hello.
@@ -51,7 +61,13 @@ type Service struct {
 
 // NewService is the service over store, writing to log, on the clock now.
 func NewService(store viewstore.Store, log audit.Audit, now func() time.Time) *Service {
-	return &Service{store: store, log: log, now: now, Random: rand.Reader, storeSaid: map[string]string{}}
+	// The wall clock only. A time from time.Now also carries a monotonic
+	// reading, which stops while the computer sleeps: a view's idle time
+	// and longest life, and a lock, would not count the sleep.
+	wall := func() time.Time { return now().Round(0) }
+	return &Service{store: store, log: log, now: wall, Random: rand.Reader, storeSaid: map[string]string{},
+		challenges: map[string]*challenge{}, sessions: map[string]*session{}, ended: map[string]string{},
+		lockNoted: throttle.Every{Period: time.Minute, Max: 64}}
 }
 
 // Status says whether this machine can be viewed.
@@ -78,19 +94,11 @@ func (s *Service) Status() Status {
 	defer s.mu.Unlock()
 	v, ok := s.verifier()
 	st := Status{Set: ok, Since: v.Set}
-	if t, ok := s.triesNow(); ok {
+	if t, ok := s.attempts(); ok {
 		m := t.Marks.Fresh(s.now())
 		st.Reset, st.ResetBy, st.First, st.FirstBy = m.Reset, m.ResetBy, m.First, m.FirstBy
 	}
 	return st
-}
-
-// triesNow is what is kept about wrong passwords, with the marks (s.mu
-// held); false when it can't be read.
-func (s *Service) triesNow() (viewpass.Tries, bool) {
-	t, err := s.store.Attempts()
-	s.storeNote("view attempts", err, "the file is left as it is")
-	return t, err == nil
 }
 
 // mark notes that a password was set without proving the one before it:
@@ -98,7 +106,7 @@ func (s *Service) triesNow() (viewpass.Tries, bool) {
 // where a clear doesn't reach it. When they can't be read nothing is
 // written over them, and the owner is told about that instead.
 func (s *Service) mark(now time.Time, by string, reset bool) {
-	t, ok := s.triesNow()
+	t, ok := s.attempts()
 	if !ok {
 		return
 	}
@@ -107,9 +115,7 @@ func (s *Service) mark(now time.Time, by string, reset bool) {
 	} else {
 		t.Marks.First, t.Marks.FirstBy = now, by
 	}
-	if err := s.store.SaveAttempts(t); err != nil {
-		log.Printf("view password: the mark for the owner wasn't kept: %v", err)
-	}
+	s.saveAttempts()
 }
 
 // verifier is the kept verifier (s.mu held). The file is read every time:
@@ -206,6 +212,7 @@ func (s *Service) setPassword(by, current, password string, reset bool) error {
 	if err := s.store.SaveVerifier(v); err != nil {
 		return err
 	}
+	s.passwordChanged()
 	detail := ""
 	switch {
 	case reset:
@@ -235,8 +242,19 @@ func (s *Service) ClearPassword(by, current string) error {
 	if err := s.store.ClearVerifier(); err != nil {
 		return err
 	}
+	s.passwordChanged()
 	s.audit(by, "view-password clear", 200, "")
 	return nil
+}
+
+// passwordChanged is what follows a new, cleared or reset password (s.mu
+// held): every view ends and every check under way is dropped. No lock is
+// lifted: the wrong passwords counted stay counted.
+func (s *Service) passwordChanged() {
+	for _, sess := range s.sessions {
+		s.end(sess, viewpass.EndedPassword)
+	}
+	clear(s.challenges)
 }
 
 // allowed says whether by may replace or clear the kept password with

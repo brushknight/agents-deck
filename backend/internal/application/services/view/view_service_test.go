@@ -21,6 +21,14 @@ type deck struct {
 	clock *fakeClock
 }
 
+// restart forgets the counts the service holds in memory, as a restart
+// would: the next call reads what the store has.
+func (d *deck) restart() {
+	d.mu.Lock()
+	d.tries = nil
+	d.mu.Unlock()
+}
+
 func newDeck(t *testing.T) *deck {
 	t.Helper()
 	d := &deck{store: &fakeStore{}, audit: &fakeAudit{}, clock: &fakeClock{t: time.Unix(1_700_000_000, 0)}}
@@ -81,6 +89,7 @@ func TestSetAndClearPassword(t *testing.T) {
 		t.Fatal("a refused password changed something")
 	}
 	d.store.tries = map[string]viewpass.Attempts{"studio": {Wrong: 3}}
+	d.restart()
 	if err := d.SetPassword("local", password); err != nil {
 		t.Fatal(err)
 	}
@@ -206,6 +215,7 @@ func TestAResetIsLoudAndLiftsNoLock(t *testing.T) {
 	until := d.clock.now().Add(viewpass.MaxLock)
 	d.store.tries = map[string]viewpass.Attempts{"studio": {Locks: 7, LockedUntil: until}}
 	d.store.all = viewpass.Budget{Locks: 2, LockedUntil: until}
+	d.restart()
 	d.audit.take()
 	d.clock.add(time.Minute)
 	const other = "set without the old one"

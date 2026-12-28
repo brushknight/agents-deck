@@ -112,7 +112,7 @@ func (m *Manager) hello() Hello {
 	started := m.started
 	m.lmu.Unlock()
 	h := Hello{Name: m.Name, Version: m.Version, Fingerprint: m.CA.Fingerprint(),
-		Clock: m.HLC().Now(), Wall: now.UnixMilli(), Started: started.UnixMilli()}
+		Clock: m.HLC().Now(), Wall: now.UnixMilli(), Started: started.UnixMilli(), View: m.viewable()}
 	if m.Announce != nil {
 		h.Addresses = cleanAddresses(m.Announce())
 	}

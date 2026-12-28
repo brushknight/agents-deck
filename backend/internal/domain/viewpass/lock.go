@@ -200,5 +200,6 @@ const (
 	EndedByOwner  = "ended by the owner"
 	EndedPassword = "password changed"
 	EndedRemoved  = "machine removed"
+	EndedScope    = "scope lowered"
 	EndedReplaced = "opened again"
 )
