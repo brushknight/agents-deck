@@ -62,7 +62,10 @@ func (d *Daemon) watchHerdrMachines(ctx context.Context) {
 		if listed.IsZero() || now.Sub(listed) >= herdrMachinesEvery {
 			listed = now
 			bin = herdr.Bin()
-			ms, err := herdr.Machines(bin)
+			ms, err := herdr.Machines(ctx, bin)
+			if ctx.Err() != nil {
+				return
+			}
 			if err != nil {
 				if err.Error() != listErr {
 					log.Printf("herdr machines: %v", err)
@@ -81,7 +84,7 @@ func (d *Daemon) watchHerdrMachines(ctx context.Context) {
 			wg.Add(1)
 			go func(id string) {
 				defer wg.Done()
-				d.readHerdrMachine(bin, id)
+				d.readHerdrMachine(ctx, bin, id)
 			}(id)
 		}
 		wg.Wait()
@@ -124,10 +127,14 @@ func (d *Daemon) herdrMachinesDue(now time.Time) []string {
 
 // readHerdrMachine reads one machine's server, and the screens of its
 // agents with a new question. A failure is logged when it differs from the
-// last one; a good read after failures is logged once.
-func (d *Daemon) readHerdrMachine(bin, id string) {
-	c := herdr.CLIClient{Bin: bin, Machine: id}
+// last one; a good read after failures is logged once. When ctx ends, the
+// herdr call under way is killed and nothing is kept.
+func (d *Daemon) readHerdrMachine(ctx context.Context, bin, id string) {
+	c := herdr.CLIClient{Bin: bin, Machine: id, Ctx: ctx}
 	snap, err := c.Read()
+	if ctx.Err() != nil {
+		return // the service stops: not the machine's failure
+	}
 	now := time.Now()
 	d.herdr.mu.Lock()
 	x := d.herdr.machines[id]
@@ -154,6 +161,9 @@ func (d *Daemon) readHerdrMachine(bin, id string) {
 	}
 	screens, seqs := map[string]string{}, map[string]int64{}
 	for _, a := range snap.Agents {
+		if ctx.Err() != nil {
+			return
+		}
 		if a.Status != "blocked" {
 			continue
 		}

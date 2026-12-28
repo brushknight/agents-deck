@@ -3,6 +3,7 @@
 package herdr
 
 import (
+	"context"
 	"os"
 	"path/filepath"
 	"strings"
@@ -73,7 +74,7 @@ func TestMachines(t *testing.T) {
 	bin := fakeBin(t, `[ "$1 $2 $3" = "machine list --json" ] || exit 9
 echo '[{"id":"p1","label":"Build machine","enabled":true},{"id":"p2","label":"Old","enabled":false},{"id":"p3","label":"","enabled":true}]'
 `)
-	ms, err := Machines(bin)
+	ms, err := Machines(context.Background(), bin)
 	if err != nil || len(ms) != 2 || ms[0] != (Machine{"p1", "Build machine", true}) || ms[1].Label != "p3" {
 		t.Fatalf("machines: %+v %v", ms, err)
 	}

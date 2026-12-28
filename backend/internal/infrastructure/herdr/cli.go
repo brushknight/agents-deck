@@ -47,6 +47,10 @@ type CLIClient struct {
 	// Timeout overrides both limits (tests); 0: CLIReadTimeout for reads,
 	// CLISendTimeout for sends.
 	Timeout time.Duration
+	// Ctx bounds every call too: once it ends, a running herdr (and the
+	// ssh under it) is killed. nil: context.Background (a send the deck
+	// starts runs to its own limit).
+	Ctx context.Context
 }
 
 // run runs one herdr command against the machine and returns its output.
@@ -68,7 +72,14 @@ func (c CLIClient) exec(limit time.Duration, what string, argv []string) ([]byte
 	if c.Timeout > 0 {
 		limit = c.Timeout
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), limit)
+	parent := c.Ctx
+	if parent == nil {
+		parent = context.Background()
+	}
+	if err := parent.Err(); err != nil {
+		return nil, fmt.Errorf("%s: %w", what, err)
+	}
+	ctx, cancel := context.WithTimeout(parent, limit)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, c.Bin, argv...)
 	cmd.Stdin = nil // /dev/null: nothing can wait on a password prompt
@@ -79,6 +90,8 @@ func (c CLIClient) exec(limit time.Duration, what string, argv []string) ([]byte
 	switch {
 	case err == nil:
 		return out, nil
+	case parent.Err() != nil:
+		return nil, fmt.Errorf("%s: %w", what, parent.Err())
 	case ctx.Err() != nil:
 		return nil, fmt.Errorf("%s: no answer within %s", what, limit)
 	}

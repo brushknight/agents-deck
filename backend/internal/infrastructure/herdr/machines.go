@@ -1,6 +1,7 @@
 package herdr
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -38,9 +39,10 @@ type Machine struct {
 }
 
 // Machines are the enabled machines saved in herdr: `herdr machine list
-// --json`, which reads herdr's local file and doesn't use the network.
-func Machines(bin string) ([]Machine, error) {
-	c := CLIClient{Bin: bin}
+// --json`, which reads herdr's local file and doesn't use the network. It
+// stops when ctx ends.
+func Machines(ctx context.Context, bin string) ([]Machine, error) {
+	c := CLIClient{Bin: bin, Ctx: ctx}
 	out, err := c.local(CLIReadTimeout, "machine", "list", "--json")
 	if err != nil {
 		return nil, err

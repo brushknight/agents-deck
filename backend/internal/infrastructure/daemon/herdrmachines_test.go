@@ -101,13 +101,13 @@ func on() *bool { b := true; return &b }
 func readMachines(t *testing.T, d *Daemon) {
 	t.Helper()
 	bin := herdr.Bin()
-	ms, err := herdr.Machines(bin)
+	ms, err := herdr.Machines(context.Background(), bin)
 	if err != nil {
 		t.Fatal(err)
 	}
 	d.setHerdrMachines(ms)
 	for _, id := range d.herdrMachinesDue(time.Now()) {
-		d.readHerdrMachine(bin, id)
+		d.readHerdrMachine(context.Background(), bin, id)
 	}
 }
 
@@ -277,9 +277,20 @@ func TestHerdrMachinesOnlyWhenTurnedOn(t *testing.T) {
 			f := newFakeHerdrCLI(t)
 			f.snapshot(t, "p1", remoteSnap("idle", 1))
 			d := &Daemon{Store: store.New(nil, "test", "0"), Cfg: c.cfg, Isolated: c.isolated}
-			ctx, cancel := context.WithTimeout(context.Background(), 300*time.Millisecond)
+			ctx, cancel := context.WithCancel(context.Background())
 			defer cancel()
-			d.WatchHerdr(ctx)
+			done := make(chan struct{})
+			go func() { d.WatchHerdr(ctx); close(done) }()
+			// Long enough for a first call; the stop kills a call under way,
+			// so the enabled case stops once one is logged.
+			for end := time.Now().Add(300 * time.Millisecond); time.Now().Before(end) || c.ran && time.Now().Before(end.Add(5*time.Second)); {
+				if len(f.calls()) > 0 {
+					break
+				}
+				time.Sleep(10 * time.Millisecond)
+			}
+			cancel()
+			<-done
 			if ran := len(f.calls()) > 0; ran != c.ran {
 				t.Fatalf("herdr ran: %v, want %v (%q)", ran, c.ran, f.calls())
 			}
