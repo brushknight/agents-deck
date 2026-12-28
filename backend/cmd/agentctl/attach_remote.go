@@ -83,7 +83,7 @@ func (e *attachRefused) Error() string { return e.msg }
 // openAttach asks this machine's service for a stream: the unix socket's
 // connection, upgraded, and a reader of its frames.
 func openAttach(agent string, mode rule.Mode, cols, rows int) (net.Conn, *bufio.Reader, error) {
-	conn, err := net.DialTimeout("unix", paths.Socket(), 2*time.Second)
+	conn, err := net.DialTimeout("unix", paths.FindSocket(), 2*time.Second)
 	if err != nil {
 		return nil, nil, fmt.Errorf("is the service running? %w", err)
 	}

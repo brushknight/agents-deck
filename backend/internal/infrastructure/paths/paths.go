@@ -92,8 +92,31 @@ func Socket() string {
 	if dir == "" {
 		return p
 	}
+	return filepath.Join(dir, socketName())
+}
+
+// socketName is the socket's name outside Data(): one per data folder.
+func socketName() string {
 	sum := sha256.Sum256([]byte(Data()))
-	return filepath.Join(dir, "agentsterm-"+hex.EncodeToString(sum[:4])+".sock")
+	return "agentsterm-" + hex.EncodeToString(sum[:4]) + ".sock"
+}
+
+// FindSocket is where a client looks for the service: Socket(), unless no
+// socket is there, Data()'s path is too long for one, and the service put
+// it in another folder only this user can use. The service may have run
+// with another environment ($XDG_RUNTIME_DIR set by a login session, not by
+// su, cron or ssh without one), so those folders are looked in too.
+func FindSocket() string {
+	s := Socket()
+	if len(filepath.Join(Data(), "agentd.sock")) < SocketMax || isOwnSocket(s) {
+		return s
+	}
+	for _, d := range socketLookupDirs() {
+		if p := filepath.Join(d, socketName()); isOwnSocket(p) {
+			return p
+		}
+	}
+	return s
 }
 
 // SocketMax: a socket path this long or longer doesn't fit everywhere.
