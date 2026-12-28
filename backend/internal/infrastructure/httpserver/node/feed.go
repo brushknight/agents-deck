@@ -67,6 +67,7 @@ import (
 
 	"github.com/brushknight/agents-deck/backend/internal/application/devices"
 	"github.com/brushknight/agents-deck/backend/internal/application/services/feed"
+	"github.com/brushknight/agents-deck/backend/internal/domain/access"
 	"github.com/brushknight/agents-deck/backend/internal/domain/replica"
 	"github.com/brushknight/agents-deck/backend/internal/domain/throttle"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/pki"
@@ -265,6 +266,12 @@ func (m *Manager) ServeFeed(w http.ResponseWriter, r *http.Request, from devices
 	f := m.Feed
 	if f == nil {
 		writeErr(w, http.StatusNotFound, "this machine keeps no shared feed")
+		return
+	}
+	if !from.Scope.Allows(access.Act) {
+		// The feed changes shared projects, links and the map: a machine
+		// narrowed to view here only looks.
+		writeErr(w, http.StatusForbidden, from.Name+" may not change the shared feed on "+m.Name+": that needs act, it has "+string(from.Scope))
 		return
 	}
 	m.lmu.Lock()
