@@ -75,7 +75,8 @@ const (
 	DayWindow = 24 * time.Hour
 
 	// ResetWarning is how long a machine tells its owner that its view
-	// password was reset without the one before it.
+	// password was set without the one before it: by a reset, or as the
+	// first one, which turned viewing on.
 	ResetWarning = 24 * time.Hour
 
 	// ChallengeTTL is how long a started check may take; MaxChallenges how

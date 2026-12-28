@@ -122,16 +122,21 @@ back in: wrong passwords stay counted, and only time takes them back.
 **If you forgot it**, `agentctl machines view-password reset` sets a new one without asking for the old
 one. Because it asks nothing, it is loud: every open view ends, machines that were locked out stay
 locked out, the audit log gets a `view-password reset` line, and `agentctl doctor` and the dashboard
-say for a day that the password was reset.
+say for a day that the password was reset. Clearing the password or setting it again doesn't take that
+warning away: it stays for its day.
+
+**The first password** asks for nothing either, because there is none to ask for. So it is said too:
+for a day after viewing was turned on, `agentctl doctor`, `agentctl machines view-password` and the
+dashboard say when, and whether a program on this computer or the dashboard did it.
 
 **What the password protects against, and what it doesn't.** It keeps the other machines of the
 workspace from viewing this one unless they know it. No other machine can set, change or reset it over
 the network. But a program that runs on this machine as you can reset it, and that includes an agent
 here: agents run commands, and a machine of your workspace can prompt this machine's agents. Such a
 program could also read this machine's files directly. So the view password is not a wall against a
-machine that can get an agent here to run a command. What the reset gives you is that you hear about
-it: the audit line, and the warning for a day. If you see a reset you didn't make, set your own
-password again and look at `audit.log` for what asked.
+machine that can get an agent here to run a command. What you get is that you hear about it: the audit
+line, and the warning for a day after a reset or a first password. If you see one you didn't make, set
+your own password again and look at `audit.log` for what asked.
 
 ## When something is wrong
 

@@ -114,11 +114,21 @@ func WorkspaceProblemsOf(f deckfacts.WorkspaceFacts) []WorkspaceProblem {
 // password.
 func viewProblems(v deckfacts.ViewFacts, now time.Time) []WorkspaceProblem {
 	var out []WorkspaceProblem
-	if !v.Reset.IsZero() {
-		by := "a program on this computer"
-		if v.ResetBy == "web" {
-			by = "the dashboard"
+	who := func(by string) string {
+		if by == "web" {
+			return "the dashboard"
 		}
+		return "a program on this computer"
+	}
+	if !v.First.IsZero() {
+		out = append(out, WorkspaceProblem{
+			Detail: "viewing was turned on " + when(v.First, now) + ": " + who(v.FirstBy) +
+				" set this machine's first view password, and whoever knows it can view this machine from another machine of the workspace",
+			Fix: "nothing to do if that was you; if not, set your own (agentctl machines view-password reset) and look at audit.log for what asked; this line goes a day after",
+		})
+	}
+	if !v.Reset.IsZero() {
+		by := who(v.ResetBy)
 		out = append(out, WorkspaceProblem{
 			Detail: "this machine's view password was reset " + when(v.Reset, now) + " without the old one, by " + by +
 				": whoever knows the new one can view this machine from another machine of the workspace",

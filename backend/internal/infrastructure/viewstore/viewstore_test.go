@@ -83,6 +83,7 @@ func TestTriesSurviveARestart(t *testing.T) {
 	until := time.Unix(5000, 0).UTC()
 	m.Machines["studio"] = viewpass.Attempts{Wrong: 2, Locks: 1, LockedUntil: until}
 	m.All = viewpass.Budget{Recent: []time.Time{until}, Locks: 2, LockedUntil: until}
+	m.Marks = viewpass.Marks{Reset: until, ResetBy: "local"}
 	if err := f.SaveAttempts(m); err != nil {
 		t.Fatal(err)
 	}
@@ -91,7 +92,8 @@ func TestTriesSurviveARestart(t *testing.T) {
 	}
 	got, err := Files{Password: f.Password, Tries: f.Tries}.Attempts()
 	if err != nil || got.Machines["studio"].Wrong != 2 || !got.Machines["studio"].LockedUntil.Equal(until) ||
-		got.All.Locks != 2 || !got.All.LockedUntil.Equal(until) || len(got.All.Recent) != 1 {
+		got.All.Locks != 2 || !got.All.LockedUntil.Equal(until) || len(got.All.Recent) != 1 ||
+		!got.Marks.Reset.Equal(until) || got.Marks.ResetBy != "local" {
 		t.Fatalf("read back %+v, %v", got, err)
 	}
 }

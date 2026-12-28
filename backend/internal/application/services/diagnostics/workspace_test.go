@@ -39,6 +39,8 @@ func TestWorkspaceProblemsOf(t *testing.T) {
 			"since " + when(since, now), "port 7444 open"},
 		{"view password reset", deckfacts.WorkspaceFacts{View: deckfacts.ViewFacts{Reset: since, ResetBy: "local"}},
 			"view password was reset " + when(since, now) + " without the old one, by a program on this computer", "agentctl machines view-password reset"},
+		{"a first view password", deckfacts.WorkspaceFacts{View: deckfacts.ViewFacts{First: since, FirstBy: "local"}},
+			"viewing was turned on " + when(since, now) + ": a program on this computer set this machine's first view password", "agentctl machines view-password reset"},
 		{"view password reset on the dashboard", deckfacts.WorkspaceFacts{View: deckfacts.ViewFacts{Reset: since, ResetBy: "web"}},
 			"without the old one, by the dashboard", "audit.log"},
 		{"member, just added", deckfacts.WorkspaceFacts{Members: []deckfacts.PendingMember{{Machine: "loft", State: "member", Since: now.Add(-time.Minute)}}}, "", ""},

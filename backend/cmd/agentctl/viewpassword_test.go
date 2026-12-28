@@ -37,6 +37,15 @@ func TestViewStatusLine(t *testing.T) {
 	if l := viewStatusLine(&viewsvc.Status{Set: true, Since: time.Date(2026, 12, 12, 10, 0, 0, 0, time.Local)}); !strings.Contains(l, "12 Dec 2026") {
 		t.Error(l)
 	}
+	first := viewStatusLine(&viewsvc.Status{Set: true, Since: time.Now(), First: time.Now(), FirstBy: "local"})
+	if !strings.Contains(first, "viewing was turned on") || !strings.Contains(first, "(by local)") {
+		t.Error(first)
+	}
+	// A mark is said also while no password is set: reset, then clear.
+	off := viewStatusLine(&viewsvc.Status{Reset: time.Now(), ResetBy: "local"})
+	if !strings.Contains(off, "viewing is off") || !strings.Contains(off, "reset without the old one (by local)") {
+		t.Error(off)
+	}
 	reset := viewStatusLine(&viewsvc.Status{Set: true, Since: time.Now(), Reset: time.Now(), ResetBy: "local"})
 	if !strings.Contains(reset, "reset without the old one (by local)") || !strings.Contains(reset, "view-password reset") {
 		t.Error(reset)

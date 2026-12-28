@@ -17,6 +17,7 @@ type fakeStore struct {
 	failSave bool
 	tries    map[string]viewpass.Attempts
 	all      viewpass.Budget
+	marks    viewpass.Marks
 	noTries  error // the wrong passwords can't be read
 	saves    int   // how often they were saved
 }
@@ -56,7 +57,7 @@ func (f *fakeStore) Attempts() (viewpass.Tries, error) {
 	if f.noTries != nil {
 		return viewpass.Tries{}, f.noTries
 	}
-	t := viewpass.Tries{Machines: map[string]viewpass.Attempts{}, All: f.all}
+	t := viewpass.Tries{Machines: map[string]viewpass.Attempts{}, All: f.all, Marks: f.marks}
 	t.All.Recent = append([]time.Time(nil), f.all.Recent...)
 	for k, v := range f.tries {
 		t.Machines[k] = v
@@ -72,7 +73,7 @@ func (f *fakeStore) SaveAttempts(t viewpass.Tries) error {
 	for k, v := range t.Machines {
 		f.tries[k] = v
 	}
-	f.all = t.All
+	f.all, f.marks = t.All, t.Marks
 	f.all.Recent = append([]time.Time(nil), t.All.Recent...)
 	return nil
 }

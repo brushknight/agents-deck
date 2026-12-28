@@ -88,7 +88,7 @@ func TestSetAndClearPassword(t *testing.T) {
 	if !st.Set || !st.Since.Equal(d.clock.now()) {
 		t.Fatalf("after set: %+v", st)
 	}
-	if d.store.tries["studio"].Wrong != 3 || d.store.saves != 0 {
+	if d.store.tries["studio"].Wrong != 3 {
 		t.Error("a new password took a machine's wrong tries back")
 	}
 	lines := d.audit.take()
@@ -196,8 +196,12 @@ func TestAResetIsLoudAndLiftsNoLock(t *testing.T) {
 	if err := d.SetPassword("local", password); err != nil {
 		t.Fatal(err)
 	}
-	if st := d.Status(); !st.Reset.IsZero() || st.ResetBy != "" {
-		t.Fatalf("a first password counts as a reset: %+v", st)
+	first := d.clock.now()
+	if st := d.Status(); !st.Reset.IsZero() || st.ResetBy != "" || !st.First.Equal(first) || st.FirstBy != "local" {
+		t.Fatalf("a first password: no reset, and the owner is told viewing was turned on: %+v", st)
+	}
+	if l := d.audit.take(); len(l) != 1 || l[0].Action != "view-password set" || !strings.Contains(l[0].Detail, "the first password") {
+		t.Fatalf("audit: %+v", l)
 	}
 	until := d.clock.now().Add(viewpass.MaxLock)
 	d.store.tries = map[string]viewpass.Attempts{"studio": {Locks: 7, LockedUntil: until}}
@@ -220,7 +224,7 @@ func TestAResetIsLoudAndLiftsNoLock(t *testing.T) {
 		t.Fatalf("audit: %+v", l)
 	}
 	if d.store.tries["studio"].Locks != 7 || !d.store.tries["studio"].LockedUntil.Equal(until) ||
-		!d.store.all.LockedUntil.Equal(until) || d.store.saves != 0 {
+		!d.store.all.LockedUntil.Equal(until) || d.store.all.Locks != 2 {
 		t.Errorf("the reset touched the locks: %+v %+v", d.store.tries, d.store.all)
 	}
 	at := d.clock.now()
@@ -243,9 +247,86 @@ func TestAResetIsLoudAndLiftsNoLock(t *testing.T) {
 	if st := d.Status(); !st.Reset.IsZero() || st.ResetBy != "" || !st.Set {
 		t.Errorf("a day later: %+v", st)
 	}
-	// And a change after that day drops the mark from the file.
-	if err := d.ChangePassword("web", password, other); err != nil || !d.store.v.Reset.IsZero() {
-		t.Errorf("a change a day later: %v, mark %v", err, d.store.v.Reset)
+	// A change with the current password is no reset and no first one.
+	if err := d.ChangePassword("web", password, other); err != nil {
+		t.Fatal(err)
+	}
+	if st := d.Status(); !st.Reset.IsZero() || !st.First.IsZero() {
+		t.Errorf("a change with the current password is marked: %+v", st)
+	}
+}
+
+// R-3 of the recheck. The reset's mark was kept in the verifier, so a
+// clear and a new first password (both possible for whoever did the
+// reset) took it away, and the owner was told nothing. It is kept with the
+// counts now, where only time reaches it.
+func TestClearAndSetDontHideAReset(t *testing.T) {
+	d := newDeck(t)
+	if err := d.SetPassword("local", password); err != nil {
+		t.Fatal(err)
+	}
+	d.clock.add(2 * viewpass.ResetWarning)
+	const chosen = "chosen by someone else"
+	if err := d.ResetPassword("local", chosen); err != nil {
+		t.Fatal(err)
+	}
+	at := d.clock.now()
+	d.clock.add(time.Minute)
+	if err := d.ClearPassword("local", chosen); err != nil {
+		t.Fatal(err)
+	}
+	// Said also while no password is set.
+	if st := d.Status(); st.Set || !st.Reset.Equal(at) || st.ResetBy != "local" {
+		t.Fatalf("after the clear: %+v", st)
+	}
+	d.clock.add(time.Minute)
+	if err := d.SetPassword("local", chosen); err != nil {
+		t.Fatal(err)
+	}
+	st := d.Status()
+	if !st.Set || !st.Reset.Equal(at) || st.ResetBy != "local" {
+		t.Fatalf("reset, clear, set hid the reset: %+v", st)
+	}
+	if !st.First.Equal(d.clock.now()) || st.FirstBy != "local" {
+		t.Fatalf("the new first password isn't said: %+v", st)
+	}
+	d.clock.add(viewpass.ResetWarning)
+	if st := d.Status(); !st.Reset.IsZero() || !st.First.IsZero() || !st.Set {
+		t.Fatalf("a day later: %+v", st)
+	}
+}
+
+// A machine starts with no view password, and the first one asks for
+// nothing: one call turned viewing on with someone else's password, and
+// nothing told the owner. Now it is said for a day, like a reset.
+func TestTheFirstPasswordIsSaid(t *testing.T) {
+	d := newDeck(t)
+	if st := d.Status(); st.Set || !st.First.IsZero() || !st.Reset.IsZero() {
+		t.Fatalf("a new machine: %+v", st)
+	}
+	if err := d.SetPassword("web", password); err != nil {
+		t.Fatal(err)
+	}
+	at := d.clock.now()
+	if st := d.Status(); !st.First.Equal(at) || st.FirstBy != "web" || !st.Reset.IsZero() {
+		t.Fatalf("after the first password: %+v", st)
+	}
+	// After the password file was removed by hand too: the next password
+	// is a first one again.
+	d.clock.add(2 * viewpass.ResetWarning)
+	d.store.v = nil
+	if err := d.SetPassword("local", "set after the file went"); err != nil {
+		t.Fatal(err)
+	}
+	if st := d.Status(); !st.First.Equal(d.clock.now()) || st.FirstBy != "local" {
+		t.Fatalf("a password after the file was removed: %+v", st)
+	}
+	// The counts can't be read: the password is still set, nothing is
+	// written over the counts, and the owner hears about that instead.
+	d2 := newDeck(t)
+	d2.store.noTries = errors.New("view-attempts.json: not JSON")
+	if err := d2.SetPassword("local", password); err != nil || d2.store.saves != 0 {
+		t.Fatalf("with counts that can't be read: %v, %d saves", err, d2.store.saves)
 	}
 }
 

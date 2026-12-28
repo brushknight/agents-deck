@@ -165,6 +165,10 @@ type ViewFacts struct {
 	// ("local": a program on this computer, "web": the dashboard).
 	Reset   time.Time
 	ResetBy string
+	// First and FirstBy: a view password was set while none was, less
+	// than a day ago: viewing was turned on.
+	First   time.Time
+	FirstBy string
 }
 
 // PeerWorkspace is one machine linked here, as far as the workspace goes.
