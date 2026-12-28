@@ -101,6 +101,19 @@ another machine wrote only moves starts of projects that also have a folder on t
 trust it here: `agentctl machines start-on --confirm` shows the rules and trusts the ones shown.
 `agentctl machines start-on --drop <rule>` removes one rule, as it was shown.
 
+## Let other machines view this one
+
+Another machine of the workspace can show this machine's dashboard, agents and settings only when
+this machine has a **view password**. Without one, viewing is off. That is how every machine starts.
+
+- `agentctl machines view-password set` asks for the password twice and doesn't show it. It needs at
+  least 12 characters. `--generate` makes one and prints it once.
+- `agentctl machines view-password clear` turns viewing off again.
+- `agentctl machines view-password` says whether one is set, and since when.
+
+You set it on the machine itself: no other machine can set or change it. The machine keeps a slow hash
+of the password, not the password. Use a different one on each machine.
+
 ## When something is wrong
 
 **A machine is out of reach.** Its agents turn grey and dashed on every screen. A start, an answer, an
@@ -142,6 +155,7 @@ Only an admin on this machine can do either.
 | `agentctl machines waiting` | calls waiting for a machine out of reach |
 | `agentctl machines cancel <key>` | take back a waiting call |
 | `agentctl machines start-on …` | where new agents start (`--tag`, `--confirm`, `--drop`) |
+| `agentctl machines view-password [set \| clear]` | the password other machines need to view this one |
 | `agentctl new <folder> --on <machine>` | start an agent on another machine |
 | `agentctl attach [--view] <id>@<tag>` | watch or type into another machine's agent |
 | `agentctl result <agent>` | what an agent left |

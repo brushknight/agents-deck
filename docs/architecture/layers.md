@@ -219,7 +219,7 @@ flowchart LR
 | this computer | infrastructure | certificates, processes, the service, autostart, the terminal command | `autostart`, `clilink`, `pki`, `proc`, `service`, `testguard` | domain rules, ports/out, files |
 | demo | infrastructure | the demo deck's adapters | `demo`, `memory`, `scripted`, `sim` | domain/model, domain rules, apperrors, ports/out, services, state |
 | app/listeners | app | builds the three listeners' handlers | `listeners` | domain/access, domain/model, ports/out, services, state, httpserver, mcp |
-| app | app | the composition root: builds every adapter and service, runs them | `app` | domain/model, domain rules, ports/out, services, read models, state, httpserver, decklink, telegram, mdns, harnesses, boards and releases, files, this computer, demo, app/listeners |
+| app | app | the composition root: builds every adapter and service, runs them | `app` | domain/model, domain rules, ports/out, services, read models, state, httpserver, decklink, telegram, mdns, harnesses, boards and releases, files, this computer, demo, app/listeners, infrastructure/viewstore |
 | cmd/agentctl | app | the CLI and serve, which hands the flags to app | `cmd/agentctl` | domain/access, domain/model, domain rules, bus, ports/in, ports/out, services, state, httpserver, mcp, decklink, telegram, harnesses, boards and releases, files, this computer, demo, app |
 | cmd tools | app | generators run by hand: gentokens, archdiagram | `cmd/archdiagram`, `cmd/gentokens` |  |
 | infrastructure/gitwork | infrastructure |  | `gitwork` | domain rules, infrastructure/safegit |

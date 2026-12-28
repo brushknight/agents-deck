@@ -19,9 +19,11 @@ import (
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/httpserver"
 
 	"github.com/brushknight/agents-deck/backend/internal/application/devices"
+	viewsvc "github.com/brushknight/agents-deck/backend/internal/application/services/view"
 	"github.com/brushknight/agents-deck/backend/internal/application/store"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/httpserver/node"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/pki"
+	"github.com/brushknight/agents-deck/backend/internal/infrastructure/viewstore"
 )
 
 // deck is one machine of a test workspace: its own data folder, CA, devices
@@ -61,6 +63,8 @@ func newDeck(t *testing.T, name string) *deck {
 	s.Node = &node.Manager{Name: name, Version: "0.6.0", CA: ca, Devices: s.Devices, Audit: s.Audit,
 		Path: filepath.Join(dir, "machines.json"), DevicePort: port}
 	s.Node.Dir = dir // never the working folder
+	s.Node.Views = viewsvc.NewService(viewstore.Files{Password: filepath.Join(dir, "view-password.json"),
+		Tries: filepath.Join(dir, "view-attempts.json")}, s.Audit, time.Now)
 	d := &deck{s: s, ts: ts, addr: ts.Listener.Addr().String(), dir: dir}
 	s.Node.Announce = func() []string {
 		if a := d.announcing.Load(); a != nil {

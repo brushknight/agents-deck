@@ -102,10 +102,17 @@ func MachinesRoutes(mux *http.ServeMux, deps func() Deps, prefix string) {
 		// be reached (node.AwayWord), so no screen writes it itself.
 		// version and fingerprint: this machine's, to compare with the rows
 		// and with what another machine pinned for it.
-		httpapi.WriteJSON(w, http.StatusOK, map[string]any{"enabled": true, "name": d.Node.Name, "color": d.Node.Color(), "machines": rows,
+		// viewPassword: whether the other machines can view this one (a
+		// view password is set here), and since when.
+		out := map[string]any{"enabled": true, "name": d.Node.Name, "color": d.Node.Color(), "machines": rows,
 			"version": d.Node.Version, "fingerprint": d.CA.Fingerprint(),
-			"members": memberRows(d.Node), "seen": d.Node.SeenOnLAN(), "words": map[string]string{"away": node.AwayWord}})
+			"members": memberRows(d.Node), "seen": d.Node.SeenOnLAN(), "words": map[string]string{"away": node.AwayWord}}
+		if d.Node.Views != nil {
+			out["viewPassword"] = d.Node.Views.Status()
+		}
+		httpapi.WriteJSON(w, http.StatusOK, out)
 	})
+	viewRoutes(mux, need, prefix)
 	mux.HandleFunc("POST "+prefix+"/machines/check", func(w http.ResponseWriter, r *http.Request) {
 		d, ok := need(w)
 		if !ok {

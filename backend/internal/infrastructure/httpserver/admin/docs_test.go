@@ -26,13 +26,16 @@ func TestDocsListEveryCall(t *testing.T) {
 		routed[m[1]] = true
 	}
 	// The workspace's machines are local.MachinesRoutes, under /admin/v1 too
-	// (app/listeners mounts them beside Handler).
-	machines, err := os.ReadFile("../local/machines.go")
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, m := range regexp.MustCompile(`mux\.HandleFunc\("(GET|POST) "\+prefix\+"(/[^"]+)"`).FindAllStringSubmatch(string(machines), -1) {
-		routed[m[1]+" /admin/v1"+m[2]] = true
+	// (app/listeners mounts them beside Handler); the view password's
+	// routes are among them (view.go).
+	for _, file := range []string{"../local/machines.go", "../local/view.go"} {
+		machines, err := os.ReadFile(file)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, m := range regexp.MustCompile(`mux\.HandleFunc\("(GET|POST) "\+prefix\+"(/[^"]+)"`).FindAllStringSubmatch(string(machines), -1) {
+			routed[m[1]+" /admin/v1"+m[2]] = true
+		}
 	}
 	if len(routed) < 15 {
 		t.Fatalf("found only %d routes", len(routed))
