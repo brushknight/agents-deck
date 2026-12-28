@@ -1693,7 +1693,11 @@ below. Each stands for a GET of this machine's own dashboard: the viewed machine
 that GET asks, as its dashboard would, and never sends it on to a third machine. No name has a command
 behind it. The viewed machine then cuts the answer to
 the fields listed in `domain/viewpass` (`reads.go`): a field that isn't listed there stays on the
-machine, so a new field of a read is not shown until someone adds it. No read is let through whole. The
+machine, so a new field of a read is not shown until someone adds it. No read is let through whole. A
+listed field keeps the type the list gives it: a plain one (a text, a number, a yes/no) is dropped when
+it holds an object or a list, and one listed with fields is dropped when it holds a plain value. The few
+that hold a list of texts or of pairs are marked (`name*`: `results`, `lines`, `tags`, `folders`,
+`aliases`, `tools`, `colors`, `days`, `startByTag`), and tests hold every list against the Go types. The
 management pages among them are asked with `admin` scope, which is why the viewing machine needs `admin`
 scope here; a machine with less reads nothing (`403`).
 

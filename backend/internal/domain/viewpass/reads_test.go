@@ -37,8 +37,15 @@ func TestTrimKeepsOnlyTheShape(t *testing.T) {
 			`{"cli":{"installed":true},"magic":{"on":true},"sound":false,"wifi":{"ssid":"home"}}`},
 		{"devices", `{"devices":[{"id":"phone","name":"phone","certSerial":"99","cert":"PEM","port":"/dev/cu.x","scope":"view"}],"wifiDefault":"home","ota":true}`,
 			`{"devices":[{"id":"phone","name":"phone","scope":"view"}],"ota":true}`},
-		// A field that changed its type sends nothing.
+		// A field that changed its type sends nothing: a text where an
+		// object is listed, an object or a list where a plain value is.
 		{"settings", `{"wifi":"home","cli":[{"installed":true,"path":"/x"}],"magic":null}`, `{"cli":[{"installed":true}],"magic":null}`},
+		{"settings", `{"sound":{"deep":[1]},"pets":[true],"onAway":"ask","updates":null,"stuckAfterMinutes":5}`, `{"onAway":"ask","stuckAfterMinutes":5,"updates":null}`},
+		{"state", `{"agents":[{"id":{"x":1},"title":["a"],"rank":3,"results":["one","two"]}]}`, `{"agents":[{"rank":3,"results":["one","two"]}]}`},
+		// The few fields let through as they are (name*).
+		{"projects", `{"tools":["claude","codex"],"projects":[{"id":"p1","folders":["/Users/ada/dev/site"],"tags":["web"],"hat":{"shape":"cap","color":"teal","x":1},"elsewhere":[{"machine":"attic","folder":"~/site","path":"/x"}]}]}`,
+			`{"projects":[{"elsewhere":[{"folder":"~/site","machine":"attic"}],"folders":["~/dev/site"],"hat":{"color":"teal","shape":"cap"},"id":"p1","tags":["web"]}],"tools":["claude","codex"]}`},
+		{"map", `{"lines":[["a","b"]],"zoom":[1]}`, `{"lines":[["a","b"]]}`},
 		// A web API read is cut to its fields like the others.
 		{"state", `{"agents":[{"id":"k3f9a2","title":"docs","url":"javascript:alert(1)","pet":{"name":"Bo","secret":1}}],"version":"0.9.0","server":{"name":"garage","token":"t"}}`,
 			`{"agents":[{"id":"k3f9a2","pet":{"name":"Bo"},"title":"docs"}],"server":{"name":"garage"}}`},
@@ -93,6 +100,7 @@ func TestReadsAndTheirShapes(t *testing.T) {
 			t.Errorf("%s is let through whole: every read lists its fields", name)
 		}
 		for _, tok := range tokens(text) {
+			tok = strings.TrimSuffix(tok, "*")
 			if name == "state" && tok == "key" {
 				continue // an answer's option, "1" or "y", as /v1/state has it
 			}
@@ -110,7 +118,7 @@ func TestShape(t *testing.T) {
 	if got := Shape("ports"); got != "ports[id likely likelyName pid registered state vid]" {
 		t.Errorf("ports: %s", got)
 	}
-	if got := Shape("map"); got != "center{x y} lines nodes[id x y] traffic[count1h from last to] zoom" {
+	if got := Shape("map"); got != "center{x y} lines* nodes[id x y] traffic[count1h from last to] zoom" {
 		t.Errorf("map: %s", got)
 	}
 	if Shape("diagnostics") != "" {
