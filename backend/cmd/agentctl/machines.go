@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/machines"
+	diagsvc "github.com/brushknight/agents-deck/backend/internal/application/services/diagnostics"
 	"github.com/brushknight/agents-deck/backend/internal/domain/model"
 
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/httpserver/local"
@@ -155,6 +156,8 @@ func machinesCmd(args []string) error {
 			fmt.Printf("cancelled the introductions with %s; nothing shared was emptied\n", strings.Join(r.Cancelled, ", "))
 		case len(now.Members) > 0:
 			fmt.Println("forgot the member list; nothing shared was emptied")
+		case now.Removed != nil:
+			fmt.Printf("forgot that %s removed this machine\n", now.Removed.By)
 		default:
 			fmt.Println("this machine isn't in a workspace")
 		}
@@ -206,6 +209,7 @@ type machinesReply struct {
 	Machines    []local.MachineRow
 	Members     []local.MemberRow
 	Seen        []node.SeenDeck
+	Removed     *local.Removed // who removed this machine, and when
 }
 
 // leaveQuestion is what leave asks, from agentctl machines as it is now; ok
@@ -224,6 +228,9 @@ func leaveQuestion(r machinesReply) (q string, ok bool) {
 	}
 	if len(listed) > 0 {
 		does = append(does, "forgets the member list ("+strings.Join(listed, ", ")+")")
+	}
+	if r.Removed != nil {
+		does = append(does, "forgets that "+r.Removed.By+" removed this machine")
 	}
 	if len(does) == 0 {
 		return "", false
@@ -292,6 +299,9 @@ func agentsPerMachine(agents []model.Agent, self string) map[string]int {
 func printMachines(w io.Writer, r machinesReply, agents map[string]int, now time.Time) error {
 	if r.Fingerprint != "" {
 		fmt.Fprintf(w, "%s · %s · CA %s\n", r.Name, r.Version, r.Fingerprint)
+	}
+	if r.Removed != nil && len(r.Machines) == 0 {
+		fmt.Fprintf(w, "%s; %s\n", diagsvc.RemovedLine(r.Removed.By, r.Removed.At, now), diagsvc.RemovedHint)
 	}
 	if len(r.Machines) == 0 && len(r.Members) == 0 {
 		fmt.Fprintf(w, "%s is on its own: agentctl machines invite makes a code for another machine\n", r.Name)

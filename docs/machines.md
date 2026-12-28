@@ -39,7 +39,11 @@ Each machine gets full control on the others: it can start, stop and move their 
 - `agentctl machines remove <name>`, on any member, takes that machine out of the whole workspace.
   Every member stops letting it in; members that are out of reach do so when they are back. If the
   removed machine can be reached, it is told and leaves. If not, it learns when it next tries to reach a
-  member.
+  member. Once it knows, it says who removed it and when, for example "attic removed this machine from
+  the workspace at 14:02": in `agentctl machines`, as an information line in `agentctl doctor` (not a
+  warning) and on its Machines page. The name comes only from a removal it checked (signed by a machine
+  with admin scope on it), never from a machine's word alone. The line goes once it joins a workspace
+  again, or when you run `agentctl machines leave` on it.
 - `agentctl machines leave`, on the machine itself, takes it out and tells every member. Projects, links
   and the map on it start empty again, since they belonged to the workspace. On a machine that isn't
   linked with another one yet, but has an introduction under way or members still listed (an

@@ -28,6 +28,13 @@ type MachineRow struct {
 	node.MemberNote
 }
 
+// Removed is who removed this machine from its workspace, and when (GET
+// /local/machines "removed").
+type Removed struct {
+	By string    `json:"by"`
+	At time.Time `json:"at,omitzero"`
+}
+
 // MemberRow is a member of the workspace this machine isn't linked with
 // yet (GET /local/machines "members"). State: "joining" (this machine holds
 // an introduction token for it and joins it when it can be reached),
@@ -102,9 +109,16 @@ func MachinesRoutes(mux *http.ServeMux, deps func() Deps, prefix string) {
 		// be reached (node.AwayWord), so no screen writes it itself.
 		// version and fingerprint: this machine's, to compare with the rows
 		// and with what another machine pinned for it.
-		httpapi.WriteJSON(w, http.StatusOK, map[string]any{"enabled": true, "name": d.Node.Name, "color": d.Node.Color(), "machines": rows,
+		// removed: who removed this machine from its workspace and when,
+		// from the removal record it took; absent when it wasn't, or joined
+		// a workspace since.
+		out := map[string]any{"enabled": true, "name": d.Node.Name, "color": d.Node.Color(), "machines": rows,
 			"version": d.Node.Version, "fingerprint": d.CA.Fingerprint(),
-			"members": memberRows(d.Node), "seen": d.Node.SeenOnLAN(), "words": map[string]string{"away": node.AwayWord}})
+			"members": memberRows(d.Node), "seen": d.Node.SeenOnLAN(), "words": map[string]string{"away": node.AwayWord}}
+		if by, at := d.Node.RemovedBy(); by != "" {
+			out["removed"] = Removed{By: by, At: at}
+		}
+		httpapi.WriteJSON(w, http.StatusOK, out)
 	})
 	mux.HandleFunc("POST "+prefix+"/machines/check", func(w http.ResponseWriter, r *http.Request) {
 		d, ok := need(w)

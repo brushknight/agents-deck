@@ -48,6 +48,11 @@ type Host struct {
 	// workspace can be stuck, with a fix each (none: nothing, or the
 	// service couldn't be asked). nil: not asked.
 	WorkspaceProblems func() []Problem
+	// Removed: the service says another machine removed this one from
+	// its workspace (RemovedLine's words; "": it wasn't, it joined one
+	// since, it left again, or the service couldn't be asked). A fact,
+	// not a problem: nil: not asked.
+	Removed func() string
 }
 
 // Problem is something the service says is wrong, and how to fix it.
