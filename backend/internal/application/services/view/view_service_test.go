@@ -1,6 +1,9 @@
 package view
 
 import (
+	"bytes"
+	"log"
+	"os"
 	"strings"
 	"testing"
 	"time"
@@ -35,6 +38,39 @@ func TestNoPasswordMeansViewingIsOff(t *testing.T) {
 	}
 }
 
+// A verifier that can't be read is logged once, not at every hello, and
+// once more when it reads again.
+func TestAnUnreadableVerifierIsLoggedOnce(t *testing.T) {
+	d := newDeck(t)
+	if err := d.SetPassword("local", password); err != nil {
+		t.Fatal(err)
+	}
+	var buf bytes.Buffer
+	log.SetOutput(&buf)
+	t.Cleanup(func() { log.SetOutput(os.Stderr) })
+	d.store.mu.Lock()
+	d.store.broken = true
+	d.store.mu.Unlock()
+	for range 20 {
+		if d.Status().Set {
+			t.Fatal("set while the file can't be read")
+		}
+	}
+	if n := strings.Count(buf.String(), "viewing is off"); n != 1 {
+		t.Fatalf("logged %d times:\n%s", n, buf.String())
+	}
+	d.store.mu.Lock()
+	d.store.broken = false
+	d.store.mu.Unlock()
+	if st := d.Status(); !st.Set {
+		t.Fatal("the password is gone after the file reads again")
+	}
+	d.Status()
+	if n := strings.Count(buf.String(), "reads again"); n != 1 {
+		t.Fatalf("logged the recovery %d times:\n%s", n, buf.String())
+	}
+}
+
 func TestSetAndClearPassword(t *testing.T) {
 	d := newDeck(t)
 	if err := d.SetPassword("local", "short"); err != viewpass.ErrTooShort {
@@ -51,8 +87,8 @@ func TestSetAndClearPassword(t *testing.T) {
 	if !st.Set || !st.Since.Equal(d.clock.now()) {
 		t.Fatalf("after set: %+v", st)
 	}
-	if len(d.store.tries) != 0 {
-		t.Error("a new password left a machine's wrong tries")
+	if d.store.tries["studio"].Wrong != 3 || d.store.saves != 0 {
+		t.Error("a new password took a machine's wrong tries back")
 	}
 	lines := d.audit.take()
 	if len(lines) != 1 || lines[0].Device != "local" || lines[0].Action != "view-password set" || lines[0].Status != 200 {
