@@ -194,3 +194,15 @@ func TestHelloIsCleaned(t *testing.T) {
 		t.Fatalf("addresses: %q", h.Addresses)
 	}
 }
+
+// Was the review's proof (#414 recheck): direction overrides and hidden
+// characters were kept in a hello and in index texts. One cleaner now
+// (results.Shown) for every text another machine sends.
+func TestDirectionOverridesAreDropped(t *testing.T) {
+	h := Hello{Name: "attic", Version: "0.8.0‮gpj.exe‬", Fingerprint: "ab​12"}
+	cleanHello(&h)
+	title := cleanText("review‮txt.exe⁦x⁩")
+	if strings.ContainsAny(h.Version+h.Fingerprint+title, "‮‬​⁦⁩") {
+		t.Errorf("kept: version %q fingerprint %q title %q", h.Version, h.Fingerprint, title)
+	}
+}

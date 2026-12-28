@@ -189,6 +189,45 @@ func Clean(s string, max int, keepLines bool) string {
 	return b.String()
 }
 
+// Shown is text from another machine as a terminal or a screen may show
+// it, the one cleaner for all of them: Clean (no control characters, no
+// invalid UTF-8; keepLines keeps newlines and tabs), and none of the
+// characters that change the reading direction or hide in a text, which
+// can make a name read as another one (Unseen). At most max bytes (0: no
+// limit), cut at a whole character.
+func Shown(s string, max int, keepLines bool) string {
+	s = Clean(s, 0, keepLines)
+	if strings.ContainsFunc(s, Unseen) {
+		s = strings.Map(func(r rune) rune {
+			if Unseen(r) {
+				return -1
+			}
+			return r
+		}, s)
+	}
+	return Clean(s, max, keepLines)
+}
+
+// Unseen: a character that draws nothing and changes how the text around
+// it reads: the direction marks, embeddings, overrides and isolates, the
+// line and paragraph separators, the zero-width space, the byte order
+// mark, the soft hyphen, the fillers and the tag characters. The
+// zero-width joiner and non-joiner and the variation selectors stay: emoji
+// and some scripts are written with them.
+func Unseen(r rune) bool {
+	switch {
+	case r == 0x061c, r == 0x180e, r == 0xfeff:
+		return true
+	case r == 0x200b, r == 0x200e, r == 0x200f, r >= 0x2028 && r <= 0x202e, r >= 0x2060 && r <= 0x2069:
+		return true
+	case r == 0x00ad, r == 0x034f, r == 0x115f, r == 0x1160, r == 0x3164, r == 0xffa0:
+		return true // soft hyphen, grapheme joiner, the fillers
+	case r >= 0xe0000 && r <= 0xe007f:
+		return true // tag characters: text a program reads and a person doesn't see
+	}
+	return false
+}
+
 // CleanSummary is s from another machine made safe to print: every text
 // in it cleaned, the lists cut to their limits, and every link still a
 // link (Link).

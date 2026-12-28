@@ -123,3 +123,14 @@ func TestWorkspaceProblemsHaveNoControlCharacters(t *testing.T) {
 		}
 	}
 }
+
+func TestWorkspaceProblemsDropDirectionOverrides(t *testing.T) {
+	now := time.Now()
+	f := deckfacts.WorkspaceFacts{Now: now, Version: "0.8.0", Peers: []deckfacts.PeerWorkspace{{
+		Machine: "attic", Version: "0.8.0‮1.9.0", FeedRefused: now.Add(-time.Hour)}}}
+	for _, p := range WorkspaceProblemsOf(f) {
+		if strings.ContainsRune(p.Detail+p.Fix, 0x202e) {
+			t.Fatalf("override kept: %q", p.Detail)
+		}
+	}
+}

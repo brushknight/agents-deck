@@ -12,6 +12,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/brushknight/agents-deck/backend/internal/domain/access"
+	"github.com/brushknight/agents-deck/backend/internal/domain/results"
 )
 
 // Mode is what a viewer asked for.
@@ -237,22 +238,8 @@ func Plain(l string) string {
 // ended, a refusal) that are passed on or shown.
 const MaxWords = 256
 
-// Clean is words from another machine made safe to print on a terminal:
-// no control characters (C0, DEL, C1 U+0080 to U+009F), so no escape
-// sequence, and no invalid UTF-8; at most max bytes (0: no limit), cut at a
-// whole character.
-func Clean(s string, max int) string {
-	var b strings.Builder
-	for i := 0; i < len(s); {
-		r, size := utf8.DecodeRuneInString(s[i:])
-		i += size
-		if r == utf8.RuneError && size <= 1 || r < 0x20 || r == 0x7f || r >= 0x80 && r <= 0x9f {
-			continue
-		}
-		if max > 0 && b.Len()+utf8.RuneLen(r) > max {
-			break
-		}
-		b.WriteRune(r)
-	}
-	return b.String()
-}
+// Clean is words from another machine made safe to print on a terminal
+// (results.Shown: no control characters, so no escape sequence, no invalid
+// UTF-8, no direction overrides or hidden characters); at most max bytes
+// (0: no limit), cut at a whole character.
+func Clean(s string, max int) string { return results.Shown(s, max, false) }
