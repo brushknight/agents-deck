@@ -129,3 +129,68 @@ func TestFeedFromAViewMachineIsRefused(t *testing.T) {
 		t.Fatalf("an act machine's feed batch refused: %s", w.Body)
 	}
 }
+
+// Was the review's proof (#414) that only texts and agents were capped,
+// not a machine's bytes in all: over several pushes, each under the body
+// limit, a view machine filled every text of every agent. Now a machine's
+// kept records have a byte budget, and a record past it is left out.
+func TestIndexKeepsAByteBudgetPerMachine(t *testing.T) {
+	studio, garage := testManager(t, "studio"), testManager(t, "garage")
+	studio.Dir = t.TempDir()
+	from := linkAs(t, studio, garage, access.View)
+	old := MaxRemoteBytes
+	MaxRemoteBytes = 16 << 20
+	t.Cleanup(func() { MaxRemoteBytes = old })
+	big := strings.Repeat("x", MaxRemoteText)
+	seq := int64(0)
+	for batch := 0; batch < 5; batch++ { // 5 pushes of 20 agents, each ~5 MiB
+		var agents []json.RawMessage
+		for i := 0; i < 20; i++ {
+			b, _ := json.Marshal(map[string]any{"id": fmt.Sprintf("x%d", batch*20+i), "title": big, "aiTitle": big,
+				"lastPrompt": big, "lastAnswer": big})
+			agents = append(agents, b)
+		}
+		body, _ := json.Marshal(indexPush{Epoch: "e1", From: seq, Seq: seq + 1, Full: batch == 0, Agents: agents})
+		seq++
+		w := httptest.NewRecorder()
+		studio.ServeIndex(w, httptest.NewRequest(http.MethodPost, "/node/v1/index", bytes.NewReader(body)), from)
+		if w.Code != http.StatusOK {
+			t.Fatalf("push %d: %d %s", batch, w.Code, w.Body)
+		}
+	}
+	kept, n := 0, 0
+	for _, a := range studio.RemoteAgents() {
+		kept += len(a.Title) + len(a.AITitle) + len(a.LastPrompt) + len(a.LastAnswer)
+		n++
+	}
+	if kept > MaxRemoteBytes || n == 0 {
+		t.Fatalf("kept %d agents, %d MiB of text: budget %d MiB", n, kept>>20, MaxRemoteBytes>>20)
+	}
+	// A small update of an agent kept still goes through at the budget.
+	b, _ := json.Marshal(map[string]any{"id": "x0", "title": "small"})
+	body, _ := json.Marshal(indexPush{Epoch: "e1", From: seq, Seq: seq + 1, Agents: []json.RawMessage{b}})
+	w := httptest.NewRecorder()
+	studio.ServeIndex(w, httptest.NewRequest(http.MethodPost, "/node/v1/index", bytes.NewReader(body)), from)
+	for _, a := range studio.RemoteAgents() {
+		if strings.HasPrefix(a.ID, "x0@") && a.Title != "small" {
+			t.Fatalf("x0 not updated at the budget: %d bytes of title", len(a.Title))
+		}
+	}
+}
+
+// Another machine's hello is cleaned on the way in: agentctl machines and
+// doctor print its version, name and addresses.
+func TestHelloIsCleaned(t *testing.T) {
+	esc := "\x1b]0;owned\x07\x1b[2J"
+	h := Hello{Name: "attic" + esc, Version: "0.8.0" + esc + "\n" + strings.Repeat("v", 500), Fingerprint: esc + "ab12",
+		Addresses: []string{"192.0.2.4:7341", "evil" + esc + ".example:7341"}}
+	cleanHello(&h)
+	for _, s := range []string{h.Name, h.Version, h.Fingerprint} {
+		if strings.ContainsAny(s, "\x1b\x07\n") || len(s) > MaxHelloText {
+			t.Fatalf("hello text kept as sent: %q", s)
+		}
+	}
+	if len(h.Addresses) != 1 || h.Addresses[0] != "192.0.2.4:7341" {
+		t.Fatalf("addresses: %q", h.Addresses)
+	}
+}

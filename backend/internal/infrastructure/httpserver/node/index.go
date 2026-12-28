@@ -221,6 +221,10 @@ func (m *Manager) ServeIndex(w http.ResponseWriter, r *http.Request, from device
 		set.Agents = map[string]model.Agent{}
 	}
 	left := 0
+	weight := 0
+	for _, a := range set.Agents {
+		weight += agentBytes(&a)
+	}
 	for _, raw := range p.Agents {
 		var a model.Agent
 		if json.Unmarshal(raw, &a) != nil || !model.ValidID(a.ID) {
@@ -230,18 +234,28 @@ func (m *Manager) ServeIndex(w http.ResponseWriter, r *http.Request, from device
 			log.Printf("node: %s sent a record for %s, an agent of this machine: ignored", from.Name, a.ID)
 			continue
 		}
-		if _, had := set.Agents[a.ID]; !had && len(set.Agents) >= MaxRemoteAgents {
+		old, had := set.Agents[a.ID]
+		if !had && len(set.Agents) >= MaxRemoteAgents {
 			left++
 			continue
 		}
 		cleanAgent(&a)                   // its texts reach terminals and screens: no control characters
 		a.Results = keptLinks(a.Results) // a screen opens them: links only
+		w, was := agentBytes(&a), 0
+		if had {
+			was = agentBytes(&old)
+		}
+		if weight-was+w > MaxRemoteBytes {
+			left++ // past the machine's budget: what was kept stays
+			continue
+		}
+		weight += w - was
 		set.Agents[a.ID] = a
 	}
 	if left > 0 {
 		m.capNoted.Period, m.capNoted.Max = time.Hour, 1024
 		if m.capNoted.Allow(from.Name, m.clock()) {
-			log.Printf("node: %s sent more agents than the %d kept for a machine: %d left out (said once an hour)", from.Name, MaxRemoteAgents, left)
+			log.Printf("node: %s sent more than is kept for a machine (%d agents, %d MiB of text): %d records left out (said once an hour)", from.Name, MaxRemoteAgents, MaxRemoteBytes>>20, left)
 		}
 	}
 	for _, id := range p.Removed {

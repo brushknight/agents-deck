@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/deckfacts"
 )
@@ -109,7 +110,20 @@ func WorkspaceProblemsOf(f deckfacts.WorkspaceFacts) []WorkspaceProblem {
 		add(name+" was offered with two CAs: the shared feed leaves out what is written in its name until an admin here keeps one",
 			"run agentctl machines on "+name+" (its first line shows its CA), then here: agentctl machines resolve "+name+" --ca <that fingerprint>")
 	}
+	for i := range out { // names, versions and errors can come from other machines
+		out[i].Detail, out[i].Fix = plainLine(out[i].Detail), plainLine(out[i].Fix)
+	}
 	return out
+}
+
+// plainLine is s without control characters (C0, DEL, C1, invalid UTF-8).
+func plainLine(s string) string {
+	return strings.Map(func(r rune) rune {
+		if r < 0x20 || r == 0x7f || r >= 0x80 && r <= 0x9f || r == utf8.RuneError {
+			return -1
+		}
+		return r
+	}, s)
 }
 
 // RemovedLine says who removed this machine from its workspace, and when

@@ -1199,8 +1199,11 @@ other machines keep a read-only copy (`remote-agents/<machine>.json`): transcrip
 are not copied. A record that claims an agent of the receiving machine is ignored, and so is one
 whose id isn't a deck id (lowercase letters and digits). Every text in a record loses its control
 characters (other than newline and tab) and is cut to 64 KiB, so nothing another machine sends can
-put an escape sequence on a terminal; and a machine keeps at most 1,000 agents on each other one (a
-push past that keeps the agents it has and leaves out new ones, said in the log once an hour). These
+put an escape sequence on a terminal; and a machine keeps at most 1,000 agents and 32 MiB of text on
+each other one (a record past either is left out and what was kept stays, said in the log once an
+hour). Another machine's hello is cleaned the same way: its name, version and CA fingerprint lose
+control characters and are cut to 128 bytes, and its addresses must be `host:port`. `agentctl
+machines` and `agentctl doctor` print nothing with control characters either. These
 hold for a machine narrowed to `view` too, which can still send its index. `agentctl ls` and
 `agentctl reopen` print every field without control characters, and `reopen` puts only deck ids into
 the command it gives the terminal. In `/v1/state`,

@@ -192,7 +192,7 @@ func cleanAddresses(in []string) []string {
 			break
 		}
 		host, port, err := net.SplitHostPort(a)
-		if err != nil || len(a) > 255 || host == "" {
+		if err != nil || len(a) > 255 || host == "" || shortText(a, 255) != a {
 			continue
 		}
 		if p, err := strconv.Atoi(port); err != nil || p < 1 || p > 65535 {
@@ -234,6 +234,7 @@ func (m *Manager) helloAt(ctx context.Context, c *http.Client, addr string, time
 	if _, err := get(cctx, c, "https://"+addr+"/node/v1/hello", &a.hello); err != nil {
 		return a, err
 	}
+	cleanHello(&a.hello)
 	a.received, a.rtt = m.clock(), time.Since(start)
 	return a, nil
 }

@@ -22,7 +22,48 @@ var (
 	// MaxRemoteText is the most bytes kept of each text in a remote agent's
 	// record (a longer one is cut on a whole character).
 	MaxRemoteText = 64 << 10
+	// MaxRemoteBytes is the most text kept for one other machine's agents
+	// in all (agentBytes). A record that would go past it is left out, and
+	// the one kept before stays.
+	MaxRemoteBytes = 32 << 20
 )
+
+// agentBytes is about what a record weighs here: its texts, plus a little
+// for the rest.
+func agentBytes(a *model.Agent) int {
+	return 512 + textBytes(reflect.ValueOf(a).Elem(), 0)
+}
+
+func textBytes(v reflect.Value, depth int) int {
+	if depth > 8 {
+		return 0
+	}
+	n := 0
+	switch v.Kind() {
+	case reflect.String:
+		n = v.Len()
+	case reflect.Pointer, reflect.Interface:
+		if !v.IsNil() {
+			n = textBytes(v.Elem(), depth+1)
+		}
+	case reflect.Struct:
+		for i := 0; i < v.NumField(); i++ {
+			if v.Type().Field(i).IsExported() {
+				n += textBytes(v.Field(i), depth+1)
+			}
+		}
+	case reflect.Slice, reflect.Array:
+		for i := 0; i < v.Len(); i++ {
+			n += 16 + textBytes(v.Index(i), depth+1)
+		}
+	case reflect.Map:
+		it := v.MapRange()
+		for it.Next() {
+			n += 16 + textBytes(it.Key(), depth+1) + textBytes(it.Value(), depth+1)
+		}
+	}
+	return n
+}
 
 // cleanAgent cleans every text in a, in place: control characters go
 // (C0 other than newline and tab, DEL, C1, invalid UTF-8), so no escape
@@ -110,4 +151,36 @@ func bad(r rune, size int) bool {
 		return true
 	}
 	return (r < 0x20 && r != '\n' && r != '\t') || r == 0x7f || (r >= 0x80 && r <= 0x9f)
+}
+
+// MaxHelloText is the most bytes kept of each text in another machine's
+// hello (its name, version and CA fingerprint).
+const MaxHelloText = 128
+
+// cleanHello cleans what another machine says in its hello, in place: its
+// texts are shown by agentctl machines and doctor, so they lose control
+// characters and are cut short; addresses go through cleanAddresses.
+func cleanHello(h *Hello) {
+	h.Name = shortText(h.Name, MaxHelloText)
+	h.Version = shortText(h.Version, MaxHelloText)
+	h.Fingerprint = shortText(h.Fingerprint, MaxHelloText)
+	h.Addresses = cleanAddresses(h.Addresses)
+}
+
+// shortText is cleanText cut to n bytes on a whole character, with no
+// newline or tab either: it fits on one line.
+func shortText(s string, n int) string {
+	s = strings.Map(func(r rune) rune {
+		if r == '\n' || r == '\t' {
+			return -1
+		}
+		return r
+	}, cleanText(s))
+	if len(s) > n {
+		for n > 0 && !utf8.RuneStart(s[n]) {
+			n--
+		}
+		s = s[:n]
+	}
+	return s
 }
