@@ -520,6 +520,8 @@ static void poll() {
 }
 
 static bool isBonded() { return bonded; }   // as last counted, also while stopped
+// A central is connected (secure or not yet: pairing, or being let in).
+static bool connected() { return running && conn != BLE_HS_CONN_HANDLE_NONE; }
 // Connected to the bonded deck over a secure link, and it listens on TX.
 static bool ready() { return running && secure && subscribed && conn != BLE_HS_CONN_HANDLE_NONE; }
 static bool centralSecure() { return running && secure; }

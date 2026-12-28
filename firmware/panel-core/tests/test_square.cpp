@@ -931,7 +931,8 @@ int main() {
       uiToast(ui, "paired for Wi-Fi", 0);
       in.link = LinkState::Connecting;
       for (NetPhase ph : {NetPhase::Joining, NetPhase::Connecting, NetPhase::WrongPassword, NetPhase::NoNetwork,
-                          NetPhase::WifiFailed, NetPhase::DeckUnreachable, NetPhase::CertRejected}) {
+                          NetPhase::WifiFailed, NetPhase::DeckUnreachable, NetPhase::CertRejected,
+                          NetPhase::NoAnswer}) {
         net.phase = ph;
         SquarePanel(*S).draw(c, in);
         if (S == &A) assert(c.px[0] == 0 && c.px[A.w - 1] == 0 && c.px[(A.h - 1) * A.w] == 0 && c.px[A.h * A.w - 1] == 0);

@@ -176,7 +176,11 @@ the Bluetooth one (`drawBleMark()`, `round_geom.h`); the spring draws it as its 
 
 Builds without NimBLE or TLS 1.3 (arduino-esp32 2.0.17) have `PANEL_HAS_BLE 0` and none of it;
 `-DPANEL_NO_BLE` turns it off on an `idf5` build. Bluetooth stops while a firmware update downloads
-(the TLS download wants the heap) and starts again after.
+(the TLS download wants the heap) and starts again after. With `-DPANEL_BLE_PAUSE_TO_JOIN` (the 4″) it
+also stops while the board joins Wi-Fi and while it stays joined, unless a central is connected, and
+starts again once Wi-Fi is no longer connected: with both up, that board's heap ran too low to finish
+the 802.11 authentication, and with Wi-Fi joined NimBLE couldn't start at all (issue #141).
+`WIFI_REASON_AUTH_EXPIRE` shows as "router didn't answer" (`NetPhase::NoAnswer`), not "wrong password".
 
 Checking it on a board (`idf5-debug` prints `ble:` and `net:` lines; nothing here runs in CI):
 

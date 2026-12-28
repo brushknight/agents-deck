@@ -36,6 +36,7 @@ enum class NetPhase : uint8_t {
   WifiFailed,       // another Wi-Fi failure
   DeckUnreachable,  // joined, but the deck didn't answer
   CertRejected,     // the deck refused the certificate: pair again over USB
+  NoAnswer,         // the router didn't answer the board (802.11 authentication timed out): not the password
 };
 
 // What the screen needs to know.
@@ -100,7 +101,7 @@ static inline void netSetSsid(NetPlan& p, const char* ssid) {
 
 static inline bool netFailed(NetPhase ph) {
   return ph == NetPhase::WrongPassword || ph == NetPhase::NoNetwork || ph == NetPhase::WifiFailed ||
-         ph == NetPhase::DeckUnreachable || ph == NetPhase::CertRejected;
+         ph == NetPhase::DeckUnreachable || ph == NetPhase::CertRejected || ph == NetPhase::NoAnswer;
 }
 
 // The board stays with USB: a deck answered there and hasn't been quiet for
@@ -227,6 +228,7 @@ static inline NetNotice netNotice(const NetView& v) {
     case NetPhase::WrongPassword:   return {"Wi-Fi failed", "wrong password", "set it again over USB", true};
     case NetPhase::NoNetwork:       return {"Wi-Fi failed", "network not found", ssid[0] ? ssid : nullptr, true};
     case NetPhase::WifiFailed:      return {"Wi-Fi failed", "retrying\xE2\x80\xA6", nullptr, true};
+    case NetPhase::NoAnswer:        return {"Wi-Fi failed", "router didn't answer", "retrying\xE2\x80\xA6", true};
     case NetPhase::DeckUnreachable: return {"deck not reachable", "over Wi-Fi", "retrying\xE2\x80\xA6", true};
     case NetPhase::CertRejected:    return {"certificate", "rejected", "pair again over USB", true};
     default:                        return {"connecting", "to the deck", "over Wi-Fi", false};
