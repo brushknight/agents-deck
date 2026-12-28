@@ -68,10 +68,11 @@ func machinesCmd(args []string) error {
 		if len(args) != 2 {
 			return errors.New(machinesUsage)
 		}
-		if err := call("POST", "/local/machines/confirm", map[string]string{"name": args[1]}, nil); err != nil {
+		var r struct{ Revoked bool }
+		if err := call("POST", "/local/machines/confirm", map[string]string{"name": args[1]}, &r); err != nil {
 			return err
 		}
-		fmt.Printf("%s is let back: linked with this machine again, with the scope it had, on this machine's word from now on\n", args[1])
+		fmt.Print(confirmedLine(args[1], r.Revoked))
 		return nil
 	case "resolve":
 		if len(args) != 4 || args[2] != "--ca" {
@@ -372,6 +373,15 @@ func printMachines(w io.Writer, r machinesReply, agents map[string]int, now time
 func heldAfterRemove(removed string, held []string) string {
 	return fmt.Sprintf("%s also brought in %s: cut off here until you say it stays (agentctl machines confirm <name>), or take it out (agentctl machines remove <name>)\n",
 		removed, strings.Join(held, ", "))
+}
+
+// confirmedLine is what agentctl machines confirm says. revoked: the
+// machine was revoked here by hand before it was held, and stays so.
+func confirmedLine(name string, revoked bool) string {
+	if revoked {
+		return fmt.Sprintf("%s is no longer held, but it stays cut off: it was revoked here (agentctl devices revoke) before it was held, and confirming doesn't undo that. To link it again: agentctl machines remove %s, then join it again with a new code\n", name, name)
+	}
+	return fmt.Sprintf("%s is let back: linked with this machine again, with the scope it had, on this machine's word from now on\n", name)
 }
 
 // printNote prints what this machine noted about a member's CA: it came

@@ -13,7 +13,9 @@ package node
 //
 //   - When this machine forgets a removed machine X (Remove, or a removal
 //     it took from another member: applyRemovals), every machine linked
-//     here whose IntroducedBy is X is held: its device here is revoked (its
+//     here whose IntroducedBy or Origin is X (X introduced it here, or X
+//     first brought it in and another member passed that on: introduce.go)
+//     is held: its device here is revoked (its
 //     certificate stops working at once) and narrowed to view (so no check
 //     that reads its scope, such as whose removals and records are taken,
 //     counts it as an admin), its entry stays in machines.json with Held
@@ -21,10 +23,14 @@ package node
 //   - A machine that joined here with a code (IntroducedBy empty) is never
 //     held: a person here made that code.
 //   - `agentctl machines confirm <name>` (Confirm) lets it back with the
-//     scope it had, and clears IntroducedBy: from then on it is there on
-//     this machine's word. `agentctl machines remove <name>` takes it out.
-//     A join with a code made here does the same as a confirm; a join with
-//     an introduction token is refused while it is held.
+//     scope it had, and clears IntroducedBy and Origin: from then on it is
+//     there on this machine's word, and this machine passes no origin on
+//     for it. `agentctl machines remove <name>` takes it out. A join with
+//     a code made here does the same as a confirm; a join with an
+//     introduction token is refused while it is held.
+//   - A machine that was revoked here by hand before it was held
+//     (WasRevoked) stays revoked after a confirm: the confirm ends the
+//     hold, not the revoke.
 //   - Each member applies this to its own machines.json: the removal is the
 //     record every member takes already, so nothing new travels.
 //
@@ -51,29 +57,38 @@ type Held struct {
 	Since   time.Time `json:"since"`
 	// Scope is what it could do here before: Confirm gives it back.
 	Scope access.Scope `json:"scope"`
+	// WasRevoked: it was revoked here already, by hand, when it was held.
+	// Confirm leaves it revoked.
+	WasRevoked bool `json:"wasRevoked,omitempty"`
+}
+
+// broughtInBy says whether x is here on removed's word: removed introduced
+// it here, or first brought it in (the origin an introducer passed on).
+func broughtInBy(x Machine, removed string) bool {
+	return x.IntroducedBy == removed || x.Origin == removed
 }
 
 // errHeld is a call to a machine this one holds (Client).
 var errHeld = errors.New("held: the machine that introduced it was removed")
 
-// holdIntroducedBy holds every machine linked here that removed introduced.
+// holdIntroducedBy holds every machine linked here that removed introduced
+// or first brought in.
 // It is safe to call again: a held machine stays as it is. names: the
 // machines it held now.
 func (m *Manager) holdIntroducedBy(removed string) (names []string) {
 	for _, x := range m.List() {
-		if x.IntroducedBy != removed || x.Held != nil || x.Name == removed {
+		if !broughtInBy(x, removed) || x.Held != nil || x.Name == removed {
 			continue
 		}
 		h := &Held{Because: removed, Since: m.clock().UTC(), Scope: devices.NodeJoinScope}
 		if d, ok := m.Devices.Get(x.Name); ok && d.Kind == devices.Node {
-			if !d.Revoked {
+			if d.Scope != "" {
 				h.Scope = d.Scope
-			} else if d.Scope != "" {
-				h.Scope = d.Scope // revoked by hand before: keep what it had
 			}
+			h.WasRevoked = d.Revoked // by hand, before: a confirm doesn't undo that
 		}
 		if _, ok, err := m.edit(x.Name, func(y *Machine) bool {
-			if y.Held != nil || y.IntroducedBy != removed {
+			if y.Held != nil || !broughtInBy(*y, removed) {
 				return false
 			}
 			y.Held = h
@@ -124,38 +139,49 @@ func (m *Manager) HeldMachines() map[string]Held {
 
 // Confirm lets a held machine back: its device gets the scope it had, its
 // certificate works again, and it is linked here on this machine's word
-// from now on (IntroducedBy is cleared).
-func (m *Manager) Confirm(name string) error {
+// from now on (IntroducedBy and Origin are cleared). stillRevoked: it was
+// revoked here by hand before it was held, and it stays revoked: the hold
+// is over, but its certificate still doesn't work here.
+func (m *Manager) Confirm(name string) (stillRevoked bool, err error) {
 	x, ok := m.Get(name)
 	if !ok {
-		return errorf("no machine called %q: agentctl machines lists them", name)
+		return false, errorf("no machine called %q: agentctl machines lists them", name)
 	}
 	if x.Held == nil {
-		return errorf("%s isn't held: nothing to confirm", name)
+		return false, errorf("%s isn't held: nothing to confirm", name)
 	}
-	if err := m.release(name, x.Held.Scope); err != nil {
-		return err
+	if err := m.release(name, *x.Held); err != nil {
+		return false, err
+	}
+	if x.Held.WasRevoked {
+		m.audit(name, "confirm", http.StatusOK, fmt.Sprintf("no longer held (introduced by %s, which was removed), scope %s; still revoked: it was revoked here before it was held", x.Held.Because, x.Held.Scope))
+		log.Printf("node: %s is confirmed here, but stays revoked: it was revoked here before it was held; a new join code links it again", name)
+		return true, nil
 	}
 	m.audit(name, "confirm", http.StatusOK, fmt.Sprintf("let back by an admin here (it was held: introduced by %s, which was removed), scope %s", x.Held.Because, x.Held.Scope))
 	log.Printf("node: %s is confirmed here: linked again, scope %s", name, x.Held.Scope)
 	m.wakeAll()
-	return nil
+	return false, nil
 }
 
-// release ends name's hold: the device gets scope and works again, and
-// the entry no longer names who introduced it.
-func (m *Manager) release(name string, scope access.Scope) error {
+// release ends name's hold: the device gets the scope it had and works
+// again (unless it was revoked by hand before the hold: it stays revoked),
+// and the entry no longer names who introduced it or first brought it in.
+func (m *Manager) release(name string, h Held) error {
+	scope := h.Scope
 	if scope == "" {
 		scope = devices.NodeJoinScope
 	}
 	if err := m.Devices.SetScope(name, scope); err != nil && !errors.Is(err, devices.ErrUnknown) {
 		return err
 	}
-	if err := m.Devices.Reinstate(name); err != nil && !errors.Is(err, devices.ErrUnknown) {
-		return err
+	if !h.WasRevoked {
+		if err := m.Devices.Reinstate(name); err != nil && !errors.Is(err, devices.ErrUnknown) {
+			return err
+		}
 	}
 	_, _, err := m.edit(name, func(y *Machine) bool {
-		y.Held, y.IntroducedBy = nil, ""
+		y.Held, y.IntroducedBy, y.Origin = nil, "", ""
 		return true
 	})
 	return err
@@ -166,7 +192,7 @@ func (m *Manager) release(name string, scope access.Scope) error {
 // left as it is.
 func (m *Manager) releaseForCode(name string) {
 	if x, ok := m.Get(name); ok && x.Held != nil {
-		if err := m.release(name, x.Held.Scope); err != nil {
+		if err := m.release(name, *x.Held); err != nil {
 			log.Printf("node: %s's hold not ended for its join: %v", name, briefErr(err))
 			return
 		}

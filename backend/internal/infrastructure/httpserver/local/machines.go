@@ -214,11 +214,14 @@ func MachinesRoutes(mux *http.ServeMux, deps func() Deps, prefix string) {
 			httpapi.WriteError(w, http.StatusBadRequest, `body must be {"name": "…"}`)
 			return
 		}
-		if err := d.Node.Confirm(b.Name); err != nil {
+		// revoked: it was revoked here by hand before it was held, and
+		// the confirm leaves that as it is.
+		revoked, err := d.Node.Confirm(b.Name)
+		if err != nil {
 			httpapi.WriteError(w, http.StatusConflict, err.Error())
 			return
 		}
-		httpapi.WriteJSON(w, http.StatusOK, map[string]any{"name": b.Name})
+		httpapi.WriteJSON(w, http.StatusOK, map[string]any{"name": b.Name, "revoked": revoked})
 	})
 	mux.HandleFunc("POST "+prefix+"/machines/resolve", func(w http.ResponseWriter, r *http.Request) {
 		d, ok := need(w)

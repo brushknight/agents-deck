@@ -111,15 +111,15 @@ func TestRemovedMachinesIntroductionIsHeld(t *testing.T) {
 func TestConfirmLetsAHeldMachineBack(t *testing.T) {
 	studio, _, _ := evilAndPuppet(t)
 	removeEvil(t, studio)
-	if err := studio.Confirm("puppet"); err != nil {
-		t.Fatal(err)
+	if revoked, err := studio.Confirm("puppet"); err != nil || revoked {
+		t.Fatalf("confirm: revoked=%v %v", revoked, err)
 	}
 	d, _ := studio.Devices.Get("puppet")
 	if d.Revoked || d.Scope != devices.NodeJoinScope || !d.Active() {
 		t.Fatalf("puppet after confirm: %+v", d)
 	}
 	x, _ := studio.Get("puppet")
-	if x.Held != nil || x.IntroducedBy != "" {
+	if x.Held != nil || x.IntroducedBy != "" || x.Origin != "" {
 		t.Fatalf("puppet in machines.json after confirm: %+v", x)
 	}
 	if got := studio.holdIntroducedBy("evil"); len(got) != 0 {
@@ -129,7 +129,7 @@ func TestConfirmLetsAHeldMachineBack(t *testing.T) {
 	if d, _ := studio.Devices.Get("puppet"); d.Revoked {
 		t.Fatal("cut off again after confirm")
 	}
-	if err := studio.Confirm("puppet"); err == nil {
+	if _, err := studio.Confirm("puppet"); err == nil {
 		t.Fatal("confirmed a machine that isn't held")
 	}
 }
@@ -148,24 +148,39 @@ func TestHeldAgainFinishesAnInterruptedHold(t *testing.T) {
 }
 
 // A machine that joined here with a code is never held: a person here made
-// the code. Nor is a machine another member introduced.
+// the code. Nor is a machine another member took in itself and introduced.
+// A machine another member passed on is held when the member that first
+// brought it in (its origin) is the one removed.
 func TestOnlyTheRemovedMachinesIntroductionsAreHeld(t *testing.T) {
 	studio, _, _ := evilAndPuppet(t)
 	other := testManager(t, "garage")
 	linkAs(t, studio, other, access.Admin) // linked as by a code
-	if err := studio.put(Machine{Name: "attic", Address: "192.0.2.7:7341", CA: "x", CAFingerprint: "fp-attic", Cert: "x", IntroducedBy: "garage"}); err != nil {
-		t.Fatal(err)
-	}
-	if err := studio.Devices.AddNode("attic", access.Admin, "serial-attic", "fp", "fp-attic"); err != nil {
-		t.Fatal(err)
+	for _, x := range []Machine{
+		{Name: "attic", IntroducedBy: "garage"},                  // garage took it in with a code
+		{Name: "loft", IntroducedBy: "garage", Origin: "cellar"}, // garage passed on another member's introduction
+		{Name: "shed", IntroducedBy: "garage", Origin: "evil"},   // garage passed on evil's
+	} {
+		x.Address, x.CA, x.CAFingerprint, x.Cert = "192.0.2.7:7341", "x", "fp-"+x.Name, "x"
+		if err := studio.put(x); err != nil {
+			t.Fatal(err)
+		}
+		if err := studio.Devices.AddNode(x.Name, access.Admin, "serial-"+x.Name, "fp", "fp-"+x.Name); err != nil {
+			t.Fatal(err)
+		}
 	}
 	removeEvil(t, studio)
-	for _, name := range []string{"garage", "attic"} {
+	for _, name := range []string{"garage", "attic", "loft"} {
 		if d, _ := studio.Devices.Get(name); d.Revoked || d.Scope != access.Admin {
 			t.Fatalf("%s was cut off for evil's removal: %+v", name, d)
 		}
 		if x, _ := studio.Get(name); x.Held != nil {
 			t.Fatalf("%s held: %+v", name, x.Held)
+		}
+	}
+	for _, name := range []string{"puppet", "shed"} {
+		d, _ := studio.Devices.Get(name)
+		if x, _ := studio.Get(name); x.Held == nil || x.Held.Because != "evil" || !d.Revoked || d.Scope != access.View {
+			t.Fatalf("%s not held after evil's removal: %+v, device %+v", name, x.Held, d)
 		}
 	}
 }

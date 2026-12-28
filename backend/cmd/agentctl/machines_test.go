@@ -111,6 +111,13 @@ func TestPrintMachinesHeld(t *testing.T) {
 	if s := heldAfterRemove("attic", []string{"build-2", "loft"}); !strings.HasPrefix(s, "attic also brought in build-2, loft: cut off here") {
 		t.Errorf("remove's line: %q", s)
 	}
+	if s := confirmedLine("build-2", false); !strings.HasPrefix(s, "build-2 is let back") {
+		t.Errorf("confirm's line: %q", s)
+	}
+	// Revoked by hand before it was held: confirm says it stays cut off.
+	if s := confirmedLine("build-2", true); !strings.Contains(s, "stays cut off") || strings.Contains(s, "let back") {
+		t.Errorf("confirm's line for a revoked machine: %q", s)
+	}
 }
 
 // invite prints the join line with this machine's real addresses, one per
