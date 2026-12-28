@@ -1136,16 +1136,20 @@ kind.
 | GET | `/node/v1/ca` | anyone | `{"name", "version", "ca"}`: the CA a join is checked against |
 | POST | `/node/v1/join` | anyone with a join code or an introduction token | see above; `401` for an expired, used or wrong code or token, or a token's proof that doesn't check; `429` for a source (IPv4 address or IPv6 /64) with 10 such joins in the last minute |
 | POST | `/node/v1/join/finish` | the machine that just joined | `{"cert"}`: this machine's certificate there |
-| GET | `/node/v1/hello` | nodes | `{"name", "version", "fingerprint", "clock": {"wall", "logical", "node"}, "wall", "addresses", "started"}`: `clock` is the machine's hybrid logical clock, `wall` its wall clock (Unix milliseconds) (see "Clocks"); `addresses` where it listens for other machines, `"host:port"` each (see "Addresses"); all three absent from a machine on 0.8.0 or older; `started` when its service started (Unix milliseconds), so a restart shows, absent from older versions |
+| GET | `/node/v1/hello` | nodes | `{"name", "version", "fingerprint", "clock": {"wall", "logical", "node"}, "wall", "addresses", "started"}`: `clock` is the machine's hybrid logical clock, `wall` its wall clock (Unix milliseconds) (see "Clocks"); `addresses` where it listens for other machines, `"host:port"` each (see "Addresses"); all three absent from a machine on 0.8.0 or older; `started` when its service started (Unix milliseconds), so a restart shows, absent from older versions; `view` whether it has a view password, so it can be viewed (see "Viewing another machine"), absent from a machine from before viewing |
 | POST | `/node/v1/leave` | nodes | `{"why": "removed" \| "left"}`: the caller forgot this machine; it is forgotten here too (a removal of this machine comes on `/node/v1/members` first and starts its shared feed empty, see "Removal and leaving"; the leave doesn't empty it again) |
 | POST | `/node/v1/removed` | anyone, with its CA's signature | `{"name", "ca", "at", "proof"}`: a machine this one no longer lets in asks whether it was removed; answers `{"removal"}` or `404`, `401` for a proof that doesn't check (see "Removal and leaving") |
 | POST | `/node/v1/members` | nodes | `{"members": [{"name", "caFingerprint", "ca", "addresses", "removed", "fresh", "addedBy", "added", "sig"}], "digest"}`: the sender's member list; every record this machine can check is merged; answers `{"digest"}`, this machine's after the merge (see "Members and introductions") |
 | POST | `/node/v1/index` | nodes | `{"epoch", "from", "seq", "full", "agents", "removed"}`: the sender's agents (see "Every agent, every machine"); answers `{"epoch", "seq"}`, the seq this machine has |
-| POST | `/node/v1/feed` | nodes | `{"epoch", "from", "seq", "haveEpoch", "have", "entries": [{"kind", "coll", "key", "elem", "ts", "value", "deleted", "removed", "seal", "rmSeal"}]}`: a batch of the sender's shared feed, at most 200 entries and about 8 MiB, sent without HTML escapes (see "The shared feed"); a value's 64 KiB counts `\u003c` and the like as the one character they stand for; `haveEpoch` and `have` say what the sender has of this machine's feed. Answers `{"epoch", "seq"}`, the seq of the sender's copy this machine has everything up to. `409` while the sender's clock readings are more than 5 minutes ahead of this machine's clock; `410` for a copy from before the sender left this workspace (the sender then starts its feed empty); `400` for a batch this version can't read; nothing is kept on any of them. `404` from a machine that keeps no feed |
+| POST | `/node/v1/feed` | nodes | `{"epoch", "from", "seq", "haveEpoch", "have", "entries": [{"kind", "coll", "key", "elem", "ts", "value", "deleted", "removed", "seal", "rmSeal"}]}`: a batch of the sender's shared feed, at most 200 entries and about 8 MiB, sent without HTML escapes (see "The shared feed"); a value's 64 KiB counts `\u003c` and the like as the one character they stand for; `haveEpoch` and `have` say what the sender has of this machine's feed. Answers `{"epoch", "seq"}`, the seq of the sender's copy this machine has everything up to. `409` while the sender's clock readings are more than 5 minutes ahead of this machine's clock; `410` for a copy from before the sender left this workspace (the sender then starts its feed empty); `400` for a batch this version can't read; nothing is kept on any of them. `404` from a machine that keeps no feed; `403` from a machine narrowed to `view` here (the feed changes shared projects, links and the map: that needs `act`) |
 | POST | `/node/v1/act` | nodes | one call, now: `{"key", "by", "scope", "method", "path", "body"}` → `{"key", "code", "body", "at"}`; the same keys as the outbox, so a call runs at most once however it came. `503` when this machine can't read or keep the keys now: the call didn't run, and the sender keeps it in its outbox; `403` when the sending machine was removed or revoked here |
 | POST | `/node/v1/outbox` | nodes | `{"calls": [{"key", "seq", "by", "scope", "at", "method", "path", "body"}]}`, oldest first: run in order, each as the caller's `/v1` request (the caller's scope, the audit log with who asked); a key seen before gets its first answer again. Answers `{"answers": [{"key", "code", "body", "at"}]}`, fewer than the calls when this machine couldn't read or keep a key, or the sending machine was removed or revoked while the batch ran: the rest stay in the sender's outbox. Each call is checked against the sending machine as it is then, so a narrowed scope holds for the rest of the batch (and a batch still under way when the machine is removed or revoked is cut within a second, see Revoking). A call with the path `/node/v1/introduce` or `/node/v1/introduced` is an introduction, run by the receiving machine itself for a sender with `admin` scope (see "Members and introductions"), never by its `/v1` API; it runs again when sent again, and its answer isn't kept |
 | POST | `/node/v1/results` | nodes | `{"by", "scope", "agent", "what", "path"}`: a read of one of this machine's agents' results for who asked there (`what`: `summary`, `diff` or `file` with `path`), answered now, never through the outbox: `{"summary"}`, `{"diff"}` or `{"file"}` (see "An agent's results"). `400` for a bad body, `403` for a machine no longer in the workspace or a scope that doesn't cover the read |
 | POST | `/node/v1/attach` | nodes, on HTTP/2 | `?agent=<id here>&mode=view\|type&cols=&rows=&by=<who asked>&scope=<their scope>`: a stream showing one of this machine's own agents (see "Attaching to another machine's agent"). The request's body carries the viewer's frames, the answer's body the screens. `400` for an agent with a tag (a stream never goes on to a third machine) or a bad mode or scope; `403` when the scope of who asked (at most this machine's own for the caller) doesn't cover the mode (`view` to watch, `act` to type); `404` no such agent; `409` not running, run by another app, or in a terminal that is not the deck's (a session added by hand); `429` too many streams (4 per machine, 16 in all); `505` not HTTP/2 |
+| POST | `/node/v1/view/start` | nodes | `{"nonce"}` → `{"id", "salt", "iter", "nonce"}`: the first step of checking this machine's view password (see "Viewing another machine"): its salt, round count and nonce, for a check that works once, for 60 seconds, for the calling machine's certificate. Nothing is counted. `403` with `"reason": "off"` when no view password is set; `429` with `retryAfter` (seconds) and `until` while the calling machine is locked out, or when it has 3 checks under way; `400` for a nonce that isn't 24 to 96 bytes |
+| POST | `/node/v1/view/open` | nodes | `{"id", "proof", "by"}` → `{"session", "idle", "expires", "signature"}`: the proof for a started check opens a view: its token, the seconds it may go without a read, when it ends at the latest, and this machine's signature of the check. `401` with `left` for a wrong password; `429` with `retryAfter` and `until` when that was the fifth, while locked out, or when 4 machines view already; `410` for a check that ran out, was used, or was started by another machine or certificate |
+| POST | `/node/v1/view/close` | nodes | `{"session"}`: the calling machine leaves its view; `204`, also for one that is gone already |
+| POST | `/node/v1/view/read` | nodes | `{"session", "what"}` → the read's JSON: one read of this machine for the calling machine's open view. `what` is a name from the list under "Viewing another machine", never a path; the answer has only the fields a view may have. `400` for any other name; `401` with `why` when there is no such view or it ended; `403` for a machine no longer in the workspace; `502` when this machine can't answer that read now |
 
 **The link.** Every machine keeps a connection to every other one: it dials the other's listener
 (at the addresses in `machines.json`, see "Addresses"; the other's CA pinned, its own node certificate), sends a heartbeat
@@ -1271,7 +1275,17 @@ them to the others over its own connection (`POST /node/v1/index`): the full set
 changed, each change numbered (`seq`), so a reconnect sends only what the other machine doesn't have
 yet (it answers with the `seq` it has; a machine that restarted starts over with the full set). The
 other machines keep a read-only copy (`remote-agents/<machine>.json`): transcripts, queues and screens
-are not copied. A record that claims an agent of the receiving machine is ignored. In `/v1/state`,
+are not copied. A record that claims an agent of the receiving machine is ignored, and so is one
+whose id isn't a deck id (lowercase letters and digits). Every text in a record loses its control
+characters (other than newline and tab) and is cut to 64 KiB, so nothing another machine sends can
+put an escape sequence on a terminal; and a machine keeps at most 1,000 agents and 32 MiB of text on
+each other one (a record past either is left out and what was kept stays, said in the log once an
+hour). Another machine's hello is cleaned the same way: its name, version and CA fingerprint lose
+control characters and are cut to 128 bytes, and its addresses must be `host:port`. `agentctl
+machines` and `agentctl doctor` print nothing with control characters either. These
+hold for a machine narrowed to `view` too, which can still send its index. `agentctl ls` and
+`agentctl reopen` print every field without control characters, and `reopen` puts only deck ids into
+the command it gives the terminal. In `/v1/state`,
 Deck Link and `agentctl ls`, another machine's agents come after this machine's own, with `machine`,
 `machineTag` and an id of `<id>@<tag>` (the tag is the machine's first letter, longer when two
 machines share one); while their machine is out of reach they stay, `"reachable": false`, with their
@@ -1720,6 +1734,213 @@ alone; a copy set aside with nothing in its place goes back. Words from the othe
 characters before they are shown. No listener takes these paths; both audit logs have each step but
 the reads. Only Claude agents move for now.
 
+**Viewing another machine.** A machine can let the other machines of its workspace view it: its
+dashboard, its agents and its settings, as it sees them. That needs a **view password**, set on the
+machine itself by its owner. Without one, viewing is off, and that is how every machine starts. The
+password is a second gate: it is only ever asked of a machine the link already let in (TLS 1.3 and its
+device certificate), and it replaces neither.
+
+- `agentctl machines view-password set` asks for it twice without showing it (`--generate` makes one
+  and prints it once), `clear` turns viewing off, and `status` says whether one is set and since when.
+  The Machines page has the same. They are `POST /local/machines/view-password {"password", "current"}`
+  and `POST /local/machines/view-password/clear {"current"}` on the unix socket, and the same two under
+  `/admin/v1` for the dashboard on `127.0.0.1`. Neither is on the network listener, so no other
+  machine, board or phone can set or clear it, and no `/v1` call, Deck Link command or MCP tool does.
+- **A password that is set is changed or cleared only with that password** (`current`). Without it, or
+  with a wrong one, the answer is `403` and the audit log gets the refusal. The first password needs
+  none. This is because "on this computer" includes every agent here, and a machine of the workspace
+  can prompt those agents: without the question, one prompt would put another password in.
+- **A forgotten password** is replaced with `agentctl machines view-password reset`, `POST
+  /local/machines/view-password/reset {"password"}` (and under `/admin/v1`). It asks for nothing, so it
+  is loud: every open view ends, no lock is lifted, the audit log gets `"action": "view-password
+  reset"`, and for 24 hours `viewPassword` carries `"reset"` and `"resetBy"`, `agentctl doctor` has a
+  line for it, and `GET /admin/v1/system` lists it in `workspaceProblems`.
+- **The first password** asks for nothing either (there is none to ask for), so the owner is told the
+  same way: for 24 hours `viewPassword` carries `"first"` and `"firstBy"`, with a line in `agentctl
+  doctor` and `workspaceProblems` ("viewing was turned on ..."). A password set after the file was
+  removed by hand is a first one.
+- Both marks are kept in `view-attempts.json` (`"marks": {"reset", "resetBy", "first", "firstBy"}`),
+  not with the password: no change, clear or new first password takes one away, `viewPassword` carries
+  them also while no password is set, and only the 24 hours end them.
+- What this does and doesn't stop: no other machine can set, change or reset the password over the
+  network. A program that runs on the machine as its owner can reset it (and could delete the file, or
+  read what a view shows directly). The view password does not protect a machine from a member that can
+  get an agent on it to run a command. The reset makes sure the owner hears of it.
+- A password has 12 to 256 characters, and no other rule.
+- The machine keeps a verifier, never the password: `view-password.json` in the data folder
+  (owner-only), `{"v": 1, "kdf": "pbkdf2-sha256", "iter": 600000, "salt", "storedKey", "serverKey",
+  "set"}`. It is the SCRAM-SHA-256 verifier (RFC 5802,
+  RFC 7677): `salted = PBKDF2-HMAC-SHA256(password, salt, iter)`, `storedKey = SHA-256(HMAC(salted,
+  "Client Key"))`, `serverKey = HMAC(salted, "Server Key")`. The file alone opens no view: that takes
+  the client key, and only its hash is kept. The salt is 16 bytes.
+- A file that can't be read, or isn't a verifier this version can check with, means viewing is off,
+  never open. The file is left exactly as it is (it is never set aside or written over by a read), so
+  when it reads again viewing is on again with the same password. The log says so once. While it can't
+  be read, the current password can't be checked, so `set` and `clear` answer `409`; only a reset
+  replaces it.
+- Setting, clearing and resetting are in the audit log as `"action": "view-password set"`,
+  `"view-password clear"` and `"view-password reset"`, under `local` or `web`. The password is in no
+  log.
+- A new, cleared or reset password ends every view. It lifts no lock: wrong passwords stay counted, and
+  only time takes them back.
+
+*The check.* The password never crosses the link, and the viewing machine keeps none. It proves it knows
+the password in two calls on `/node/v1`, both with its certificate and pinned to the viewed machine's CA:
+
+1. `POST /node/v1/view/start {"nonce"}` with 24 random bytes. The viewed machine answers its salt, its
+   round count and 24 random bytes of its own.
+2. `POST /node/v1/view/open {"id", "proof", "by"}`, where `proof = clientKey XOR HMAC(storedKey,
+   message)`. The viewed machine takes the proof apart with its `storedKey` and compares the hash of what
+   it gets with `storedKey`.
+
+`message` is one text, a field a line: `agents-deck view v1`, the viewing machine's name, its CA
+fingerprint, the viewed machine's name, its CA fingerprint, the two nonces, the salt (the three in
+base64) and the round count. Each side fills in the names and fingerprints from what it holds itself:
+the viewed machine from the certificate the call came with and the CA it pinned for that machine, the
+viewing machine from the CA it pinned for the one it views. So a proof made for one machine checks on no
+other, a proof from one machine checks as no other's, and a proof seen once opens nothing later (the
+viewed machine's nonce is new each time). The answer carries `signature = HMAC(serverKey, message)`: the
+viewing machine checks it before it shows anything, so it knows the other side holds the verifier. A
+viewing machine makes no proof for fewer than 600,000 rounds (what every machine keeps its verifier at)
+or more than 5,000,000, and none for a salt that isn't 16 bytes: the viewed machine picks both, and one
+that asked for less would get a proof to guess the typed password against at a fraction of the cost.
+The slow hash runs on the viewing machine: a wrong proof costs the viewed one an HMAC and a hash.
+
+*The view.* A right proof opens a view: a random token, kept in memory on both machines (the viewed one
+keeps its SHA-256). It is for the calling machine's name and certificate only, and every call with it
+looks that machine up again by its certificate first: it must still be in the workspace with that
+certificate, not revoked or held, and hold `admin` scope here (the scope a machine joins with; what a
+view reads are this machine's management pages). A view is read-only. Its times are read on the wall
+clock, so the time a computer slept counts. It ends:
+
+| when | why, as the audit log and the viewing machine say it |
+|---|---|
+| 15 minutes without a read | `idle` |
+| 60 minutes after it opened, however busy | `ran out` |
+| the viewing machine leaves (`view/close`) | `left` |
+| the owner ends it (`agentctl machines views end`, or `POST /local/machines/views/end`) | `ended by the owner` |
+| the view password is changed or cleared | `password changed` |
+| the viewing machine is removed (here or by another member), leaves, is revoked or held, or its certificate no longer counts | `machine removed` |
+| the viewing machine's scope here is lowered below `admin` | `scope lowered` |
+| the same machine opens another | `opened again` |
+| either service restarts | nothing is kept, so nothing is said |
+
+One machine has one view of another, and at most 4 machines view one machine at a time. `agentctl
+machines views` (`GET /local/machines/views`) lists them, and the machines locked out.
+
+*What a view reads.* `POST /node/v1/view/read {"session", "what"}`, where `what` is one of the names
+below. Each stands for a GET of this machine's own dashboard: the viewed machine asks the same query
+that GET asks, as its dashboard would, and never sends it on to a third machine. No name has a command
+behind it. The viewed machine then cuts the answer to
+the fields listed in `domain/viewpass` (`reads.go`): a field that isn't listed there stays on the
+machine, so a new field of a read is not shown until someone adds it. No read is let through whole. A
+listed field keeps the type the list gives it: a plain one (a text, a number, a yes/no) is dropped when
+it holds an object or a list, and one listed with fields is dropped when it holds a plain value. The few
+that hold a list of texts or of pairs are marked (`name*`: `results`, `lines`, `tags`, `folders`,
+`aliases`, `tools`, `colors`, `days`, `startByTag`), and tests hold every list against the Go types. The
+management pages among them are asked with `admin` scope, which is why the viewing machine needs `admin`
+scope here; a machine with less reads nothing (`403`).
+
+| `what` | the read | left out |
+|---|---|---|
+| `state`, `map`, `accounts`, `machines` | `GET /v1/state`, `/v1/map`, `/v1/accounts`, `/v1/machines`: what a paired device with `view` scope gets | nothing today: every field of the four is listed, and a test keeps the lists in step with their types, so a field added later stays on the machine until it is listed |
+| `system` | `GET /admin/v1/system` | the CPU numbers |
+| `settings` | `GET /admin/v1/settings` | where the `agentctl` command is |
+| `update` | `GET /admin/v1/update` | a running job, the release page |
+| `agents` | `GET /admin/v1/agents` | where each tool was looked for |
+| `projects` | `GET /admin/v1/projects` | nothing a project's page doesn't show |
+| `devices` | `GET /admin/v1/devices` | serial ports, Wi-Fi and uplink details, jobs |
+| `ports` | `GET /admin/v1/ports` | the ports' paths |
+| `mcp` | `GET /admin/v1/mcp` | token hashes and marks, the MCP URL, where `agentctl` is |
+
+In every read, the viewed machine's home folder at the start of a path is written `~`. Not readable
+through a view at all: live sessions (`/v1/live`), diagnostics, logs, the audit log, the event streams,
+jobs, firmware, Telegram and Bluetooth. An agent's results and its terminal keep their own calls
+(`/node/v1/results`, `/node/v1/attach`). The first read of each name in a view is in the audit log as
+`view-read <name>`; the ones after it are not, since a screen reads the state every few seconds. Each
+read counts for the idle time, so a view that a screen keeps reading ends after 60 minutes, and one
+whose screen was closed after 15.
+
+*Wrong passwords.* They are counted in `view-attempts.json`, so a restart doesn't reset them:
+`{"machines": {"<name>": {"wrong", "locks", "lockedUntil", "last"}}, "all": {"recent", "locks",
+"lockedUntil", "last"}, "marks": {...}}`.
+
+- Per viewing machine: the fifth locks that machine out for 15 minutes; each lock after it lasts twice
+  as long, up to 24 hours. That is about 40 guesses on a machine's first day and 5 a day after.
+- Across all machines together: 20 wrong passwords within an hour, or 50 within 24 hours, lock viewing
+  for every machine, for 1 hour, then twice as long each time, up to 24 hours. The slower count is for
+  guesses kept just under 20 an hour. `agentctl doctor` has a line from 25 in a day on. A member with admin scope can introduce new
+  machines, and each new name would otherwise bring 5 fresh guesses. One machine alone stays under it
+  (its own locks allow 15 wrong passwords in its first hour and about 40 in its first day, and fewer
+  after).
+- Only time takes a wrong password back: for each 7 days without one, the wrong passwords counted and
+  the locks in a row are halved. A right password takes nothing back, and neither does a new, cleared
+  or reset one. Waiting is never worth it: a machine that waits a week guesses less in a month than
+  one that doesn't.
+- While a machine is locked out, or every machine is, a check doesn't start (`429` with `retryAfter`
+  and `until`, and `"all": true` when it is every machine), not even with the right password. A refused
+  check is answered 300 ms late.
+- A `view-attempts.json` that can't be read, or isn't what this version wrote, is never set aside,
+  reset or written over. While it is so, every machine is locked out (`429`, `"all": true`), and it is
+  read again at the next check; the log says so once. `agentctl doctor` has a line for it, and for
+  viewing being locked for every machine. To start the count again, its owner moves the file away.
+- To end a lock for every machine before its time, the owner moves `view-attempts.json` out of the data
+  folder and restarts the service. A file that reads is read once, when the service starts, and kept in
+  memory: moving it alone changes nothing, and the next wrong password writes it back. Nothing over the
+  network or on the unix socket ends a lock.
+- `GET /local/machines/views` carries `"all": {"lockedUntil", "wrong", "wrongDay", "unreadable"}`: until
+  when no machine can view, how many wrong passwords came in the last hour and in the last day, and why
+  the count can't be read.
+
+*The audit log* of the viewed machine has, under the viewing machine's name: `view-open` (`200` with who
+asked there, as `web@studio`; `401` `wrong password, 3 tries left`; `429` `locked until …`, at most one
+line a minute while locked; `403` `refused: …` for a machine that may not view), `view-lock` (`429`, the
+fifth wrong password, with until when), `view-lock-all` (`429`, the wrong password that locked viewing
+for every machine, under the machine that sent it, with until when) and `view-close` (with why, and who
+had opened it). No line ever has the password, a proof, a nonce, the
+salt or a token.
+
+*The viewing machine.* Its dashboard opens a view with `POST /admin/v1/machines/{name}/view
+{"password"}`, reads through it with `GET /admin/v1/machines/{name}/view/{what}` and leaves with `POST
+/admin/v1/machines/{name}/view/leave`. The password travels once, from the browser to this machine's
+service on `127.0.0.1`; the service makes the proof, forgets the password and keeps the token in memory,
+one view per machine viewed. A restart of either service ends the view. Before the view counts, the
+viewing machine checks the other machine's signature: one that let the proof through without holding
+the verifier is not read from. It makes no proof for a challenge with fewer rounds than every machine
+keeps its verifier at (600,000), or with a salt that isn't 16 bytes: the machine asked picks both, and a
+proof at fewer rounds would be cheaper to guess the typed password against. The viewing machine's audit
+log has `view-open <name>` and `view-close <name>` under who asked.
+
+*What the viewing machine lets through.* The machine viewed may be hostile: it knows its own password
+and holds its own CA. So its answer to a read must be JSON, at most 4 MB, and goes through
+`viewpass.Clean` before the dashboard gets it:
+
+- it is cut to the same list of fields again, for every read; none is let through whole, so a field
+  that machine added on its own is dropped at any depth, and a listed field of the wrong type is dropped:
+  an object or a list where the list has a plain value, a plain value where it has fields;
+- every text loses control characters, escape sequences, invalid UTF-8 and the characters that turn the
+  reading direction around or draw nothing (U+202A to U+202E, U+2066 to U+2069, U+200E, U+200F, U+061C,
+  U+200B, U+2028, U+2029, U+FEFF, the soft hyphen, the fillers and the tag characters U+E0000 to
+  U+E007F); line breaks and tabs stay;
+- a text is cut at 64 KB, a list at 2,000 entries, and a value a shape lets through as it is (the
+  few marked `name*`) at 6 levels deep, 2,000 fields and field names of 128 bytes.
+
+Text stays text: markup in it is not removed, and the dashboard must never make markup of it. None of
+that machine's words reach the screen when it refuses: the sentence is the viewing machine's own, picked
+by the status, and `why` is one of the fixed words a view ends with or nothing.
+
+The view is of the machine it was opened on. The viewing machine keeps the CA fingerprint and the
+certificate it held for it then; when that machine is removed (also when the removal comes from another
+member), or the name is linked again with another CA or certificate, the view and its token are dropped
+(`410`, `why` `"machine removed"`). Its lifetime is counted on the wall clock, so the time a computer
+sleeps counts.
+
+These three calls answer the dashboard only. On the unix socket they are `404`, so a script or an agent
+on the viewing machine can't read through a view someone opened in the browser. This is not a wall
+against a program running as the same user: it can ask for a dashboard login code on the unix socket and
+then call as the dashboard. The password protects the viewed machine from the other machines, not a
+user's own machine from its own programs.
+
 **State and events.** `GET /v1/machines` says, per machine, whether it is `reachable` (with `rttMs`),
 since when it isn't (`awaySince`), its version and how many calls wait for it; `/v1/events` sends
 `event: machines` with the same body when that changes. With `onAway` `"ask"` (the default; a
@@ -1761,7 +1982,7 @@ admin package checks this table against its own routes (`TestDocsListEveryCall`)
 | POST | `/admin/v1/agents/restart-idle` | `{"dry"}` (optional) | `{"results": [{"id", "title", "result", "reason"}]}`: every idle agent that can restart is `restarting`, one at a time 3 s apart; the rest `skipped` or `failed` with why. One failing doesn't stop the others |
 | POST | `/admin/v1/accounts/{name}/color` | `{"color"}` | `204`; `409` on a demo deck, which never changes your accounts |
 | POST | `/admin/v1/accounts/{name}/default` | – | `204`: new agents start in this account, as `agentctl accounts default <name>` does; `404` for an account that isn't set up; `409` on a demo deck |
-| GET | `/admin/v1/machines` | – | the dashboard's Machines page: `{"enabled": true, "name", "color", "version", "fingerprint", "machines": [...], "members": [...], "seen": [...], "words": {"away"}}`, the same as `GET /local/machines` (`agentctl machines`): this machine's name, colour, version and CA fingerprint, and per machine its state as in `GET /v1/machines` with `address`, `joined`, `lastSeen`, `scope` and `caFingerprint` (the CA it is linked with here), and `held` (`{"because", "since", "scope"}`) on a machine cut off here since the machine that introduced it was removed. `members` are the members of the workspace this machine isn't linked with yet, each `{"name", "state", "by", "addedBy", "caFingerprint"}` (`caFingerprint`: the CA in the record this machine holds for it; `state`: `joining` when this machine holds an introduction token for it, `expected` when it was introduced here and joins when it can, `member` when only another member's list has it). `seen` are decks heard on the LAN lately that aren't members, `{"name", "ca", "addresses", "at"}`. `removed` (only on a machine another one removed, until it joins a workspace again or leave runs on it) is who removed it and when, `{"by", "at"}`, from the removal record it took and checked; it is kept in `left.json`. A machine or member can carry notes: `returned` (each time the name, removed, came back with another CA on its introducer's word: `{"by", "caFingerprint", "wasCA", "at"}`), `conflicts` (records refused for naming another CA: `{"by", "caFingerprint", "at", "record"}`), `removedWith` (the CA it had here when its removal was taken) and `disputed` (since when the name was offered with two CAs, until an admin here resolves it); the newest five of each. `words.away` is what screens say for a machine that can't be reached ("out of reach"). Without a network listener: `{"enabled": false, "why"}` (`/local/machines` answers `501`). These machine routes are the same handlers as `/local/machines…`, on the unix socket and the dashboard only |
+| GET | `/admin/v1/machines` | – | the dashboard's Machines page: `{"enabled": true, "name", "color", "version", "fingerprint", "machines": [...], "members": [...], "seen": [...], "words": {"away"}}`, the same as `GET /local/machines` (`agentctl machines`): this machine's name, colour, version and CA fingerprint, and per machine its state as in `GET /v1/machines` with `address`, `joined`, `lastSeen`, `scope` and `caFingerprint` (the CA it is linked with here), and `held` (`{"because", "since", "scope"}`) on a machine cut off here since the machine that introduced it was removed. `members` are the members of the workspace this machine isn't linked with yet, each `{"name", "state", "by", "addedBy", "caFingerprint"}` (`caFingerprint`: the CA in the record this machine holds for it; `state`: `joining` when this machine holds an introduction token for it, `expected` when it was introduced here and joins when it can, `member` when only another member's list has it). `seen` are decks heard on the LAN lately that aren't members, `{"name", "ca", "addresses", "at"}`. `removed` (only on a machine another one removed, until it joins a workspace again or leave runs on it) is who removed it and when, `{"by", "at"}`, from the removal record it took and checked; it is kept in `left.json`. A machine or member can carry notes: `returned` (each time the name, removed, came back with another CA on its introducer's word: `{"by", "caFingerprint", "wasCA", "at"}`), `conflicts` (records refused for naming another CA: `{"by", "caFingerprint", "at", "record"}`), `removedWith` (the CA it had here when its removal was taken) and `disputed` (since when the name was offered with two CAs, until an admin here resolves it); the newest five of each. `words.away` is what screens say for a machine that can't be reached ("out of reach"). Per machine, `view` says whether it can be viewed from here (`"on"`: it has a view password; `"off"`: it has none; `"old"`: its version is from before viewing; absent until it answered) and `viewing` is this machine's open view of it, `{"machine", "idle", "expires"}`, when there is one. `viewPassword` is `{"set", "since"}`: whether a view password is set on this machine, so the others can view it (see "Viewing another machine"); with `"reset"` and `"resetBy"` for 24 hours after it was reset without the old one, and `"first"` and `"firstBy"` for 24 hours after a first password turned viewing on (both also while no password is set). Without a network listener: `{"enabled": false, "why"}` (`/local/machines` answers `501`). These machine routes are the same handlers as `/local/machines…`, on the unix socket and the dashboard only |
 | POST | `/admin/v1/machines/check` | `{"address", "code"}` | `{"name", "fingerprint"}`: the first step of joining on its own, before Join: the machine at `address` sent a CA that matches the fingerprint in the code, and its listener answers with a server certificate of that CA that hasn't expired: the same checks as Join's first step. The code is not sent, so it stays good for Join. `502` with why, said from your side (`nothing answers at attic.lan:7341: is agents deck running there, and is port 7341 open?`, no machine of that name, it doesn't answer, something other than agents deck answers there, another machine made the code, its name can't join); `400` without both |
 | POST | `/admin/v1/machines/invite` | – | `{"name", "code", "expires", "port", "fingerprint", "addresses"}`: a one-time join code (`agentctl machines invite`); `addresses` is where other machines can reach this one (`host:port`, as said in every hello; empty when it doesn't know) |
 | POST | `/admin/v1/machines/join` | `{"address", "code"}` | `{"name", "address", "scope"}`: this machine joins the workspace of the machine at `address` (`agentctl machines join`); `502` with why |
@@ -1769,6 +1990,14 @@ admin package checks this table against its own routes (`TestDocsListEveryCall`)
 | POST | `/admin/v1/machines/confirm` | `{"name"}` | `{"name", "revoked"}`: lets back a machine held since the machine that introduced it was removed (`agentctl machines confirm`); `revoked`: it was revoked here by hand before it was held, and stays so; `409` with why (not held, not listed) |
 | POST | `/admin/v1/machines/resolve` | `{"name", "ca"}` | `{"name", "ca"}`: a disputed name keeps the CA with that fingerprint and the other goes (`agentctl machines resolve`); `409` with why (not disputed, not listed, linked with the other CA, or a CA it was never offered with) |
 | POST | `/admin/v1/machines/leave` | – | `{"left"}` (`agentctl machines leave`): the machines told. Linked with no machine, it only cancels the introductions under way and empties nothing shared; `"cancelled"` names them |
+| POST | `/admin/v1/machines/view-password` | `{"password", "current"}` | `{"set": true, "since"}`: sets or changes this machine's view password (`agentctl machines view-password set`, see "Viewing another machine"). Only its verifier is kept. `current` is the password set now, needed when one is set: `403` without it or with a wrong one. `400` for a password under 12 or over 256 characters; `409` while the kept one can't be read; `501` on a machine that keeps none |
+| POST | `/admin/v1/machines/view-password/clear` | `{"current"}` | `{"set": false}`: no machine can view this one (`agentctl machines view-password clear`). `403` without the current password or with a wrong one |
+| POST | `/admin/v1/machines/view-password/reset` | `{"password"}` | `{"set": true, "since", "reset", "resetBy"}`: a new view password without the current one, for one that was forgotten (`agentctl machines view-password reset`). Every open view ends, no lock is lifted, and the owner is told for 24 hours (`workspaceProblems`, `agentctl doctor`) |
+| GET | `/admin/v1/machines/views` | – | `{"views": [{"viewer", "by", "opened", "last", "expires"}], "locked": [{"viewer", "until"}], "all": {"lockedUntil", "wrong", "wrongDay", "unreadable"}}`: the machines viewing this one now, and the ones locked out after wrong passwords (`agentctl machines views`). `all` is the count across machines: with `lockedUntil`, no machine can view this one until then |
+| POST | `/admin/v1/machines/views/end` | `{"name"}`, or `{}` for every machine | `{"ended"}`: how many views it ended (`agentctl machines views end [<name>]`). That machine needs the password again |
+| POST | `/admin/v1/machines/{name}/view` | `{"password"}` | `{"machine", "idle", "expires"}`: opens this machine's view of that machine with its view password (see "Viewing another machine"). `idle` is how many seconds it may go without a read, `expires` when it ends at the latest. The password goes into one proof and is kept nowhere. From the dashboard only: `404` on the unix socket. `403` with `"reason": "wrong"` and `left` (tries before a lock); `429` with `retryAfter` (seconds) and `until` while this machine is locked out there, and `"all": true` when every machine is; `409` with `"reason": "off"` when that machine has no view password, `"old"` when its version is from before viewing; `503` when it is out of reach; `502` for anything else it refused. Never `401`, which on the dashboard means its own session ended |
+| GET | `/admin/v1/machines/{name}/view/{what}` | – | one read of that machine through the open view: `what` is a name from the list under "Viewing another machine", and the answer is that read's JSON with only the fields a view may have. From the dashboard only. `410` with `why` when no view is open or it ended (ask for the password again); `400` for a name that isn't a read; `503` and `502` as above |
+| POST | `/admin/v1/machines/{name}/view/leave` | – | `{"left"}`: leaves the view. It is forgotten here at once and that machine is told. From the dashboard only |
 | GET | `/admin/v1/outbox` | – | `{"outbox": [{"machine", "waiting", "answers"}]}`: the calls waiting for each machine (`agentctl machines waiting`) |
 | POST | `/admin/v1/outbox/cancel` | `{"key"}` | `204`: a waiting call won't go (`agentctl machines cancel`); `404` when it went already |
 | GET | `/admin/v1/projects` | – | `{"projects": [{"id", "name", "folders", "folder", "paths", "path", "tool", "account", "hat": {"shape", "color"}, "tags", "elsewhere": [{"machine", "folder"}], "aliases"}], "tools", "canStart"}`: what you start agents in (on the shared feed, the same on every machine of a workspace; a demo deck keeps `projects.json` in the data folder), each one or more folders (at most 20 on each machine). `folders` are this machine's, `elsewhere` the project's folders on the other machines; a project may have none here. `tags` are short words (at most 20, each 1 to 32 of `a-z`, digits, `-`, `.`, `_`). `aliases` are the ids of projects with the same name, made on another machine, that became this one: an agent set to one is in this project, and the id works wherever a project's id does. `id` stays the same through renames. `folders` are as written (`~/` allowed) on a demo deck; on the shared feed each machine keeps its own in full, with `~` written as its home folder and no trailing slash (a folder another machine wrote is shown as that machine wrote it, never expanded here). `paths` are the folders in full; `folder` and `path` are the first, where agents start by default. `tool` is `claude`, `codex` or `shell` (empty: claude), `account` a Claude account (empty: the default), `hat` empty for the folder's own; `canStart` is false where this service can't start agents (demo mode). Each agent on `/v1` carries the project it works in (`project`, `projectFolder`): the deepest project folder that holds its working folder. A folder belongs to one project; a `projects.json` from an older version where two projects list the same folder still loads, and the first in the list gets that folder's agents |

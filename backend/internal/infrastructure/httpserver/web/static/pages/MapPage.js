@@ -68,7 +68,7 @@ export function MapPage(ctx) {
       const m = await queries.deckMap();
       if (S.page === 'map') view?.setData(m);
     } catch (e) {
-      if (e.status !== 401) ctx.toast(`The map didn't load: ${e.message}`, true);
+      if (e.status !== 401 && e.status !== queries.STALE_VIEW) ctx.toast(`The map didn't load: ${e.message}`, true);
     } finally {
       loading = false;
       if (next) { next = false; load(); }

@@ -17,6 +17,9 @@
 //   system      GET /admin/v1/system (this machine's version and platform)
 //   agents      the deck's agents (counts and accounts per machine)
 //   busy, toast, copy(text), patch(body, button)   pages/app.js's
+//   views       GET /admin/v1/machines/views: who views this machine
+//   viewing     another machine's deck is on screen: nothing can be pressed
+//   viewsChanged()  reads the machines and the views again
 //   reload()    reads the machines again; redraw(force) draws the page again
 //   go(address) opens another address (Join it, for a deck on this network)
 //   force       redraw even while you type in it
@@ -34,9 +37,11 @@ import { Block } from '../molecules/Block.js';
 import { SettingRow } from '../molecules/SettingRow.js';
 import { ChoiceGroup } from '../molecules/ChoiceGroup.js';
 import { Terminal, prompt } from '../molecules/Terminal.js';
+import { ViewPasswordCard } from '../organisms/ViewPasswordCard.js';
 import { plural } from '../rules/words.js';
+import { viewersOf, passwordFormProblem, hereWord } from '../rules/view.js';
 import { whenAt } from '../rules/time.js';
-import { machineList, awayWord, accountsOn, agentsOn, fpShort, inWorkspace, linkedNone, leftToast, removedNote, rttText, memberNotes, removeWhat, removeDone, removeError } from '../rules/machines.js';
+import { machineList, awayWord, colorOf, accountsOn, agentsOn, fpShort, inWorkspace, linkedNone, leftToast, removedNote, rttText, memberNotes, removeWhat, removeDone, removeError } from '../rules/machines.js';
 import * as commands from '../data/commands.js';
 
 const btn = (text, onClick, cls = '', attrs = {}) => Button({ text, onClick, cls, attrs }).el;
@@ -76,6 +81,10 @@ export function MachinesPage({ el }) {
   let armed = '', armedTimer = 0;
   const removing = new Set();
   const removeErr = new Map();
+
+  // The view password's two fields: open or not, and why the service
+  // refused what was typed. What is typed is never kept here.
+  let vp = { form: '', problem: '' };
 
   const thisLabel = () => ((p.system?.platform || '').startsWith('darwin') ? 'this Mac' : 'this machine');
 
@@ -232,6 +241,47 @@ export function MachinesPage({ el }) {
     return out;
   }
 
+  // ---- Let other machines view this one ----
+
+  // sendPassword: set, change, reset or clear the view password. It is done
+  // only when the service said so. Whatever went wrong (too short, a wrong
+  // current one, a password file it can't read or write, no answer) is said
+  // under the fields, which stay open. A session that ended (401) has its
+  // own screen: the fields stay as they are.
+  async function sendPassword(button, send, done) {
+    const form = vp.form;
+    let ok = false;
+    let failed = '';
+    await p.busy(button, async () => {
+      try { await send(); ok = true; } catch (e) {
+        if (e?.status === 401) throw e;
+        failed = String(e?.message || 'It didn\'t work. Try again.');
+      }
+    });
+    if (ok) { vp = { form: '', problem: '' }; p.toast(done); } else { vp = { form, problem: failed }; }
+    await p.viewsChanged();
+    p.redraw(true);
+  }
+
+  function viewCard() {
+    const color = (name) => colorOf((p.machines?.machines || []).find((m) => m.name === name)?.color);
+    const away = (name) => (p.machines?.machines || []).find((m) => m.name === name)?.reachable === false;
+    return ViewPasswordCard({
+      status: p.machines?.viewPassword || null, viewers: viewersOf(p.views, hereWord(p.system?.platform)), colorOf: color, awayOf: away,
+      here: hereWord(p.system?.platform), readOnly: !!p.viewing, form: vp.form, problem: vp.problem, check: passwordFormProblem,
+      onForm: (form) => { vp = { form, problem: '' }; p.redraw(true); },
+      // A password is its call's argument and the request's body only.
+      onSet: (password, button, current) => sendPassword(button, () => commands.viewPasswordSet(password, current), current ? 'The view password changed' : 'Viewing is on'),
+      onReset: (password, button) => sendPassword(button, () => commands.viewPasswordReset(password), 'The view password was reset'),
+      onOff: (current, button) => sendPassword(button, () => commands.viewPasswordClear(current), 'Viewing is off'),
+      onEnd: async (name, button) => {
+        await p.busy(button, async () => { await commands.viewsEnd(name); }, `${name}'s view ended`);
+        await p.viewsChanged();
+        p.redraw(true);
+      },
+    }).el;
+  }
+
   // ---- the list ----
 
   function list() {
@@ -241,6 +291,7 @@ export function MachinesPage({ el }) {
     return [
       sec('In this workspace', n > 1 ? `${plural(n, 'machine')}, equal` : 'just this one', ['Invite a machine', '#machines/invite'], rows(false)),
       ...others(),
+      viewCard(),
       sec(`When a machine is ${w}`, 'nothing restarts by itself', null, blk([row('On Home',
         onAway === 'ask' ? 'Ask me: one card over Home while it is away: wait, or Do nothing to hide it until the next time' : 'Do nothing: its tiles stay grey until it is back',
         ChoiceGroup({ label: `When a machine is ${w}`, key: 'mn-onaway', current: onAway,
@@ -413,12 +464,13 @@ export function MachinesPage({ el }) {
     clearTimeout(checkTimer);
     inviteError = '';
     join = { address: join.joined ? '' : join.address, code: '', check: null, error: '', joined: null };
+    vp = { form: '', problem: '' };
     checkRow = null; joinBtn = null;
     clearTimeout(armedTimer); armed = ''; removeErr.clear(); // a removal under way still finishes
   }
 
   // editing: something is typed in Join a workspace (the page's timer leaves it alone).
-  const editing = () => p.arg === 'join' && !!(join.address || join.code) && !join.joined;
+  const editing = () => vp.form || (p.arg === 'join' && !!(join.address || join.code) && !join.joined);
 
   return { el, update, leave, editing };
 }
