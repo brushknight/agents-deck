@@ -1,7 +1,8 @@
 package proc
 
-import "os/exec"
+// openCmd: /usr/bin/open, with the target after "--" so it can't be read as
+// an option.
+func openCmd(target string) (string, []string) { return "/usr/bin/open", []string{"--", target} }
 
-// Open opens a link (https:, file:, an app's own scheme) with the program
-// the user chose for it.
-func Open(target string) error { return exec.Command("/usr/bin/open", target).Run() }
+// revealCmd: open -R selects the file in Finder and runs nothing.
+func revealCmd(path string) (string, []string) { return "/usr/bin/open", []string{"-R", "--", path} }

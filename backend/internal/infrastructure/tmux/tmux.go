@@ -105,7 +105,8 @@ const TitleFormat = "#{?#{m/r:[A-Za-z0-9],#{pane_title}},#{s/^[^A-Za-z0-9]+ //:p
 // history). A drag selection stays highlighted and goes to the clipboard; a
 // click clears it, and typing leaves copy mode with the key passed on to the
 // agent. iTerm never sees the clicks, so tmux opens links itself: a plain
-// click on a hyperlink or a URL runs `agentctl open-link`.
+// click on a hyperlink or a URL runs `agentctl open-link` (web pages open,
+// files are only shown in Finder).
 func ServerDefaults() {
 	native := NativeMouse()
 	mouse, screen := "on", []string{"set-option", "-su", "terminal-overrides[90]"}
