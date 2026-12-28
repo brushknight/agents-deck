@@ -18,12 +18,12 @@ flowchart LR
     mcpc["MCP client<br/>(agentctl mcp)"]
     usb["board on USB or Bluetooth"]
     keys[("Keychain: the CA key,<br/>Telegram bot tokens")]
-    data[("data folder, 0700:<br/>devices, tokens (hashed),<br/>machines, web session, queue")]
+    data[("data folder, 0700:<br/>devices, tokens (hashed),<br/>machines, web sessions (hashed), queue")]
   end
 
   subgraph deck["agentctl serve"]
     sock["unix socket, 0600<br/>caller: this computer, admin, Local"]
-    dash["dashboard, 127.0.0.1 only<br/>host check, session cookie,<br/>same origin for writes<br/>caller: web, admin, Local"]
+    dash["dashboard, 127.0.0.1 only<br/>host check, session (cookie and page key),<br/>same origin for writes<br/>caller: web, admin, Local"]
     dev["network listener<br/>TLS 1.3, device certificate,<br/>scope view, act or admin, Network"]
     serial["Deck Link on USB serial<br/>and Bluetooth"]
     bus["bus: the scope and surface<br/>of every command"]
@@ -59,7 +59,7 @@ flowchart LR
 | boundary | who is on the other side | how it is checked | the caller it builds | code |
 |---|---|---|---|---|
 | unix socket | anyone who can open the file: you (hooks, the CLI, the menu bar app) | the file is `0600` in a folder only you can read | `LocalCaller`: admin, `Local` | `httpserver.ServeUnix`, `restrictSocket` (`infrastructure/httpserver/listen.go`, `socket_unix.go`); routes in `httpserver/local/socket.go` |
-| dashboard, `127.0.0.1` | a browser on this computer | the address must be `127.0.0.1:<port>` (`LoopbackOnly`); the `Host` header must be that address (a DNS rebinding guard, else 421); a one-time login code (60 s, from `agentctl web` over the socket) sets an `HttpOnly`, `SameSite=Strict` session cookie; every `/v1/` and `/admin/` call needs the cookie; a write needs an `Origin` of the same address | `WebCaller`: admin, `Local` | `httpserver.Dashboard` (`dashboard.go`), `Logins` (`session.go`) |
+| dashboard, `127.0.0.1` | a browser on this computer | the address must be `127.0.0.1:<port>` (`LoopbackOnly`); the `Host` header must be that address (a DNS rebinding guard, else 421); a one-time login code (60 s, from `agentctl web` over the socket) starts a session of its own: an `HttpOnly`, `SameSite=Strict` cookie named for the port, and a page key the dashboard's pages keep in `localStorage`; every `/v1/` and `/admin/` call needs both (a browser sends the cookie to every port of `127.0.0.1`, the key to none); a session ends after 7 days unused, 30 days in all, at a logout or when all are ended; a write needs an `Origin` of the same address, and a read never carries another | `WebCaller`: admin, `Local` | `httpserver.Dashboard` (`dashboard.go`), `Logins` and `Sessions` (`session.go`) |
 | network listener | phones, the desk panel, boards on Wi-Fi, other machines | TLS 1.3 only; a client certificate is optional in the handshake, and when given must chain to the deck's CA and belong to an active device (`VerifyConnection`); without one only `POST /v1/pair` and the machine join (`GET /node/v1/ca`, `POST /node/v1/join`) are served; each request's scope is checked against `Need(method, path)` before its body is read; a request under way is checked against the registry again every second, and ends with its connection closed once the device is revoked, removed or holds a lower scope (`watch`) | the device: its name and scope, `Network` | `httpserver.TLSConfig`, `httpserver.Device` (`device.go`), `server.Need` (`httpserver/server/devices.go`) |
 | Deck Link, USB and Bluetooth | a board plugged into this computer, or paired with the computer's Bluetooth | a new board is view and not approved until you approve it (or USB auto-approve, act, when the setting is on); Bluetooth boards get view or act, never admin; a certificate for Wi-Fi only over USB or Bluetooth | the board, its own scope, `Network` | `decklink.Session` (`onHello`, `onCertRequest`), `devices.Registry` (`AutoApproveUSB`, `ApproveAs`) |
 | node links | another machine of the workspace | each machine signed the other's certificate with its own CA at the join and pins that CA; `/node/v1` past the join needs a device of kind `node`; a forwarded call holds the asker's scope, never more than the machine's, and runs at most once | the asker, with that scope, `Network` | `httpserver/node` (`join.go`, `link.go`, `outbox.go`), `server.ServeNode` (`httpserver/server/nodes.go`), `machine.Service.Admit` |
@@ -104,7 +104,7 @@ file in it is written owner-only (`0600`) through `filestore.Write`.
 | the CA's private key | macOS: the login Keychain, service `dev.agents-deck`, item `ca-key` (a data folder other than the usual one adds a suffix of its own). Linux and Windows: `keys/ca-key`, `0600` | `infrastructure/pki`: `keystore_darwin.go`, `keystore_other.go`, `keystore.go`. A copied data folder can't sign certificates on macOS |
 | Telegram bot tokens | the same keystore, item `telegram-bot-token-<id>` | never in an answer, an audit line or the log |
 | MCP tokens | `mcp-tokens.json`: only a SHA-256 of each | the token itself is shown once, when it is made (`application/devices/tokens.go`) |
-| the dashboard's session secret | `web-session`, `0600` | the cookie's value (`httpserver/server/auth.go`) |
+| the dashboard's sessions | `web-sessions.json`, `0600`: only a SHA-256 of each session's cookie value and page key | one session per login; the values themselves are only in the browser (`httpserver/session.go`) |
 | device keys | on each device; the deck keeps the certificate's serial and fingerprint in `devices.json` | `agentctl pair --bundle` makes a key on this computer to copy to a device |
 | machine links | `machines.json`, `0600`: this machine's client certificate and key for each other machine | `httpserver/node` |
 | pairing codes, join codes, login codes | in memory only: 2 min, 5 min, 60 s; each works once | |

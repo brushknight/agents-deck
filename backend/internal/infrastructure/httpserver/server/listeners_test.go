@@ -11,10 +11,13 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"reflect"
 	"runtime"
+	"strconv"
 	"strings"
 	"sync/atomic"
 	"testing"
+	"testing/fstest"
 	"time"
 
 	"github.com/brushknight/agents-deck/backend/internal/application/devices"
@@ -161,7 +164,7 @@ func TestHandshakeRefusesUnknownCertificates(t *testing.T) {
 func TestDashboardAnswersItsLoopbackHostOnly(t *testing.T) {
 	s, _ := newTestServer()
 	h := s.LocalHandler()
-	cookie := httpserver.SessionCookie + "=websession"
+	cookie := webCookie
 	for _, host := range []string{"0.0.0.0:7340", "192.0.2.10:7340", "127.0.0.1:7341", "127.0.0.1", "localhost.example:7340",
 		"[::1]:7340", "127.0.0.2:7340", "evil.example"} {
 		for _, path := range []string{"/", "/v1/state", "/login?code=x", "/admin/v1/diagnostics", "/mcp"} {
@@ -184,46 +187,256 @@ func TestDashboardAnswersItsLoopbackHostOnly(t *testing.T) {
 	}
 }
 
-// The session cookie: set once per one-time code, for the whole dashboard,
-// 30 days, out of reach of scripts and of other sites; no Secure flag, as
-// the dashboard is plain HTTP on loopback.
+// login trades a one-time code for a session the way the login page does
+// (POST /session), and gives the cookie's "name=value" and the page key.
+func login(t *testing.T, s *Server, h http.Handler, next string) (cookie, key string, w *httptest.ResponseRecorder) {
+	t.Helper()
+	body, _ := json.Marshal(map[string]string{"code": handlersOf(s).logins.Issue(), "next": next})
+	w = do(h, "POST", "/session", string(body), map[string]string{"Origin": "http://127.0.0.1:7340"})
+	var ans struct{ Key, Next string }
+	if w.Code != http.StatusOK || json.Unmarshal(w.Body.Bytes(), &ans) != nil || len(ans.Key) < 32 {
+		t.Fatalf("login: %d %s", w.Code, w.Body)
+	}
+	set := w.Header().Values("Set-Cookie")
+	if len(set) != 1 {
+		t.Fatalf("Set-Cookie: %q", set)
+	}
+	cookie, _, _ = strings.Cut(set[0], ";")
+	return cookie, ans.Key, w
+}
+
+// The session cookie: one per login, named for the dashboard's port, for
+// the whole dashboard, for as long as a session may stay unused, out of
+// reach of scripts and of other sites; no Secure flag, as the dashboard is
+// plain HTTP on loopback. The login page itself sets nothing.
 func TestSessionCookieFlagsAndExpiry(t *testing.T) {
 	s, _ := newTestServer()
+	s.Static = fstest.MapFS{"settings.html": {Data: []byte("deck")}}
 	h := s.LocalHandler()
-	w := do(h, "GET", "/login?code="+handlersOf(s).logins.Issue()+"&next=/settings", "", nil)
-	if got, want := w.Header().Values("Set-Cookie"), []string{"agentsterm_session=websession; Path=/; Max-Age=2592000; HttpOnly; SameSite=Strict"}; len(got) != 1 || got[0] != want[0] {
+	// The link's own answer is the app, which sends the code on; it sets
+	// nothing and spends nothing.
+	code := handlersOf(s).logins.Issue()
+	if w := do(h, "GET", "/login?code="+code+"&next=/settings", "", nil); w.Code != http.StatusOK ||
+		w.Body.String() != "deck" || len(w.Header().Values("Set-Cookie")) != 0 {
+		t.Errorf("the login link: %d %q %q", w.Code, w.Body, w.Header().Values("Set-Cookie"))
+	}
+	if w := do(h, "POST", "/session", `{"code":"`+code+`"}`, map[string]string{"Origin": "http://127.0.0.1:7340"}); w.Code != http.StatusOK {
+		t.Errorf("the code after the link's page was served: %d", w.Code)
+	}
+	cookie, _, w := login(t, s, h, "/settings")
+	name, value, _ := strings.Cut(cookie, "=")
+	if name != "agentsterm_session_7340" || len(value) != 64 || value == "websession" {
+		t.Errorf("cookie %q", cookie)
+	}
+	if got, want := w.Header().Get("Set-Cookie"), cookie+"; Path=/; Max-Age=604800; HttpOnly; SameSite=Strict"; got != want {
 		t.Errorf("Set-Cookie: %q, want %q", got, want)
 	}
-	if w.Code != http.StatusSeeOther || w.Header().Get("Location") != "/settings" {
-		t.Errorf("login: %d to %q", w.Code, w.Header().Get("Location"))
+	if !strings.Contains(w.Body.String(), `"next":"/settings"`) {
+		t.Errorf("login answer: %s", w.Body)
 	}
-	if w := do(h, "GET", "/login?code="+handlersOf(s).logins.Issue()+"&next=//evil.example/x", "", nil); w.Header().Get("Location") != "/" {
-		t.Errorf("login next off the dashboard: %q", w.Header().Get("Location"))
+	if _, _, w := login(t, s, h, "//evil.example/x"); !strings.Contains(w.Body.String(), `"next":"/"`) {
+		t.Errorf("login next off the dashboard: %s", w.Body)
 	}
 
-	// An expired code sets nothing, and is gone after.
+	// An expired code starts nothing, and is gone after.
 	old := handlersOf(s).logins.IssueFor(-time.Second)
 	for i := 0; i < 2; i++ {
-		w := do(h, "GET", "/login?code="+old, "", nil)
+		w := do(h, "POST", "/session", `{"code":"`+old+`"}`, map[string]string{"Origin": "http://127.0.0.1:7340"})
 		if w.Code != http.StatusUnauthorized || w.Header().Get("Set-Cookie") != "" {
 			t.Errorf("expired code, try %d: %d %q", i, w.Code, w.Header().Get("Set-Cookie"))
 		}
 	}
-	if c := do(h, "GET", "/login", "", nil).Code; c != http.StatusUnauthorized {
+	if c := do(h, "POST", "/session", `{}`, map[string]string{"Origin": "http://127.0.0.1:7340"}).Code; c != http.StatusUnauthorized {
 		t.Errorf("no code: %d", c)
 	}
-	// The API wants the session's own value; an empty session matches nothing.
+	// A login is a POST from the dashboard's own page.
+	code = handlersOf(s).logins.Issue()
+	for _, hdr := range []map[string]string{nil, {"Origin": "http://127.0.0.1:3000"}, {"Origin": "https://evil.example"}} {
+		if w := do(h, "POST", "/session", `{"code":"`+code+`"}`, hdr); w.Code != http.StatusForbidden || w.Header().Get("Set-Cookie") != "" {
+			t.Errorf("login with headers %v: %d", hdr, w.Code)
+		}
+	}
+	if c := do(h, "GET", "/session", "", nil).Code; c != http.StatusMethodNotAllowed {
+		t.Errorf("GET /session: %d", c)
+	}
+	// The API wants the session's own value; an empty one matches nothing.
 	for _, v := range []string{"websessio", "websession2", "WEBSESSION", ""} {
-		if c := do(h, "GET", "/v1/state", "", map[string]string{"Cookie": httpserver.SessionCookie + "=" + v}).Code; c != http.StatusUnauthorized {
+		if c := do(h, "GET", "/v1/state", "", map[string]string{"Cookie": "agentsterm_session_7340=" + v}).Code; c != http.StatusUnauthorized {
 			t.Errorf("cookie %q: %d", v, c)
 		}
 	}
-	if c := do(h, "GET", "/v1/state", "", map[string]string{"Cookie": "other=websession"}).Code; c != http.StatusUnauthorized {
-		t.Errorf("another cookie's name: %d", c)
+	for _, other := range []string{"other=websession", "agentsterm_session=websession", "agentsterm_session_7341=websession"} {
+		if c := do(h, "GET", "/v1/state", "", map[string]string{"Cookie": other}).Code; c != http.StatusUnauthorized {
+			t.Errorf("another cookie's name, %s: %d", other, c)
+		}
 	}
-	s.WebSession = ""
-	if c := do(h, "GET", "/v1/state", "", map[string]string{"Cookie": httpserver.SessionCookie + "="}).Code; c != http.StatusUnauthorized {
-		t.Errorf("empty session, empty cookie: %d", c)
+	s.WebSessions = nil
+	if c := do(h, "GET", "/v1/state", "", map[string]string{"Cookie": webCookie}).Code; c != http.StatusUnauthorized {
+		t.Errorf("no sessions kept: %d", c)
+	}
+}
+
+// S-02: a browser sends the dashboard's cookie to every port of 127.0.0.1,
+// so another program listening there holds it. The cookie alone opens
+// nothing: every API call also needs the page key, which only the
+// dashboard's own origin can read. A program that got the cookie can set
+// Host and Origin as it likes; it still has no key.
+func TestCookieAloneOpensNothing(t *testing.T) {
+	s, _ := newTestServer()
+	h := s.LocalHandler()
+	cookie, key, _ := login(t, s, h, "/")
+	own := map[string]string{"Cookie": cookie, "X-Deck-Key": key, "Origin": "http://127.0.0.1:7340"}
+	if c := do(h, "GET", "/v1/state", "", own).Code; c != http.StatusOK {
+		t.Fatalf("the page itself: %d", c)
+	}
+	stolen := map[string]string{"Cookie": cookie, "X-Deck-Key": "", "Origin": "http://127.0.0.1:7340", "Host": "127.0.0.1:7340"}
+	for _, c := range []struct{ method, path, body string }{
+		{"GET", "/v1/state", ""}, {"GET", "/v1/events", ""}, {"GET", "/admin/v1/system", ""}, {"GET", "/admin/v1/events", ""},
+		{"POST", "/v1/agents", `{"dir":"/made/up"}`}, {"POST", "/admin/v1/mcp/tokens", `{"name":"x","scope":"admin"}`},
+		{"POST", "/session/ticket", ""}, {"POST", "/session/end-all", ""}, {"POST", "/session/logout", ""},
+		{"GET", "/v1/events?ticket=guess", ""},
+	} {
+		if w := do(h, c.method, c.path, c.body, stolen); w.Code != http.StatusUnauthorized {
+			t.Errorf("%s %s with the cookie alone: %d %s", c.method, c.path, w.Code, w.Body)
+		}
+	}
+	for _, bad := range []string{"x", key[:63], key + "0", strings.ToUpper(key), webKey} {
+		stolen["X-Deck-Key"] = bad
+		if c := do(h, "GET", "/v1/state", "", stolen).Code; c != http.StatusUnauthorized {
+			t.Errorf("key %q: %d", bad, c)
+		}
+	}
+	// Another session's key doesn't fit this cookie.
+	_, key2, _ := login(t, s, h, "/")
+	stolen["X-Deck-Key"] = key2
+	if c := do(h, "GET", "/v1/state", "", stolen).Code; c != http.StatusUnauthorized {
+		t.Errorf("another session's key: %d", c)
+	}
+	// A read with another origin's Origin header is refused too.
+	own["Origin"] = "http://127.0.0.1:3000"
+	if c := do(h, "GET", "/v1/state", "", own).Code; c != http.StatusForbidden {
+		t.Errorf("a read from another port's page: %d", c)
+	}
+}
+
+// Each login is a session of its own; a logout ends one, "end all" every
+// one, and the old value is worth nothing after.
+func TestSessionsRotateAndEnd(t *testing.T) {
+	s, _ := newTestServer()
+	h := s.LocalHandler()
+	hdr := func(cookie, key string) map[string]string {
+		return map[string]string{"Cookie": cookie, "X-Deck-Key": key, "Origin": "http://127.0.0.1:7340"}
+	}
+	c1, k1, _ := login(t, s, h, "/")
+	c2, k2, _ := login(t, s, h, "/")
+	c3, k3, _ := login(t, s, h, "/")
+	if c1 == c2 || k1 == k2 || c2 == c3 {
+		t.Fatal("two logins share a session")
+	}
+	state := func(cookie, key string) int { return do(h, "GET", "/v1/state", "", hdr(cookie, key)).Code }
+	if state(c1, k1) != 200 || state(c2, k2) != 200 || state(c3, k3) != 200 {
+		t.Fatal("a fresh session doesn't work")
+	}
+	w := do(h, "POST", "/session/logout", "", hdr(c1, k1))
+	if w.Code != http.StatusNoContent || !strings.Contains(w.Header().Get("Set-Cookie"), "agentsterm_session_7340=; Path=/; Max-Age=0") {
+		t.Fatalf("logout: %d %q", w.Code, w.Header().Get("Set-Cookie"))
+	}
+	if state(c1, k1) != 401 || state(c2, k2) != 200 {
+		t.Fatalf("after one logout: %d %d", state(c1, k1), state(c2, k2))
+	}
+	// An event stream opens with a ticket: once, for its own session.
+	ticket := func(cookie, key string) string {
+		var a struct{ Ticket string }
+		w := do(h, "POST", "/session/ticket", "", hdr(cookie, key))
+		if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &a) != nil || a.Ticket == "" {
+			t.Fatalf("ticket: %d %s", w.Code, w.Body)
+		}
+		return a.Ticket
+	}
+	// stream opens an event stream for a moment and gives its status.
+	stream := func(path string, hdr map[string]string) int {
+		ctx, cancel := context.WithTimeout(context.Background(), 200*time.Millisecond)
+		defer cancel()
+		r := httptest.NewRequest("GET", path, nil).WithContext(ctx)
+		r.Host = "127.0.0.1:7340"
+		for k, v := range hdr {
+			r.Header.Set(k, v)
+		}
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		return w.Code
+	}
+	withTicket := func(cookie, tk string) int {
+		return stream("/v1/events?ticket="+tk, map[string]string{"Cookie": cookie})
+	}
+	if c := stream("/v1/events", hdr(c2, k2)); c != 200 {
+		t.Fatalf("the stream with the key: %d", c)
+	}
+	if c := stream("/v1/events", map[string]string{"Cookie": c2}); c != 401 {
+		t.Errorf("the stream with the cookie alone: %d", c)
+	}
+	tk := ticket(c2, k2)
+	if c := withTicket(c3, tk); c != 401 {
+		t.Errorf("a ticket with another session's cookie: %d", c)
+	}
+	if c := withTicket(c2, tk); c != 401 {
+		t.Errorf("a ticket another session tried already is spent: %d", c)
+	}
+	tk = ticket(c2, k2)
+	if a, b := withTicket(c2, tk), withTicket(c2, tk); a != 200 || b != 401 {
+		t.Errorf("a ticket: first %d, again %d", a, b)
+	}
+	// The settings stream takes a ticket too. This server has no management
+	// API: its 404 comes after the session check, which a spent ticket fails.
+	tk = ticket(c2, k2)
+	if a, b := stream("/admin/v1/events?ticket="+tk, map[string]string{"Cookie": c2}), stream("/admin/v1/events?ticket="+tk, map[string]string{"Cookie": c2}); a != 404 || b != 401 {
+		t.Errorf("a ticket on the settings stream: first %d, again %d", a, b)
+	}
+	// A ticket opens an event stream and nothing else.
+	for _, c := range []struct{ method, path string }{{"GET", "/v1/state"}, {"GET", "/admin/v1/system"}, {"POST", "/v1/order"}, {"POST", "/v1/events"}} {
+		hdr := map[string]string{"Cookie": c2, "X-Deck-Key": "", "Origin": "http://127.0.0.1:7340"}
+		if w := do(h, c.method, c.path+"?ticket="+ticket(c2, k2), `{}`, hdr); w.Code != 401 {
+			t.Errorf("a ticket on %s %s: %d", c.method, c.path, w.Code)
+		}
+	}
+	// A browser that logs in again gets a new session, and its old one ends.
+	body, _ := json.Marshal(map[string]string{"code": handlersOf(s).logins.Issue()})
+	w = do(h, "POST", "/session", string(body), map[string]string{"Cookie": c3, "X-Deck-Key": "", "Origin": "http://127.0.0.1:7340"})
+	var again struct{ Key string }
+	c5, _, _ := strings.Cut(w.Header().Get("Set-Cookie"), ";")
+	if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &again) != nil || c5 == c3 || again.Key == k3 {
+		t.Fatalf("a second login: %d %s", w.Code, w.Body)
+	}
+	if state(c3, k3) != 401 || state(c5, again.Key) != 200 || state(c2, k2) != 200 {
+		t.Fatalf("after a second login: old %d, new %d, another browser's %d", state(c3, k3), state(c5, again.Key), state(c2, k2))
+	}
+	// A wrong code ends nothing.
+	if w := do(h, "POST", "/session", `{"code":"wrong"}`, map[string]string{"Cookie": c2, "X-Deck-Key": "", "Origin": "http://127.0.0.1:7340"}); w.Code != 401 || state(c2, k2) != 200 {
+		t.Fatalf("a wrong code: %d, the session after it %d", w.Code, state(c2, k2))
+	}
+	// End all: from the dashboard, or from the unix socket (agentctl web --end-sessions).
+	if w := do(h, "POST", "/session/end-all", "", hdr(c2, k2)); w.Code != 200 || !strings.Contains(w.Body.String(), `"ended":3`) {
+		t.Fatalf("end all: %d %s", w.Code, w.Body) // c2, c3 and the test server's own
+	}
+	if state(c2, k2) != 401 || state(c5, again.Key) != 401 {
+		t.Fatal("a session outlived end-all")
+	}
+	c4, k4, _ := login(t, s, h, "/")
+	if w := do(s.UnixHandler(nil), "POST", "/local/web-sessions/end", "", nil); w.Code != 200 || !strings.Contains(w.Body.String(), `"ended":1`) {
+		t.Fatalf("end from the socket: %d %s", w.Code, w.Body)
+	}
+	if state(c4, k4) != 401 {
+		t.Fatal("a session outlived the socket's end")
+	}
+	// What was done is in the audit log, once each; what was refused (a wrong
+	// code, a cookie without its key) and the tickets are not.
+	got := map[string]int{}
+	for _, e := range auditLines(t, s) {
+		got[e.Device+" "+e.Action+" "+strconv.Itoa(e.Status)]++
+	}
+	want := map[string]int{"web POST /session 200": 5, "web POST /session/logout 204": 1, "web POST /session/end-all 200": 1, "local web-sessions end 200": 1}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("audit: %v, want %v", got, want)
 	}
 }
 

@@ -72,15 +72,26 @@ func newTestServer() (*Server, *fakeCtl) {
 	}
 	_ = reg.Revoke("gone")
 	return &Server{Store: st, Ctl: ctl, Static: fstest.MapFS{"settings.html": {Data: []byte("hi")}},
-		WebSession: "websession", LocalAddr: "127.0.0.1:7340", CA: ca, Devices: reg,
+		WebSessions: httpserver.SessionsWith("websession", webKey), LocalAddr: "127.0.0.1:7340", CA: ca, Devices: reg,
 		Audit: &devices.Audit{Path: filepath.Join(dir, "audit.log")}, AgentCalls: httpserver.AgentCalls}, ctl
 }
 
 // do runs one request; a "Device" header makes it come from that paired
 // device's verified certificate (what the TLS layer hands the handler).
+// The dashboard session of the test server: its cookie and its page key.
+const (
+	webCookie = "agentsterm_session_7340=websession"
+	webKey    = "pagekey"
+)
+
+// do sends one request. One with a Cookie header is the dashboard's own
+// page, which sends its key too; give "X-Deck-Key": "" to leave it out.
 func do(h http.Handler, method, path, body string, hdr map[string]string) *httptest.ResponseRecorder {
 	r := httptest.NewRequest(method, path, strings.NewReader(body))
 	r.Host = "127.0.0.1:7340"
+	if _, ok := hdr["Cookie"]; ok {
+		r.Header.Set(httpserver.KeyHeader, webKey)
+	}
 	for k, v := range hdr {
 		switch k {
 		case "Host":
@@ -152,11 +163,11 @@ func TestLocalGuards(t *testing.T) {
 	if c := do(h, "GET", "/v1/state", "", nil).Code; c != 401 {
 		t.Errorf("no cookie: %d", c)
 	}
-	cookie := map[string]string{"Cookie": httpserver.SessionCookie + "=websession"}
+	cookie := map[string]string{"Cookie": webCookie}
 	if c := do(h, "GET", "/v1/state", "", cookie).Code; c != 200 {
 		t.Errorf("cookie: %d", c)
 	}
-	post := map[string]string{"Cookie": httpserver.SessionCookie + "=websession", "Origin": "https://evil.example"}
+	post := map[string]string{"Cookie": webCookie, "Origin": "https://evil.example"}
 	if c := do(h, "POST", "/v1/agents/a1/focus", "", post).Code; c != 403 {
 		t.Errorf("cross-origin post: %d", c)
 	}
@@ -174,13 +185,16 @@ func TestLoginCodeOneTime(t *testing.T) {
 	s, _ := newTestServer()
 	h := s.LocalHandler()
 	code := handlersOf(s).logins.Issue()
-	w := do(h, "GET", "/login?code="+code, "", nil)
-	if w.Code != http.StatusSeeOther || !strings.Contains(w.Header().Get("Set-Cookie"), "HttpOnly") ||
+	post := func() *httptest.ResponseRecorder {
+		return do(h, "POST", "/session", `{"code":"`+code+`"}`, map[string]string{"Origin": "http://127.0.0.1:7340"})
+	}
+	w := post()
+	if w.Code != http.StatusOK || !strings.Contains(w.Header().Get("Set-Cookie"), "HttpOnly") ||
 		!strings.Contains(w.Header().Get("Set-Cookie"), "SameSite=Strict") {
 		t.Fatalf("login: %d %q", w.Code, w.Header().Get("Set-Cookie"))
 	}
-	if c := do(h, "GET", "/login?code="+code, "", nil).Code; c != 401 {
-		t.Errorf("reused code: %d", c)
+	if w := post(); w.Code != 401 || w.Header().Get("Set-Cookie") != "" {
+		t.Errorf("reused code: %d", w.Code)
 	}
 }
 

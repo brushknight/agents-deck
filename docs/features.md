@@ -42,7 +42,7 @@ Tap a tile for its card (in the browser, the agent's own page, with a box to sen
 |---|---|
 | **Menu bar** | A critter icon that turns orange when an agent needs you; the deck drops down in the top-right corner. Esc, the ‹ button or a click elsewhere hides it; right-click opens the web dashboard. **Pin** under the deck keeps it open above other windows, where you drag it. |
 | **System tray (Linux)** | The same app and critter icon in the system tray. A click opens the deck next to the icon; Esc or a click elsewhere hides it; the icon's menu has the deck, the web dashboard and Quit. Details in [clients/macos/README.md](../clients/macos/README.md#linux). |
-| **Browser** | `agentctl web` opens the app with a one-time login link. Home is the deck: the agents as tiles in pages of 16, what needs you and what is ready for you, and **Panel view**, the page as the 720×720 desk panel draws it, with the Needs you screen left of the first page (the mark at the left of the page buttons, or ←), as on the panel and in the menu bar app; an agent's pet view there takes the whole width. The rest of the sidebar is its settings ([The app in the browser](#the-app-in-the-browser)). |
+| **Browser** | `agentctl web` opens the app with a one-time login link; `agentctl web --end-sessions` logs every browser out. Home is the deck: the agents as tiles in pages of 16, what needs you and what is ready for you, and **Panel view**, the page as the 720×720 desk panel draws it, with the Needs you screen left of the first page (the mark at the left of the page buttons, or ←), as on the panel and in the menu bar app; an agent's pet view there takes the whole width. The rest of the sidebar is its settings ([The app in the browser](#the-app-in-the-browser)). |
 | **Wall panel** | A 4″ 720×720 touch panel ([Wall Panel](https://github.com/dotstartech/wall-panel): Raspberry Pi CM4, Flutter) talking to the daemon over Wi-Fi: TLS 1.3 with its own client certificate (`agentctl pair desk-panel --bundle -`). Cards close with an edge swipe. |
 | **Serial boards** | ESP32 boards on USB with Deck Link: see below. |
 | **Terminal** | `agentctl ls`, `sessions`, `resume`… Agent terminals are tmux sessions you attach to with `agentctl attach`, or jump to with **open in terminal**. |
@@ -447,7 +447,9 @@ tile's status badge, and its corners are always full, even curves. Drag a tile a
 ## The app in the browser
 
 `http://127.0.0.1:7340/` on this computer (`agentctl web` opens it with a one-time login link), and the
-tray app's Settings window, which shows the same app. It never listens on the network. A sidebar on the
+tray app's Settings window, which shows the same app. It never listens on the network. A login lasts
+until 7 days pass without use, 30 days at most, and belongs to the browser that opened the link;
+`agentctl web --end-sessions` logs every browser out. A sidebar on the
 left lists the pages in three groups, with counts for what waits for you; the button at its top folds it
 to icons (the browser remembers which). Everything on it is also a command.
 

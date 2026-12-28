@@ -8,7 +8,6 @@ import (
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/sessions"
 	readdeck "github.com/brushknight/agents-deck/backend/internal/application/readmodel/deck"
 	"github.com/brushknight/agents-deck/backend/internal/domain/model"
-	"github.com/brushknight/agents-deck/backend/internal/infrastructure/httpserver"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/mcp"
 )
 
@@ -33,7 +32,7 @@ func withProjects(s *Server) {
 func TestStateProject(t *testing.T) {
 	s, _ := newTestServer()
 	withProjects(s)
-	w := do(s.LocalHandler(), "GET", "/v1/state", "", map[string]string{"Cookie": httpserver.SessionCookie + "=websession"})
+	w := do(s.LocalHandler(), "GET", "/v1/state", "", map[string]string{"Cookie": webCookie})
 	var st struct {
 		Agents []map[string]any `json:"agents"`
 	}

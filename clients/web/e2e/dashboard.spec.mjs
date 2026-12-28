@@ -57,17 +57,38 @@ const MASKED = [
   '.kit .uhint',
 ];
 
+// The page key of each page's session (signIn), for the test's own reads.
+const keys = new WeakMap();
+
+// signIn starts a session the way the page does when a login link opens it:
+// it trades the link's one-time code (POST /session) for the cookie, which
+// the page's requests then send, and the page key, which the page finds
+// where the login keeps it.
+async function signIn(page, deck) {
+  const code = new URL(await deck.loginURL()).searchParams.get('code');
+  const r = await page.request.post(`${deck.url}/session`, { headers: { Origin: deck.url }, data: { code, next: '/' } });
+  expect(r.ok()).toBeTruthy();
+  const { key } = await r.json();
+  expect(key).toBeTruthy();
+  keys.set(page, key);
+  await page.addInitScript((k) => { try { localStorage.setItem('session.key', k); } catch (e) { /* a page with no storage */ } }, key);
+}
+
+// read asks the deck's API as the signed-in page does: the cookie and the key.
+async function read(page, deck, path) {
+  return (await page.request.get(`${deck.url}${path}`, { headers: { 'X-Deck-Key': keys.get(page) } })).json();
+}
+
 // open signs in, stops the clock at the deck's time and opens path.
 async function open(page, deck, path) {
-  const login = await page.request.get(await deck.loginURL());
-  expect(login.ok()).toBeTruthy();
+  await signIn(page, deck);
   // The deck checks its boards' firmware for a moment after it starts:
   // wait for that, or a page could show the boards before and after.
   await expect.poll(async () => {
-    const r = await (await page.request.get(`${deck.url}/admin/v1/devices`)).json();
+    const r = await read(page, deck, '/admin/v1/devices');
     return (r.devices || []).filter((d) => d.status?.state === 'checking').length;
   }, { timeout: 10_000 }).toBe(0);
-  const state = await (await page.request.get(`${deck.url}/v1/state`)).json();
+  const state = await read(page, deck, '/v1/state');
   const now = Date.parse(state.server.time);
   await page.clock.install({ time: now });
   await page.clock.pauseAt(now + 1000);
@@ -244,7 +265,35 @@ test('agent page hatches a ready egg', async ({ page, deck }) => {
   await open(page, deck, `/settings#agent/${READY_EGG}`);
   expect(hatches.length).toBe(1);
   await expect.poll(async () => {
-    const st = await (await page.request.get(`${deck.url}/v1/state`)).json();
+    const st = await read(page, deck, '/v1/state');
     return st.agents.find((a) => a.id === READY_EGG)?.pet?.stage;
   }).not.toBe('egg');
+});
+
+// A login link, as `agentctl web` and the app's Settings window open it: the
+// page trades its code for a session, goes on to the page the link names,
+// and reads and listens there. The cookie without the page key, which is
+// all another program on 127.0.0.1 could get from the browser, opens nothing.
+test('a login link signs the browser in', async ({ page, deck }) => {
+  const at = (path) => (r) => new URL(r.url()).pathname === path && r.status() === 200;
+  const state = page.waitForResponse(at('/v1/state'));
+  const events = page.waitForResponse(at('/v1/events'));
+  await page.goto(`${await deck.loginURL()}&next=%2Fsettings#about`);
+  await page.waitForURL(`${deck.url}/settings#about`);
+  await state;
+  await events;
+  await expect(page.locator('#expired')).toBeHidden();
+  const key = await page.evaluate(() => localStorage.getItem('session.key'));
+  expect(key).toMatch(/^[0-9a-f]{64}$/);
+  const cookies = (await page.context().cookies(deck.url)).filter((c) => c.name.startsWith('agentsterm_session_'));
+  expect(cookies.length).toBe(1);
+  expect(cookies[0].name).toBe(`agentsterm_session_${new URL(deck.url).port}`);
+  expect(cookies[0].httpOnly).toBe(true);
+  expect(cookies[0].sameSite).toBe('Strict');
+  expect((await page.request.get(`${deck.url}/v1/state`)).status()).toBe(401);
+  expect((await page.request.get(`${deck.url}/v1/state`, { headers: { 'X-Deck-Key': key } })).status()).toBe(200);
+  // Logging out ends it: the key and the cookie are worth nothing after.
+  const out = await page.request.post(`${deck.url}/session/logout`, { headers: { 'X-Deck-Key': key, Origin: deck.url } });
+  expect(out.status()).toBe(204);
+  expect((await page.request.get(`${deck.url}/v1/state`, { headers: { 'X-Deck-Key': key, Cookie: `${cookies[0].name}=${cookies[0].value}` } })).status()).toBe(401);
 });

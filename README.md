@@ -402,6 +402,7 @@ agentctl new [dir] [-t title] [-c claude|codex|gemini|shell] [-a account] [-d]  
 agentctl attach <agent>             show an agent in this terminal (ctrl-q detaches)
 agentctl ls [--sort active]         the fleet at a glance, with when each agent was last active
 agentctl web                        open the dashboard
+agentctl web --end-sessions         log every browser out of the dashboard
 agentctl live / add <session>       Claude sessions started by hand; put one on the deck
 agentctl sessions [words]           look up any Claude session by id, title, folder, branch or last prompt
 agentctl resume <agent or session>  bring it back and open it, whatever happened to it (see below)

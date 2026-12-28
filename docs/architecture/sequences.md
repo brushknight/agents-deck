@@ -35,8 +35,8 @@ sequenceDiagram
   participant D as daemon.promptHow
   participant X as tmux pane
 
-  B->>S: POST /v1/agents/{id}/prompt, session cookie
-  Note over S: httpserver.Dashboard: host check, cookie,<br/>same origin, then Audited(WebCaller)
+  B->>S: POST /v1/agents/{id}/prompt, session cookie and page key
+  Note over S: httpserver.Dashboard: host check, session,<br/>same origin, then Audited(WebCaller)
   DL->>S: SendPrompt frame
   Note over S: decklink Session.handle, command,<br/>deckCalls.call, boardPrompt, boardSend:<br/>the board is the caller, lock wait 10 s
   M->>S: tools/call send_prompt, bearer token

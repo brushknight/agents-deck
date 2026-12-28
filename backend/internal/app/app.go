@@ -148,12 +148,8 @@ func (a *App) wire() error {
 	if err := a.wireAgents(); err != nil {
 		return err
 	}
-	session, err := loadWebSession()
-	if err != nil {
-		return err
-	}
 	a.wireHats()
-	a.wireWeb(session)
+	a.wireWeb(loadWebSessions())
 	a.wireFeed()
 	a.wireQueue()
 	a.wireWifi()
