@@ -98,6 +98,18 @@ deck until its state changes. The daemon talks to herdr through its socket API o
 (`session.snapshot`, `pane.read`, `pane.send_text`, `pane.send_keys`, `pane.process_info`,
 `agent.focus`). `config.json`: `"herdr": false` turns it off.
 
+**Machines you added to herdr.** With `"herdrMachines": true` in `config.json` (off by default), the
+agents on the machines you added to herdr (`herdr machine add`) show on the deck too, with that
+machine's name after their title (`review · Build machine`). Prompts, answers and interrupts go
+through herdr's own SSH: the deck runs your herdr command, `herdr --machine <id> …`, and opens no
+connection of its own. Each enabled machine is read every 5 seconds; one that doesn't answer is tried
+again after 30 seconds, and its agents stay on the deck for 30 seconds after its last good read.
+**open in herdr** marks the agent seen there but brings up no tab on this computer, and their tokens
+and cost aren't shown (the transcript is on the other machine). Anyone who may prompt agents on this
+deck (its other machines, boards, MCP tokens) can then prompt these too, which is why it is opt-in.
+Other machines of your deck see them as this machine's agents. `agentctl doctor` prints a
+`herdr machine` line for each, from the deck's last read. A test deck never reads them.
+
 ### cmux
 
 Claude Code sessions you run in [cmux](https://cmux.com)'s terminals show up on the deck by themselves

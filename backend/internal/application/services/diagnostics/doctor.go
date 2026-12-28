@@ -182,6 +182,21 @@ func (d *Doctor) Checks(_ context.Context, _ doctorcheck.DoctorCheckQuery) ([]Ch
 		}
 	}
 
+	// herdr machines: each one the service reads through herdr's SSH.
+	if up && e.HerdrMachines != nil {
+		for _, m := range e.HerdrMachines() {
+			switch {
+			case m.Reachable:
+				add(Check{Name: "herdr machine", Detail: m.Label + ": reachable through herdr"})
+			case !m.Checked:
+				add(Check{Name: "herdr machine", Detail: m.Label + ": not read yet"})
+			default:
+				add(Check{Name: "herdr machine", Level: Warn, Detail: m.Label + ": " + m.Error,
+					Fix: "check it with: herdr machine status \"" + m.Label + "\"; to sign in again: herdr machine reconnect \"" + m.Label + "\" (in a terminal)"})
+			}
+		}
+	}
+
 	// Project folders the list leaves out: agents there are in no project.
 	if up && e.FolderProblem != nil {
 		if p := e.FolderProblem(); p != "" {

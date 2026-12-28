@@ -73,6 +73,9 @@ type doctorEnv struct {
 	// workspaceProblems: how the workspace can be stuck (workspaceProblems
 	// in GET /admin/v1/system).
 	workspaceProblems func() []hostcheck.Problem
+	// herdrMachines: the herdr machines the service reads (herdrMachines
+	// in GET /admin/v1/system).
+	herdrMachines func() []hostcheck.HerdrMachine
 }
 
 func doctor(args []string) error {
@@ -160,6 +163,19 @@ func doctor(args []string) error {
 			}
 			return r.WorkspaceProblems
 		},
+		herdrMachines: func() []hostcheck.HerdrMachine {
+			var r struct {
+				HerdrMachines []diagsvc.HerdrMachine `json:"herdrMachines"`
+			}
+			if callTimeout("GET", "/admin/v1/system", nil, &r, 3*time.Second) != nil {
+				return nil
+			}
+			var out []hostcheck.HerdrMachine
+			for _, x := range r.HerdrMachines {
+				out = append(out, hostcheck.HerdrMachine(x))
+			}
+			return out
+		},
 		login: m.Registration(), cfg: loadConfig(), separate: paths.Separate(),
 	}
 	if sd, ok := m.(*service.Systemd); ok {
@@ -184,7 +200,7 @@ func doctorChecks(e doctorEnv) []check {
 			Problem: e.cfg.problem()},
 		Separate: e.separate, TestKeys: paths.TestDeckKeys(), AwayWord: node.AwayWord, TmuxProblem: e.tmuxProblem,
 		ClockProblem: e.clockProblem, FeedProblem: e.feedProblem, FolderProblem: e.folderProblem,
-		WorkspaceProblems: e.workspaceProblems,
+		WorkspaceProblems: e.workspaceProblems, HerdrMachines: e.herdrMachines,
 	}
 	if e.machines != nil {
 		host.Machines = func() []hostcheck.Machine {

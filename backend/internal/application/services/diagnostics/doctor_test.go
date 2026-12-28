@@ -294,3 +294,30 @@ func TestDoctorFolderProblem(t *testing.T) {
 		t.Errorf("every folder can be used, yet:\n%s", got)
 	}
 }
+
+// One line per herdr machine the service reads: reachable, not read yet,
+// or the last error with how to check it.
+func TestDoctorHerdrMachines(t *testing.T) {
+	h := host()
+	h.HerdrMachines = func() []hostcheck.HerdrMachine {
+		return []hostcheck.HerdrMachine{
+			{Label: "Build machine", Reachable: true, Checked: true},
+			{Label: "Lab box", Checked: true, Error: "herdr --machine p2 api: ssh: connect to host 192.0.2.9 port 22: Connection refused"},
+			{Label: "New box"},
+		}
+	}
+	got := check(t, h)
+	for _, want := range []string{
+		"herdr machine: Build machine: reachable through herdr",
+		"herdr machine: Lab box: herdr --machine p2 api: ssh: connect to host 192.0.2.9 port 22: Connection refused / fix: check it with: herdr machine status \"Lab box\"",
+		"herdr machine: New box: not read yet",
+	} {
+		if !strings.Contains(got, want) {
+			t.Errorf("missing %q in:\n%s", want, got)
+		}
+	}
+	h.HerdrMachines = func() []hostcheck.HerdrMachine { return nil }
+	if got := check(t, h); strings.Contains(got, "herdr machine:") {
+		t.Errorf("herdr machines off, yet:\n%s", got)
+	}
+}
