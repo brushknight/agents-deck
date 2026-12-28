@@ -118,7 +118,17 @@ again. Five wrong passwords lock that machine out for 15 minutes, and longer eac
 - `agentctl machines views end <name>` ends that machine's view. Without a name it ends every view.
 - A new password ends every view and lifts every lock.
 
-To view another machine, this machine's dashboard asks for that machine's view password. It is typed
+To view another machine, pick it under **Viewing** at the top of the dashboard's menu. The dashboard asks
+for that machine's view password. Then every page shows that machine: its agents, tools, boards,
+settings and updates. A line on top says whose deck it is and how long the view has left. Nothing can
+be changed while you view: the controls are off. **Leave view**, or picking this machine again, goes
+back. The list also says why a machine can't be viewed: it is out of reach, viewing is off there, it
+needs an update, or this machine is locked out after wrong passwords, and until when.
+
+On the Machines page, **Let other machines view this one** sets, changes and turns off this machine's
+view password, shows which machines are viewing it now with **End**, and which are locked out.
+
+The password is typed
 once, used for one check, and kept nowhere. The view is open in the browser only: `agentctl` and agents
 on this machine can't read through it. Five wrong passwords lock this machine out of that one for 15
 minutes, and longer each time after.

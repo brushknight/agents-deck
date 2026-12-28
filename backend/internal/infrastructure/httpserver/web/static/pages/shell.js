@@ -10,6 +10,9 @@
 //   remember(on)  keeps the folded menu in this browser (the page has the
 //              storage)
 //   page(name) the router's page by its name (its top: false has no bar)
+//   viewed()   the machine whose deck is on screen, '' for this one
+//   readFailed(error)  a read was refused: true when the page took it (a
+//              view of another machine ended, pages/viewing.js)
 // It returns { sidebar, frame, connected(), setConn(ok, why), showExpired(),
 // toast(msg, bad), busy(button, fn, done), load(what), loadAll(...names),
 // showSystem(system), drawTop(), setFolded(on) }.
@@ -29,7 +32,7 @@ import { SessionEnded } from '../templates/SessionEnded.js';
 import { onClient } from '../data/client.js';
 import * as queries from '../data/queries.js';
 
-export function Shell({ store: S, inApp, remember, page }) {
+export function Shell({ store: S, inApp, remember, page, readFailed, viewed }) {
   const $ = (sel, el = document) => el.querySelector(sel);
 
   // Their markup is in settings.html; the templates keep it current.
@@ -90,7 +93,7 @@ export function Shell({ store: S, inApp, remember, page }) {
       if (what === 'state' && r?.server?.time) setSkew(Date.parse(r.server.time) - Date.now());
       delete S.errors[what];
     } catch (e) {
-      S.errors[what] = e;
+      if (!readFailed?.(e)) S.errors[what] = e;
     }
     return S[what];
   }
@@ -137,7 +140,7 @@ export function Shell({ store: S, inApp, remember, page }) {
         updates: updatesReady(sys),
         boards: boardsWaiting(sys),
         ok: connOK,
-        version: sys.version || '',
+        version: [sys.version, viewed?.()].filter(Boolean).join(' · '),
       },
     });
   }

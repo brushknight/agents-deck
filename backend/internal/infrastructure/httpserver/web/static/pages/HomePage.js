@@ -326,7 +326,9 @@ export function HomePage(ctx) {
 
   function banners() {
     machinesChanged();
-    if (!multi()) return [];
+    // Another machine's deck is on screen: this machine's own workspace
+    // news waits until the view is left.
+    if (!multi() || S.viewing) return [];
     const offer = (S.settings?.onAway || 'ask') === 'ask';
     const out = awayMachines(S.machines).filter((m) => dismissed.get(m.name) !== m.awaySince).map((m) => MachineBanner({
       kind: 'away', machine: m, word: away(), now: now(),

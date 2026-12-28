@@ -16,10 +16,22 @@ export function onClient({ connection, expired }) {
   if (expired) hooks.expired = expired;
 }
 
+// While the page shows another machine (a view), it changes nothing: every
+// request but a read is refused here, before it is sent, so a control that
+// was left on by mistake can't act on this machine with the other one's
+// data on screen. Opening and leaving a view are the two calls let through.
+let viewOnly = false;
+export function setViewOnly(on) { viewOnly = !!on; }
+const VIEW_CALL = /^\/admin\/v1\/machines\/[^/]+\/view(\/leave)?$/;
+// VIEW_ONLY: the status of a request refused that way (never the service's).
+export const VIEW_ONLY = 'view-only';
+const refused = () => new ApiError(VIEW_ONLY, 'Read-only: leave the view to act.');
+
 // api sends one request and resolves to the JSON answer (null when empty).
 // A failure is an ApiError: status 0 when the service isn't answering, the
 // service's own error message otherwise.
 export async function api(method, path, body) {
+  if (viewOnly && method !== 'GET' && !VIEW_CALL.test(path)) throw refused();
   let r;
   try {
     r = await fetch(path, {
@@ -49,6 +61,7 @@ export async function api(method, path, body) {
 // the browser's TypeError; a refusal with an Error that has the service's
 // message.
 export async function upload(path, file) {
+  if (viewOnly) throw refused();
   const r = await fetch(path, {
     method: 'POST', credentials: 'same-origin', cache: 'no-store',
     headers: { 'Content-Type': 'application/octet-stream', 'X-File-Name': encodeURIComponent(file.name) }, body: file,

@@ -55,6 +55,7 @@ import { NewBoardPage } from './NewBoardPage.js';
 import { FlashPage } from './FlashPage.js';
 import { MapPage } from './MapPage.js';
 import { MachinesPage } from './MachinesPage.js';
+import { Viewing } from './viewing.js';
 import * as queries from '../data/queries.js';
 import * as commands from '../data/commands.js';
 import { deckEvents, adminEvents } from '../data/events.js';
@@ -87,8 +88,21 @@ export function App(browser) {
     inApp: browser.inApp,
     remember: (on) => browser.write('settings.sidebar', on ? 'folded' : 'open'),
     page: (name) => router.page(name),
+    readFailed: (e) => viewing.readFailed(e),
+    viewed: () => viewing.name(),
   });
   const { frame, sidebar, toast, busy, load, loadAll, showSystem, setFolded } = shell;
+
+  // ---- viewing another machine's deck (pages/viewing.js) --------------------------------------
+  // The switcher in the menu, the password prompt and the banner. While a
+  // view is open, the reads come from that machine, nothing can be changed
+  // and this machine's own events are not drawn (the handlers below ask
+  // viewing.on()).
+  const viewing = Viewing({
+    store: S, sidebar, frame, dialog: document.getElementById('view-dialog'), menu: document.getElementById('view-menu'), toast, busy,
+    reload: () => nav.refresh(true),
+    loadViews: () => load('views'),
+  });
 
   const copied = async (text, what = 'Copied') => toast(await browser.copy(text) ? what : 'Couldn\'t copy: select it by hand', false);
 
@@ -407,6 +421,7 @@ export function App(browser) {
   const machinesPage = MachinesPage({ el: document.getElementById('machines-body') });
   const machinesProps = () => ({
     arg: S.arg, machines: S.machines, settings: S.settings, system: S.system, agents: agentsList(),
+    views: S.views, viewing: viewing.on(), viewsChanged: async () => { await Promise.all([load('machines'), load('views')]); viewing.draw(); },
     busy, toast, copy: copied, patch: patchSettings, redraw: draw,
     reload: async () => { await Promise.all([load('machines'), load('state')]); showMachines(); },
     go: (hash) => browser.go(hash),
@@ -416,10 +431,14 @@ export function App(browser) {
   // workspace (it has a network listener).
   const showMachines = () => sidebar.update({ shown: { machines: !!S.machines?.enabled } });
 
+  // loadViews: who views this machine now, where it has a view password.
+  const loadViews = () => (S.machines?.viewPassword?.set ? load('views') : Promise.resolve(S.views = null));
+
   // A machine came, went or has calls waiting (/v1/events machines): the
   // list is read again; Home's banners, the tiles and the page follow.
   async function machinesEvent() {
-    await load('machines');
+    await Promise.all([load('machines'), loadViews()]);
+    viewing.draw();
     home.machinesChanged();
     showMachines();
     if (S.page === 'machines') draw(false);
@@ -532,6 +551,7 @@ export function App(browser) {
   // deck, an agent's page and the counts follow it, at most once a frame.
   let stateQueued = false;
   deckEvents.on('state', (state) => {
+    if (viewing.on()) return; // another machine's deck is on screen: it is read, not pushed
     S.state = state;
     if (S.state?.server?.time) setSkew(Date.parse(S.state.server.time) - Date.now());
     if (stateQueued) return;
@@ -545,20 +565,21 @@ export function App(browser) {
     });
   });
   deckEvents.on('traffic', (m) => { // one message between agents: a comet on its line
-    if (S.page !== 'map') return;
+    if (S.page !== 'map' || viewing.on()) return;
     try { mapPage.comet(m); } catch (x) { /* ignore */ }
   });
   deckEvents.on('machines', () => { machinesEvent().catch(() => {}); });
   deckEvents.on('map', (m) => { // the links or the positions changed
-    if (S.page !== 'map') return;
+    if (S.page !== 'map' || viewing.on()) return;
     try { mapPage.setData(m); } catch (x) { /* ignore */ }
   });
 
   // Live job progress, the system and Telegram (/admin/v1/events).
-  adminEvents.on('system', (sys) => { try { showSystem(sys); shell.setConn(true); } catch (x) { /* ignore */ } });
+  adminEvents.on('system', (sys) => { if (viewing.on()) return; try { showSystem(sys); shell.setConn(true); } catch (x) { /* ignore */ } });
   // A chat asked, was approved or denied, or an alert opened or closed.
-  adminEvents.on('telegram', async () => { await Promise.all([load('telegram'), load('state')]); showSystem(S.system); if (['telegram', 'home'].includes(S.page)) draw(true); });
+  adminEvents.on('telegram', async () => { if (viewing.on()) return; await Promise.all([load('telegram'), load('state')]); showSystem(S.system); if (['telegram', 'home'].includes(S.page)) draw(true); });
   adminEvents.on('job', (j) => {
+    if (viewing.on()) return;
     putJob(j);
     if (S.page === 'flash' && S.arg === j.id) draw();
     if ((S.page === 'boards' || S.page === 'board') && j.device && j.state === 'running') draw(false);
@@ -612,6 +633,8 @@ export function App(browser) {
     if (S.errors.system?.status === 404) frame.update({ notice: 'This service is too old for Settings: update agents deck.' });
     showSystem(sys);
     showMachines();
+    await loadViews();
+    viewing.start();
     if (browser.panelAsked()) S.panel = true;
     await nav.route(true);
     adminEvents.open();
@@ -620,9 +643,10 @@ export function App(browser) {
 
   return {
     route: (initial) => nav.route(initial),
-    refresh: (force) => nav.refresh(force),
+    refresh: async (force) => { await nav.refresh(force); if (!document.hidden) { await loadViews(); viewing.tick(); } },
     fold: (on) => setFolded(on),
-    resize, menus, keydown, mapEsc,
+    resize, keydown, mapEsc,
+    menus: { click: (e) => { menus.click(e); viewing.menus.click(e); }, key: (e) => { viewing.menus.key(e); menus.key(e); } },
     btPoll: () => boards.btPoll(),
     start,
   };

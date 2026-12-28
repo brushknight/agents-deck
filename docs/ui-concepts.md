@@ -100,6 +100,8 @@ that name).
 | magic trick | `organisms/MagicTrick.js` | none | | AppMapV4-network |
 | machine letter | `atoms/MachineLetter.js` `MachineLetter` (on tiles, Needs you rows, By machine headers, Panel view's header, an agent's details, the Machines page; the colour is the service's) | `ui:atoms/machine_letter.dart` (on tiles, an agent's details; `MachineRow`: the letters in a row, in the deck's bottom-right corner) | `MachineLetter, MachineRow` | MN2P3-home, MN2P3-panel, MN2P3-wall-panel |
 | machine out of reach and back | `organisms/MachineBanner.js` `MachineBanner` (over Home), grey tiles in `organisms/AgentTile.js`; the Machines page `pages/MachinesPage.js` `MachinesPage` | `ui:rules/machines.dart` (the rule; grey tiles in `organisms/agent_tile.dart`) | `machineAway, MachinesOf, DeckMachine` | MN2P3-home-drop, MN2P3-home-back, MN2P3-drawer, MN2P3-machines, MN2P3-machines-join |
+| viewing another machine | `organisms/ViewSwitcher.js` `ViewSwitcher` (the menu's "Viewing" list, with why a machine can't be viewed), `molecules/ViewPrompt.js` `ViewPrompt` (the password prompt, a wrong password, locked out), `organisms/ViewBanner.js` `ViewBanner` (whose deck is on screen, with Leave view; another machine viewing this one, with End); the page's part is `pages/viewing.js` `Viewing` | none | | MN2VW-01 to MN2VW-09, MN2VW-11, MN2VW-12 |
+| view password | `organisms/ViewPasswordCard.js` `ViewPasswordCard` (on the Machines page: off, the two fields, on, who views this machine, who is locked out); `atoms/PasswordField.js` `PasswordField` | none | | MN2VW-10, MN2VW-11 |
 
 ## Today
 
