@@ -4,13 +4,17 @@ import (
 	"context"
 	"crypto/tls"
 	"errors"
+	"fmt"
 	"io"
 	"log"
 	"net"
 	"net/http"
 	"os"
+	"path/filepath"
 	"strings"
 	"time"
+
+	"github.com/brushknight/agents-deck/backend/internal/infrastructure/paths"
 )
 
 // The three listeners:
@@ -38,6 +42,13 @@ func ServeLocal(ctx context.Context, addr string, h http.Handler) error {
 
 // ServeUnix serves the unix socket at path until it fails or ctx ends.
 func ServeUnix(ctx context.Context, path string, h http.Handler) error {
+	if len(path) >= paths.SocketMax {
+		return fmt.Errorf("unix socket %s: the path is too long, and there is no folder only you can use for it ($XDG_RUNTIME_DIR, or a 0700 folder in the temp folder): set XDG_RUNTIME_DIR or a shorter AGENTSTERM_HOME", path)
+	}
+	// Whoever can write to its folder can put their own socket in its place.
+	if err := paths.OwnDir(filepath.Dir(path), 0o022); err != nil {
+		return fmt.Errorf("unix socket %s: not served from a folder others can write to: %w", path, err)
+	}
 	_ = os.Remove(path)
 	l, err := net.Listen("unix", path)
 	if err != nil {
