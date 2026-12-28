@@ -149,6 +149,7 @@ func TestRevealWindowsPathChecks(t *testing.T) {
 	for _, bad := range []string{
 		`\\192.0.2.7\share\x.md`, `\\?\C:\repo\x.md`, `\\.\C:\repo\x.md`, `\192.0.2.7\share\x.md`,
 		`C:repo\x.md`, `C:\repo\tool.jar\readme.md`, `C:\repo\link\x.md`, `C:\missing\x.md`,
+		`C:\repo\x.md=tool.jar`, `C:\repo\x=\repo\tool.jar`, "C:\\repo\\x.md\ntool.jar", "C:\\repo\\x.md\ttool.jar", "C:\\repo\\x\x1b.md",
 		`C:\repo\a"b\x.md`, `C:\repo\a,b\x.md`, `C:\repo\x.md:stream`, `C:/repo/x.md`, "C:\\repo\\x\x00.md", `1:\x`,
 	} {
 		if arg, err := windowsSelect(bad, lstat); err == nil {
@@ -160,6 +161,8 @@ func TestRevealWindowsPathChecks(t *testing.T) {
 		`C:\repo\a b\x.md`:  `/select,C:\repo\a b\x.md`,
 		`c:\repo\x.md`:      ``, // c:\repo isn't on the made-up disk (it's case sensitive)
 		`C:\x.md`:           `/select,C:\x.md`,
+		`C:\repo\x.md root`: `/select,C:\repo\x.md root`, // Go quotes it as one argument (to check on Windows)
+		`C:\repo\%COMSPEC%`: `/select,C:\repo\%COMSPEC%`, // no shell, so nothing expands it
 	} {
 		arg, err := windowsSelect(path, lstat)
 		if want == "" {

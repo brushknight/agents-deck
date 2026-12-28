@@ -82,14 +82,14 @@ func folderOf(path string, lstat lstatFunc) (string, error) {
 // backslashes; checked by hand so it can be tested on any computer): a
 // drive-letter path on this computer, never a share (\\host\share, which
 // would make Windows sign in to that host and give it a password hash), no
-// quote or comma (Explorer splits its own command line at those), and its
-// folder must be a real, local folder.
+// quote, comma or "=" (Explorer splits its own command line at those), no
+// control character, and its folder must be a real, local folder.
 func windowsSelect(path string, lstat lstatFunc) (string, error) {
 	if len(path) < 4 || path[1] != ':' || path[2] != '\\' ||
 		!(path[0] >= 'A' && path[0] <= 'Z' || path[0] >= 'a' && path[0] <= 'z') {
 		return "", errors.New("only a path on a drive of this computer can be shown")
 	}
-	if strings.ContainsAny(path, "\",\x00") || strings.Contains(path, "/") || strings.Contains(path[2:], ":") {
+	if strings.ContainsAny(path, "\",=/") || strings.Contains(path[2:], ":") || strings.ContainsFunc(path, func(r rune) bool { return r < 0x20 }) {
 		return "", errors.New("this path can't be shown")
 	}
 	dir := path[:strings.LastIndexByte(path, '\\')]
