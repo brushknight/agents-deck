@@ -20,10 +20,14 @@ const (
 	Iterations = 600_000
 	// MinIterations and MaxIterations are what a viewing machine accepts
 	// from a target: fewer would make a guess cheap, more would keep the
-	// viewer's CPU busy for a machine that asks for it.
-	MinIterations = 100_000
+	// viewer's CPU busy for a machine that asks for it. The floor is what
+	// every machine keeps its own verifier at: a target that asks for less
+	// is not one this version made, and a later version only raises it.
+	MinIterations = Iterations
 	MaxIterations = 5_000_000
-	// SaltBytes and NonceBytes are the lengths of the random parts.
+	// SaltBytes is the length of a salt, exactly: a viewing machine makes
+	// no proof for a salt of another size. NonceBytes is the shortest
+	// nonce.
 	SaltBytes  = 16
 	NonceBytes = 24
 
@@ -38,12 +42,30 @@ const (
 	MaxSessions = 4
 
 	// MaxTries wrong passwords lock a viewing machine out for FirstLock.
-	// Each lock after that is twice the last, up to MaxLock. After
-	// QuietTime without a wrong password the next lock is FirstLock again.
+	// Each lock after that is twice the last, up to MaxLock. So one
+	// machine gets about 40 guesses on its first day and MaxTries a day
+	// after that.
+	//
+	// Only time takes any of it back, and slowly: for each HalfLife
+	// without a wrong password, the wrong passwords counted and the locks
+	// in a row are halved. A right password changes nothing, and neither
+	// does a new one. Waiting is never worth it: a machine that waits a
+	// week guesses less in a month than one that doesn't.
 	MaxTries  = 5
 	FirstLock = 15 * time.Minute
 	MaxLock   = 24 * time.Hour
-	QuietTime = 24 * time.Hour
+	HalfLife  = 7 * 24 * time.Hour
+
+	// TotalTries wrong passwords within TotalWindow, from all viewing
+	// machines together, lock viewing for every machine: for
+	// FirstTotalLock, then twice as long each time, up to MaxLock, with
+	// the same HalfLife. New machine names are cheap for a member of the
+	// workspace, and each would otherwise bring MaxTries fresh guesses.
+	// One machine alone stays under it: its own locks let it make 15
+	// wrong tries in its first hour, and fewer in every hour after.
+	TotalTries     = 20
+	TotalWindow    = time.Hour
+	FirstTotalLock = time.Hour
 
 	// ChallengeTTL is how long a started check may take; MaxChallenges how
 	// many a viewing machine may have open.
