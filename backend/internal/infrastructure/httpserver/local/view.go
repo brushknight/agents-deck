@@ -59,6 +59,32 @@ func viewRoutes(mux *http.ServeMux, need func(http.ResponseWriter) (Deps, bool),
 		}
 		httpapi.WriteJSON(w, http.StatusOK, d.Node.Views.Status())
 	})
+	// Who views this machine now, and which machines are locked out after
+	// wrong passwords.
+	mux.HandleFunc("GET "+prefix+"/machines/views", func(w http.ResponseWriter, r *http.Request) {
+		d, ok := need(w)
+		if !ok {
+			return
+		}
+		views, locked := d.Node.Viewers()
+		httpapi.WriteJSON(w, http.StatusOK, map[string]any{"views": views, "locked": locked})
+	})
+	mux.HandleFunc("POST "+prefix+"/machines/views/end", func(w http.ResponseWriter, r *http.Request) {
+		d, ok := need(w)
+		if !ok {
+			return
+		}
+		if d.Node.Views == nil {
+			httpapi.WriteError(w, http.StatusNotImplemented, noViews)
+			return
+		}
+		var b struct{ Name string }
+		if err := json.NewDecoder(io.LimitReader(r.Body, 4096)).Decode(&b); err != nil && !errors.Is(err, io.EOF) {
+			httpapi.WriteError(w, http.StatusBadRequest, `body must be {"name": "…"}, or {} for every machine`)
+			return
+		}
+		httpapi.WriteJSON(w, http.StatusOK, map[string]any{"ended": d.Node.Views.End(viewBy(r), b.Name)})
+	})
 }
 
 // viewBy is who a view password call is from, for the audit log: the

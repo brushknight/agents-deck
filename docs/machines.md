@@ -111,6 +111,13 @@ this machine has a **view password**. Without one, viewing is off. That is how e
 - `agentctl machines view-password clear` turns viewing off again.
 - `agentctl machines view-password` says whether one is set, and since when.
 
+A view is read-only, ends after 15 minutes without use or after an hour, and then asks for the password
+again. Five wrong passwords lock that machine out for 15 minutes, and longer each time after.
+
+- `agentctl machines views` lists the machines viewing this one now, and the ones locked out.
+- `agentctl machines views end <name>` ends that machine's view. Without a name it ends every view.
+- A new password ends every view and lifts every lock.
+
 You set it on the machine itself: no other machine can set or change it. The machine keeps a slow hash
 of the password, not the password. Use a different one on each machine.
 
@@ -156,6 +163,7 @@ Only an admin on this machine can do either.
 | `agentctl machines cancel <key>` | take back a waiting call |
 | `agentctl machines start-on …` | where new agents start (`--tag`, `--confirm`, `--drop`) |
 | `agentctl machines view-password [set \| clear]` | the password other machines need to view this one |
+| `agentctl machines views [end [<name>]]` | which machines view this one, and ending a view |
 | `agentctl new <folder> --on <machine>` | start an agent on another machine |
 | `agentctl attach [--view] <id>@<tag>` | watch or type into another machine's agent |
 | `agentctl result <agent>` | what an agent left |

@@ -75,6 +75,12 @@ func (s *Server) ServeNode(w http.ResponseWriter, r *http.Request, d devices.Dev
 		s.Node.ServeAttach(w, r, d)
 	case "POST /results":
 		s.Node.ServeResults(w, r, d)
+	case "POST /view/start":
+		s.Node.ServeViewStart(w, r, d)
+	case "POST /view/open":
+		s.Node.ServeViewOpen(w, r, d)
+	case "POST /view/close":
+		s.Node.ServeViewClose(w, r, d)
 	case "GET /hello":
 		s.Node.ServeHello(w, r, d)
 	case "POST /join/finish":

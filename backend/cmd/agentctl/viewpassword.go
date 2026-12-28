@@ -11,6 +11,7 @@ import (
 	"io"
 	"os"
 	"strings"
+	"time"
 
 	viewsvc "github.com/brushknight/agents-deck/backend/internal/application/services/view"
 	"github.com/brushknight/agents-deck/backend/internal/domain/viewpass"
@@ -124,4 +125,60 @@ func generatedPassword(random io.Reader) (string, error) {
 		groups = append(groups, g.String())
 	}
 	return strings.Join(groups, "-"), nil
+}
+
+// viewsReply is GET /local/machines/views.
+type viewsReply struct {
+	Views  []viewsvc.Session
+	Locked []viewsvc.Lock
+}
+
+// viewsCmd is agentctl machines views: who views this machine, and ending
+// a view.
+func viewsCmd(args []string) error {
+	switch {
+	case len(args) == 0:
+		var r viewsReply
+		if err := call("GET", "/local/machines/views", nil, &r); err != nil {
+			return err
+		}
+		printViews(os.Stdout, r, time.Now())
+		return nil
+	case args[0] == "end" && len(args) <= 2:
+		body := map[string]string{}
+		if len(args) == 2 {
+			body["name"] = args[1]
+		}
+		var r struct{ Ended int }
+		if err := call("POST", "/local/machines/views/end", body, &r); err != nil {
+			return err
+		}
+		switch {
+		case r.Ended == 0 && len(args) == 2:
+			fmt.Printf("%s isn't viewing this machine\n", args[1])
+		case r.Ended == 0:
+			fmt.Println("no machine is viewing this one")
+		case r.Ended == 1:
+			fmt.Println("ended 1 view: that machine needs the password again")
+		default:
+			fmt.Printf("ended %d views: those machines need the password again\n", r.Ended)
+		}
+		return nil
+	}
+	return errors.New(machinesUsage)
+}
+
+func printViews(w io.Writer, r viewsReply, now time.Time) {
+	if len(r.Views) == 0 && len(r.Locked) == 0 {
+		fmt.Fprintln(w, "no machine is viewing this one")
+		return
+	}
+	for _, v := range r.Views {
+		fmt.Fprintf(w, "%s is viewing this machine since %s (asked by %s), until %s at the latest\n",
+			v.Viewer, v.Opened.Local().Format("15:04"), v.By, v.Expires.Local().Format("15:04"))
+	}
+	for _, l := range r.Locked {
+		fmt.Fprintf(w, "%s is locked out until %s (too many wrong passwords, %s left)\n",
+			l.Viewer, l.Until.Local().Format("2 Jan 15:04"), humanAgo(l.Until.Sub(now)))
+	}
 }

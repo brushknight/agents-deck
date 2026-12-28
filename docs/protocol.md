@@ -1006,7 +1006,7 @@ kind.
 | GET | `/node/v1/ca` | anyone | `{"name", "version", "ca"}`: the CA a join is checked against |
 | POST | `/node/v1/join` | anyone with a join code or an introduction token | see above; `401` for an expired, used or wrong code or token, or a token's proof that doesn't check |
 | POST | `/node/v1/join/finish` | the machine that just joined | `{"cert"}`: this machine's certificate there |
-| GET | `/node/v1/hello` | nodes | `{"name", "version", "fingerprint", "clock": {"wall", "logical", "node"}, "wall", "addresses", "started"}`: `clock` is the machine's hybrid logical clock, `wall` its wall clock (Unix milliseconds) (see "Clocks"); `addresses` where it listens for other machines, `"host:port"` each (see "Addresses"); all three absent from a machine on 0.8.0 or older; `started` when its service started (Unix milliseconds), so a restart shows, absent from older versions |
+| GET | `/node/v1/hello` | nodes | `{"name", "version", "fingerprint", "clock": {"wall", "logical", "node"}, "wall", "addresses", "started"}`: `clock` is the machine's hybrid logical clock, `wall` its wall clock (Unix milliseconds) (see "Clocks"); `addresses` where it listens for other machines, `"host:port"` each (see "Addresses"); all three absent from a machine on 0.8.0 or older; `started` when its service started (Unix milliseconds), so a restart shows, absent from older versions; `view` whether it has a view password, so it can be viewed (see "Viewing another machine"), absent from a machine from before viewing |
 | POST | `/node/v1/leave` | nodes | `{"why": "removed" \| "left"}`: the caller forgot this machine; it is forgotten here too (a removal of this machine comes on `/node/v1/members` first and starts its shared feed empty, see "Removal and leaving"; the leave doesn't empty it again) |
 | POST | `/node/v1/removed` | anyone, with its CA's signature | `{"name", "ca", "at", "proof"}`: a machine this one no longer lets in asks whether it was removed; answers `{"removal"}` or `404`, `401` for a proof that doesn't check (see "Removal and leaving") |
 | POST | `/node/v1/members` | nodes | `{"members": [{"name", "caFingerprint", "ca", "addresses", "removed", "fresh", "addedBy", "added", "sig"}], "digest"}`: the sender's member list; every record this machine can check is merged; answers `{"digest"}`, this machine's after the merge (see "Members and introductions") |
@@ -1016,6 +1016,9 @@ kind.
 | POST | `/node/v1/outbox` | nodes | `{"calls": [{"key", "seq", "by", "scope", "at", "method", "path", "body"}]}`, oldest first: run in order, each as the caller's `/v1` request (the caller's scope, the audit log with who asked); a key seen before gets its first answer again. Answers `{"answers": [{"key", "code", "body", "at"}]}`, fewer than the calls when this machine couldn't read or keep a key, or the sending machine was removed or revoked while the batch ran: the rest stay in the sender's outbox. Each call is checked against the sending machine as it is then, so a narrowed scope holds for the rest of the batch (and a batch still under way when the machine is removed or revoked is cut within a second, see Revoking). A call with the path `/node/v1/introduce` or `/node/v1/introduced` is an introduction, run by the receiving machine itself for a sender with `admin` scope (see "Members and introductions"), never by its `/v1` API; it runs again when sent again, and its answer isn't kept |
 | POST | `/node/v1/results` | nodes | `{"by", "scope", "agent", "what", "path"}`: a read of one of this machine's agents' results for who asked there (`what`: `summary`, `diff` or `file` with `path`), answered now, never through the outbox: `{"summary"}`, `{"diff"}` or `{"file"}` (see "An agent's results"). `400` for a bad body, `403` for a machine no longer in the workspace or a scope that doesn't cover the read |
 | POST | `/node/v1/attach` | nodes, on HTTP/2 | `?agent=<id here>&mode=view\|type&cols=&rows=&by=<who asked>&scope=<their scope>`: a stream showing one of this machine's own agents (see "Attaching to another machine's agent"). The request's body carries the viewer's frames, the answer's body the screens. `400` for an agent with a tag (a stream never goes on to a third machine) or a bad mode or scope; `403` when the scope of who asked (at most this machine's own for the caller) doesn't cover the mode (`view` to watch, `act` to type); `404` no such agent; `409` not running, run by another app, or in a terminal that is not the deck's (a session added by hand); `429` too many streams (4 per machine, 16 in all); `505` not HTTP/2 |
+| POST | `/node/v1/view/start` | nodes | `{"nonce"}` → `{"id", "salt", "iter", "nonce"}`: the first step of checking this machine's view password (see "Viewing another machine"): its salt, round count and nonce, for a check that works once, for 60 seconds, for the calling machine's certificate. Nothing is counted. `403` with `"reason": "off"` when no view password is set; `429` with `retryAfter` (seconds) and `until` while the calling machine is locked out, or when it has 3 checks under way; `400` for a nonce that isn't 24 to 96 bytes |
+| POST | `/node/v1/view/open` | nodes | `{"id", "proof", "by"}` → `{"session", "idle", "expires", "signature"}`: the proof for a started check opens a view: its token, the seconds it may go without a read, when it ends at the latest, and this machine's signature of the check. `401` with `left` for a wrong password; `429` with `retryAfter` and `until` when that was the fifth, while locked out, or when 4 machines view already; `410` for a check that ran out, was used, or was started by another machine or certificate |
+| POST | `/node/v1/view/close` | nodes | `{"session"}`: the calling machine leaves its view; `204`, also for one that is gone already |
 
 **The link.** Every machine keeps a connection to every other one: it dials the other's listener
 (at the addresses in `machines.json`, see "Addresses"; the other's CA pinned, its own node certificate), sends a heartbeat
@@ -1612,7 +1615,58 @@ device certificate), and it replaces neither.
   never open. The log says so.
 - Setting and clearing are in the audit log as `"action": "view-password set"` and `"view-password
   clear"`, under `local` or `web`. The password is in no log.
-- A new or cleared password lifts every lock.
+- A new or cleared password lifts every lock, and ends every view.
+
+*The check.* The password never crosses the link, and the viewing machine keeps none. It proves it knows
+the password in two calls on `/node/v1`, both with its certificate and pinned to the viewed machine's CA:
+
+1. `POST /node/v1/view/start {"nonce"}` with 24 random bytes. The viewed machine answers its salt, its
+   round count and 24 random bytes of its own.
+2. `POST /node/v1/view/open {"id", "proof", "by"}`, where `proof = clientKey XOR HMAC(storedKey,
+   message)`. The viewed machine takes the proof apart with its `storedKey` and compares the hash of what
+   it gets with `storedKey`.
+
+`message` is one text, a field a line: `agents-deck view v1`, the viewing machine's name, its CA
+fingerprint, the viewed machine's name, its CA fingerprint, the two nonces, the salt (the three in
+base64) and the round count. Each side fills in the names and fingerprints from what it holds itself:
+the viewed machine from the certificate the call came with and the CA it pinned for that machine, the
+viewing machine from the CA it pinned for the one it views. So a proof made for one machine checks on no
+other, a proof from one machine checks as no other's, and a proof seen once opens nothing later (the
+viewed machine's nonce is new each time). The answer carries `signature = HMAC(serverKey, message)`: the
+viewing machine checks it before it shows anything, so it knows the other side holds the verifier. A
+viewing machine makes no proof for fewer than 100,000 rounds or more than 5,000,000. The slow hash runs
+on the viewing machine: a wrong proof costs the viewed one an HMAC and a hash.
+
+*The view.* A right proof opens a view: a random token, kept in memory on both machines (the viewed one
+keeps its SHA-256). It is for the calling machine's name and certificate only, and every call with it
+looks that machine up again by its certificate first. A view is read-only. It ends:
+
+| when | why, as the audit log and the viewing machine say it |
+|---|---|
+| 15 minutes without a read | `idle` |
+| 60 minutes after it opened, however busy | `ran out` |
+| the viewing machine leaves (`view/close`) | `left` |
+| the owner ends it (`agentctl machines views end`, or `POST /local/machines/views/end`) | `ended by the owner` |
+| the view password is changed or cleared | `password changed` |
+| the viewing machine is removed, leaves, or its certificate no longer counts | `machine removed` |
+| the same machine opens another | `opened again` |
+| either service restarts | nothing is kept, so nothing is said |
+
+One machine has one view of another, and at most 4 machines view one machine at a time. `agentctl
+machines views` (`GET /local/machines/views`) lists them, and the machines locked out.
+
+*Wrong passwords.* They are counted per viewing machine, in `view-attempts.json`, so a restart doesn't
+reset them. The fifth locks that machine out for 15 minutes; each lock after it lasts twice as long, up
+to 24 hours; after 24 hours without a wrong password, counted from the end of the last lock, it is 15
+minutes again. A right password clears the count. While a machine is locked out, a check doesn't start
+(`429`), not even with the right password. The other machines are not locked out by it. A refused check
+is answered 300 ms late.
+
+*The audit log* of the viewed machine has, under the viewing machine's name: `view-open` (`200` with who
+asked there, as `web@studio`; `401` `wrong password, 3 tries left`; `429` `locked until …`, at most one
+line a minute while locked), `view-lock` (`429`, the fifth wrong password, with until when) and
+`view-close` (with why, and who had opened it). No line ever has the password, a proof, a nonce, the
+salt or a token.
 
 **State and events.** `GET /v1/machines` says, per machine, whether it is `reachable` (with `rttMs`),
 since when it isn't (`awaySince`), its version and how many calls wait for it; `/v1/events` sends
@@ -1664,6 +1718,8 @@ admin package checks this table against its own routes (`TestDocsListEveryCall`)
 | POST | `/admin/v1/machines/leave` | – | `{"left"}` (`agentctl machines leave`): the machines told. Linked with no machine, it only cancels the introductions under way and empties nothing shared; `"cancelled"` names them |
 | POST | `/admin/v1/machines/view-password` | `{"password"}` | `{"set": true, "since"}`: sets or changes this machine's view password (`agentctl machines view-password set`, see "Viewing another machine"). Only its verifier is kept. `400` for a password under 12 or over 256 characters; `501` on a machine that keeps none |
 | POST | `/admin/v1/machines/view-password/clear` | – | `{"set": false}`: no machine can view this one (`agentctl machines view-password clear`) |
+| GET | `/admin/v1/machines/views` | – | `{"views": [{"viewer", "by", "opened", "last", "expires"}], "locked": [{"viewer", "until"}]}`: the machines viewing this one now, and the ones locked out after wrong passwords (`agentctl machines views`) |
+| POST | `/admin/v1/machines/views/end` | `{"name"}`, or `{}` for every machine | `{"ended"}`: how many views it ended (`agentctl machines views end [<name>]`). That machine needs the password again |
 | GET | `/admin/v1/outbox` | – | `{"outbox": [{"machine", "waiting", "answers"}]}`: the calls waiting for each machine (`agentctl machines waiting`) |
 | POST | `/admin/v1/outbox/cancel` | `{"key"}` | `204`: a waiting call won't go (`agentctl machines cancel`); `404` when it went already |
 | GET | `/admin/v1/projects` | – | `{"projects": [{"id", "name", "folders", "folder", "paths", "path", "tool", "account", "hat": {"shape", "color"}, "tags", "elsewhere": [{"machine", "folder"}], "aliases"}], "tools", "canStart"}`: what you start agents in (on the shared feed, the same on every machine of a workspace; a demo deck keeps `projects.json` in the data folder), each one or more folders (at most 20 on each machine). `folders` are this machine's, `elsewhere` the project's folders on the other machines; a project may have none here. `tags` are short words (at most 20, each 1 to 32 of `a-z`, digits, `-`, `.`, `_`). `aliases` are the ids of projects with the same name, made on another machine, that became this one: an agent set to one is in this project, and the id works wherever a project's id does. `id` stays the same through renames. `folders` are as written (`~/` allowed) on a demo deck; on the shared feed each machine keeps its own in full, with `~` written as its home folder and no trailing slash (a folder another machine wrote is shown as that machine wrote it, never expanded here). `paths` are the folders in full; `folder` and `path` are the first, where agents start by default. `tool` is `claude`, `codex` or `shell` (empty: claude), `account` a Claude account (empty: the default), `hat` empty for the folder's own; `canStart` is false where this service can't start agents (demo mode). Each agent on `/v1` carries the project it works in (`project`, `projectFolder`): the deepest project folder that holds its working folder. A folder belongs to one project; a `projects.json` from an older version where two projects list the same folder still loads, and the first in the list gets that folder's agents |

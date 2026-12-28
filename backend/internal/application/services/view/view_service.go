@@ -4,7 +4,8 @@
 //
 // The password is an extra gate on top of the machines' link (TLS 1.3 and a
 // device certificate): the service is asked only for a machine the link
-// already let in. Setting and clearing the password is for this computer
+// already let in. A right password opens a view (sessions.go): short,
+// read-only, and for that machine's certificate alone. Setting and clearing the password is for this computer
 // only; the transports that reach those calls are the unix socket and the
 // dashboard on 127.0.0.1.
 package view
@@ -19,6 +20,7 @@ import (
 	"github.com/brushknight/agents-deck/backend/internal/application/devices"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/audit"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/viewstore"
+	"github.com/brushknight/agents-deck/backend/internal/domain/throttle"
 	"github.com/brushknight/agents-deck/backend/internal/domain/viewpass"
 )
 
@@ -32,11 +34,20 @@ type Service struct {
 	Random io.Reader
 
 	mu sync.Mutex
+	// What follows is kept in memory only, so a restart ends every view
+	// (sessions.go). tries is the store's attempts, read once.
+	tries      map[string]viewpass.Attempts
+	challenges map[string]*challenge
+	sessions   map[string]*session // by viewing machine: one view each
+	ended      map[string]string   // why a machine's last view ended
+	lockNoted  throttle.Every      // audit lines for a locked-out machine's tries
 }
 
 // NewService is the service over store, writing to log, on the clock now.
 func NewService(store viewstore.Store, log audit.Audit, now func() time.Time) *Service {
-	return &Service{store: store, log: log, now: now, Random: rand.Reader}
+	return &Service{store: store, log: log, now: now, Random: rand.Reader,
+		challenges: map[string]*challenge{}, sessions: map[string]*session{}, ended: map[string]string{},
+		lockNoted: throttle.Every{Period: time.Minute, Max: 64}}
 }
 
 // Status says whether this machine can be viewed.
@@ -103,9 +114,15 @@ func (s *Service) ClearPassword(by string) error {
 }
 
 // passwordChanged is what follows a new or cleared password (s.mu held):
-// no machine stays locked out.
+// every view ends, every check under way is dropped, and no machine stays
+// locked out.
 func (s *Service) passwordChanged() {
-	if err := s.store.SaveAttempts(map[string]viewpass.Attempts{}); err != nil {
+	for _, sess := range s.sessions {
+		s.end(sess, viewpass.EndedPassword)
+	}
+	clear(s.challenges)
+	s.tries = map[string]viewpass.Attempts{}
+	if err := s.store.SaveAttempts(s.tries); err != nil {
 		log.Printf("view password: the locks couldn't be cleared: %v", err)
 	}
 }

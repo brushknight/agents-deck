@@ -47,7 +47,10 @@ const machinesUsage = `usage: agentctl machines                      the machine
                                               dashboard. Asked twice, never shown; --generate makes
                                               one and prints it once
        agentctl machines view-password clear [--yes]
-                                              turn viewing off: no machine can view this one`
+                                              turn viewing off: no machine can view this one
+       agentctl machines views                which machines view this one now, and which are
+                                              locked out after wrong passwords
+       agentctl machines views end [<name>]   end a machine's view of this one, or every view`
 
 func machinesCmd(args []string) error {
 	if len(args) == 0 {
@@ -139,6 +142,8 @@ func machinesCmd(args []string) error {
 		return startOnCmd(args[1:])
 	case "view-password":
 		return viewPasswordCmd(args[1:])
+	case "views":
+		return viewsCmd(args[1:])
 	case "leave":
 		rest, yes := withYes(args[1:])
 		if len(rest) != 0 {

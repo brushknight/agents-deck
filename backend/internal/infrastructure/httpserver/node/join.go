@@ -23,6 +23,7 @@ import (
 
 	"github.com/brushknight/agents-deck/backend/internal/application/devices"
 	"github.com/brushknight/agents-deck/backend/internal/domain/clock"
+	"github.com/brushknight/agents-deck/backend/internal/domain/viewpass"
 	"github.com/brushknight/agents-deck/backend/internal/domain/workspace"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/pki"
 )
@@ -83,6 +84,9 @@ type Hello struct {
 	// machine held back from it is tried again at once (feed.go). Absent
 	// from older versions.
 	Started int64 `json:"started,omitempty"`
+	// View: whether it can be viewed (a view password is set there). Absent
+	// from a machine from before viewing.
+	View *bool `json:"view,omitempty"`
 }
 
 // ---- the member's side (served on the device listener only) -----------------------------------
@@ -370,6 +374,9 @@ func (e *finishError) Unwrap() error { return e.err }
 // from the machine (a join with a token that didn't finish, tried again).
 func (m *Manager) forgetWith(name, why string, keepIntros bool) error {
 	_ = m.Devices.Remove(name)
+	if m.Views != nil {
+		m.Views.Drop(name, viewpass.EndedRemoved) // its view of this machine ends with its certificate
+	}
 	if err := m.drop(name); err != nil {
 		m.audit(name, "remove", http.StatusInternalServerError, why+"; still in machines.json: "+err.Error())
 		log.Printf("node: %s %s, but it is still in machines.json: %v", name, why, briefErr(err))
