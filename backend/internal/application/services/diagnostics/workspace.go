@@ -109,6 +109,19 @@ func WorkspaceProblemsOf(f deckfacts.WorkspaceFacts) []WorkspaceProblem {
 	return out
 }
 
+// RemovedLine says who removed this machine from its workspace, and when
+// (agentctl doctor, agentctl machines).
+//
+// RemovedHint is how to come back, after it.
+const RemovedHint = "to join again, get a new join code from a machine in the workspace (agentctl machines invite there)"
+
+func RemovedLine(by string, at, now time.Time) string {
+	if at.IsZero() {
+		return by + " removed this machine from the workspace"
+	}
+	return by + " removed this machine from the workspace at " + when(at, now)
+}
+
 // versions says which version each machine runs, as far as it is known.
 func versions(them, theirs, ours string) string {
 	switch {

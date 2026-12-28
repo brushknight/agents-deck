@@ -57,6 +57,21 @@ func TestWorkspaceProblemsOf(t *testing.T) {
 	}
 }
 
+// A removal by another machine is one doctor line, a fact rather than a
+// warning: nothing is wrong unless the machine wants back in.
+func TestDoctorRemoved(t *testing.T) {
+	h := host()
+	h.Removed = func() string { return "attic removed this machine from the workspace at 14:02" }
+	got := check(t, h)
+	if !strings.Contains(got, "0 workspace: attic removed this machine from the workspace at 14:02; to join again, get a new join code") {
+		t.Errorf("got:\n%s", got)
+	}
+	h.Removed = func() string { return "" }
+	if got := check(t, h); strings.Contains(got, "removed this machine") {
+		t.Errorf("a removal line without one:\n%s", got)
+	}
+}
+
 // Each workspace problem is one doctor line with its fix, only while the
 // service runs.
 func TestDoctorWorkspaceProblems(t *testing.T) {

@@ -56,6 +56,9 @@ export const machinesCheck = (address, code) => api('POST', '/admin/v1/machines/
 export const machinesJoin = (address, code) => api('POST', '/admin/v1/machines/join', { address, code });
 // machinesLeave: this machine leaves its workspace; the others are told and forget it.
 export const machinesLeave = () => api('POST', '/admin/v1/machines/leave', {});
+// machinesRemove: takes another machine out of the workspace (agentctl machines remove): it is
+// cut off, every member is told; told: it heard now.
+export const machinesRemove = (name) => api('POST', '/admin/v1/machines/remove', { name });
 
 // ---- settings, accounts, projects
 

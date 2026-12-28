@@ -293,3 +293,77 @@ func TestApplyRemovalsSkipsARemovalTakenBack(t *testing.T) {
 		t.Error("studio lists garage as removed")
 	}
 }
+
+// A machine another one removed keeps who removed it and when, from the
+// removal record it took (and after a restart), for agentctl machines,
+// doctor and the Machines page; it goes when the machine joins again. A
+// removal from a machine without admin scope here is never taken, so it
+// names no one.
+func TestRemovedMachineKeepsWhoRemovedIt(t *testing.T) {
+	removedByStudio := func() (*Manager, workspace.Member) {
+		m, studio := testManager(t, "attic"), testManager(t, "studio")
+		linkAs(t, m, studio, access.Admin)
+		m.ensureSelf()
+		r, err := studio.removal("attic", m.CA.Fingerprint())
+		if err != nil {
+			t.Fatal(err)
+		}
+		if ch, err := m.takeMember(r); !ch || err != nil {
+			t.Fatalf("removal: %v %v", ch, err)
+		}
+		m.applyRemovals(context.Background())
+		return m, r
+	}
+	m, r := removedByStudio()
+	by, at := m.RemovedBy()
+	if by != "studio" || !at.Equal(time.UnixMilli(r.Added.Wall)) {
+		t.Fatalf("removed by %q at %v, want studio at %v", by, at, time.UnixMilli(r.Added.Wall))
+	}
+	m.wmu.Lock()
+	m.leftRead = false // read left.json again, as after a restart
+	m.wmu.Unlock()
+	if by, _ := m.RemovedBy(); by != "studio" {
+		t.Errorf("after a restart: removed by %q", by)
+	}
+	m.wipeMembers() // it joins a workspace with a code
+	if by, at := m.RemovedBy(); by != "" || !at.IsZero() {
+		t.Errorf("still removed by %q at %v after joining again", by, at)
+	}
+
+	// Leave on its own forgets it too, and keeps the rest of left.json
+	// (the machines it left still get their answer).
+	m, _ = removedByStudio()
+	if _, err := m.Leave(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if by, _ := m.RemovedBy(); by != "" || !m.hasLeft() {
+		t.Errorf("after leave: removed by %q, left.json kept %v", by, m.hasLeft())
+	}
+
+	// Its own leave names no one.
+	a, b := testManager(t, "attic"), testManager(t, "studio")
+	linkAs(t, a, b, access.Admin)
+	a.ensureSelf()
+	if _, err := a.Leave(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if by, _ := a.RemovedBy(); by != "" {
+		t.Errorf("left by itself, yet removed by %q", by)
+	}
+
+	// A removal written by a machine that may only act here isn't taken.
+	c, loft := testManager(t, "attic"), testManager(t, "loft")
+	linkAs(t, c, loft, access.Act)
+	c.ensureSelf()
+	forged, err := loft.removal("attic", c.CA.Fingerprint())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := c.takeMember(forged); err == nil {
+		t.Fatal("a removal by a machine without admin scope was taken")
+	}
+	c.applyRemovals(context.Background())
+	if by, _ := c.RemovedBy(); by != "" {
+		t.Errorf("removed by %q on a claim it didn't take", by)
+	}
+}

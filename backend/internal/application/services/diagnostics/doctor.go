@@ -197,6 +197,14 @@ func (d *Doctor) Checks(_ context.Context, _ doctorcheck.DoctorCheckQuery) ([]Ch
 		}
 	}
 
+	// Removed by another machine: said once, as a fact (nothing to fix
+	// unless it wants back in), until it joins again or leaves.
+	if up && e.Removed != nil {
+		if p := e.Removed(); p != "" {
+			add(Check{Name: "workspace", Level: OK, Detail: p + "; " + RemovedHint})
+		}
+	}
+
 	// Project folders the list leaves out: agents there are in no project.
 	if up && e.FolderProblem != nil {
 		if p := e.FolderProblem(); p != "" {
