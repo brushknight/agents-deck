@@ -315,7 +315,7 @@ ESP32-S3-Touch-LCD-2.8C> working on it, first over USB, then over Wi-Fi.
 1. Read AGENTS.md, README.md ("Flash a board" and "Wi-Fi"), docs/flashing.md ("Build from source"),
    docs/devices.md, and the README in the board's folder under firmware/devices/. Follow the board
    README where it is more specific.
-2. Check prerequisites and install what's missing, telling me before each install: Go 1.24+,
+2. Check prerequisites and install what's missing, telling me before each install: Go 1.27+,
    PlatformIO (`pio`), tmux. Flutter only if I want the menu bar app.
 3. Build and install agentctl from this clone: `./install.sh --source` (add `--app` for the menu bar
    app). Check the daemon is up with `agentctl status`.

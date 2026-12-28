@@ -332,7 +332,7 @@ service at login. Add `--app` for the app as well, `--version v0.2.0` for a give
 doesn't update itself: Settings, Updates says when a new version is out, and you download it again
 (or use the installer, which updates itself).
 
-From a clone, `./install.sh --source` builds the same from the code (Go 1.24+; Flutter 3.44+ for
+From a clone, `./install.sh --source` builds the same from the code (Go 1.27+; Flutter 3.44+ for
 `--app`). A build from source never updates itself.
 
 On a Mac that also has the app, the app updates itself and `agentctl` with it, and a separate
