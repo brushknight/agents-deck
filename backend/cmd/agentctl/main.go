@@ -17,6 +17,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"sort"
 	"strconv"
 	"strings"
@@ -1498,9 +1499,12 @@ func getCmd(args []string) error {
 	return nil
 }
 
-// openLink opens the link a click in an agent terminal landed on: the
-// hyperlink under the mouse, else a URL-looking word. Only http, https and
-// file links are opened (macOS open), like ⌘-click in iTerm.
+// openLink acts on the link a click in an agent terminal landed on: the
+// hyperlink under the mouse, else a URL-looking word. An http or https link
+// opens in the browser. A file: link is only shown in the file manager
+// (Finder: selected in its folder), never opened: the text and the link
+// come from the agent's output, and a file can be a program (a .command, an
+// .app) that the system's opener would run. Anything else does nothing.
 func openLink(args []string) {
 	var link, word string
 	for _, a := range args {
@@ -1510,12 +1514,25 @@ func openLink(args []string) {
 			word = v
 		}
 	}
-	if u := linkTarget(link, word); u != "" {
-		_ = proc.Open(u)
-	}
+	_ = clickLink(linkTarget(link, word), proc.OpenWeb, proc.Reveal)
 }
 
-func linkTarget(link, word string) string {
+// clickTarget is what a click on a link does: open Web in the browser, or
+// show File in the file manager. At most one is set.
+type clickTarget struct{ Web, File string }
+
+// clickLink does it: web pages through openWeb, files through reveal only.
+func clickLink(t clickTarget, openWeb, reveal func(string) error) error {
+	switch {
+	case t.Web != "":
+		return openWeb(t.Web)
+	case t.File != "":
+		return reveal(t.File)
+	}
+	return nil
+}
+
+func linkTarget(link, word string) clickTarget {
 	cand := strings.TrimSpace(link)
 	if cand == "" {
 		// A word in prose: drop the punctuation around it.
@@ -1523,21 +1540,29 @@ func linkTarget(link, word string) string {
 	}
 	u, err := url.Parse(cand)
 	if err != nil || strings.ContainsAny(cand, " \t\n") {
-		return ""
+		return clickTarget{}
 	}
 	switch strings.ToLower(u.Scheme) {
 	case "http", "https":
 		if u.Host == "" {
-			return ""
+			return clickTarget{}
 		}
+		return clickTarget{Web: u.String()}
 	case "file":
-		if u.Path == "" {
-			return ""
+		// Only a file on this computer, by its full path.
+		if u.Host != "" && !strings.EqualFold(u.Host, "localhost") {
+			return clickTarget{}
 		}
-	default:
-		return ""
+		p := filepath.FromSlash(u.Path)
+		if runtime.GOOS == "windows" && len(p) > 2 && p[0] == '\\' && p[2] == ':' {
+			p = p[1:] // file:///C:/x
+		}
+		if !filepath.IsAbs(p) {
+			return clickTarget{}
+		}
+		return clickTarget{File: filepath.Clean(p)}
 	}
-	return u.String()
+	return clickTarget{}
 }
 
 // ---- simulation --------------------------------------------------------------------
