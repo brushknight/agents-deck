@@ -178,7 +178,7 @@ func linkSim(args []string) error {
 	if err != nil {
 		return err
 	}
-	conn, err := decklink.DialSim(paths.Socket())
+	conn, err := decklink.DialSim(paths.FindSocket())
 	if err != nil {
 		return fmt.Errorf("is the daemon running? %w", err)
 	}

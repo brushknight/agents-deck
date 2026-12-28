@@ -51,7 +51,7 @@ func runService(args []string, stop <-chan struct{}) error {
 	// A service that answers on the socket is already running. A second one
 	// would take its socket away (ServeUnix replaces the file) and then stop
 	// on the busy web port, leaving the first one unreachable.
-	if c, err := net.DialTimeout("unix", paths.Socket(), time.Second); err == nil {
+	if c, err := net.DialTimeout("unix", paths.FindSocket(), time.Second); err == nil {
 		c.Close()
 		return errors.New("the service is already running (agentctl status)")
 	}

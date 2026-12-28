@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"syscall"
 )
 
@@ -27,6 +28,38 @@ func socketDir() string {
 		return d
 	}
 	return ""
+}
+
+// socketLookupDirs is every folder socketDir may pick under another
+// environment, the ones only this user can use: $TMPDIR, $XDG_RUNTIME_DIR,
+// /run/user/<uid> (what a login session sets it to), and the 0700
+// agents-deck-<uid> folder in the temp folder and in /tmp.
+func socketLookupDirs() []string {
+	uid := os.Getuid()
+	tmp := filepath.Clean(os.TempDir())
+	var out []string
+	for _, d := range []string{
+		tmp,
+		os.Getenv("XDG_RUNTIME_DIR"),
+		fmt.Sprintf("/run/user/%d", uid),
+		filepath.Join(tmp, fmt.Sprintf("agents-deck-%d", uid)),
+		fmt.Sprintf("/tmp/agents-deck-%d", uid),
+	} {
+		if d != "" && OwnDir(d, 0o077) == nil && !slices.Contains(out, d) {
+			out = append(out, d)
+		}
+	}
+	return out
+}
+
+// isOwnSocket: p is a socket of this user's (not a symlink).
+func isOwnSocket(p string) bool {
+	fi, err := os.Lstat(p)
+	if err != nil || fi.Mode()&os.ModeSocket == 0 {
+		return false
+	}
+	st, ok := fi.Sys().(*syscall.Stat_t)
+	return !ok || int(st.Uid) == os.Getuid()
 }
 
 // OwnDir says why dir isn't a folder of this user's with none of the

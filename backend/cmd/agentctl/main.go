@@ -373,7 +373,7 @@ func unixClient(timeout time.Duration) *http.Client {
 	// An explicit AGENTSTERM_HOME wins over the socket inherited from an agent shell.
 	sock := os.Getenv("AGENTSTERM_SOCK")
 	if sock == "" || os.Getenv("AGENTSTERM_HOME") != "" {
-		sock = paths.Socket()
+		sock = paths.FindSocket()
 	}
 	return &http.Client{Timeout: timeout, Transport: &http.Transport{
 		DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
@@ -1643,7 +1643,7 @@ func simAgent(args []string) error {
 	}
 	sock := os.Getenv("AGENTSTERM_SOCK")
 	if sock == "" {
-		sock = paths.Socket()
+		sock = paths.FindSocket()
 	}
 	var pat time.Duration
 	if *patience > 0 {

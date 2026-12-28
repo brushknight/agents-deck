@@ -4,6 +4,7 @@ package paths
 
 import (
 	"fmt"
+	"net"
 	"os"
 	"path/filepath"
 	"strings"
@@ -94,5 +95,48 @@ func TestOwnDir(t *testing.T) {
 	_ = os.WriteFile(f, nil, 0o600)
 	if OwnDir(f, 0) == nil {
 		t.Fatal("a file passed as a folder")
+	}
+}
+
+// The service ran without XDG_RUNTIME_DIR (started from cron, say) and put
+// its socket in its own folder in the temp folder; a shell with one (a
+// login session) picks another path but still finds the service there.
+func TestFindSocketLooksInTheServicesFolder(t *testing.T) {
+	short := func(p string) string {
+		d, err := os.MkdirTemp("", p) // short: a socket path has a length limit
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { os.RemoveAll(d) })
+		return d
+	}
+	longHome(t)
+	tmp := short("t")
+	if err := os.Chmod(tmp, 0o1777); err != nil { // shared, like /tmp
+		t.Fatal(err)
+	}
+	t.Setenv("TMPDIR", tmp)
+	t.Setenv("XDG_RUNTIME_DIR", "")
+	served := Socket() // the service's choice: tmp/agents-deck-<uid>
+	if len(served) >= 104 {
+		t.Skipf("the temp folder's path is too long for a socket here: %s", served)
+	}
+	l, err := net.Listen("unix", served)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer l.Close()
+	xdg := short("x")
+	_ = os.Chmod(xdg, 0o700)
+	t.Setenv("XDG_RUNTIME_DIR", xdg) // the shell's environment
+	if Socket() == served {
+		t.Fatalf("the shell's Socket() should differ: %s", served)
+	}
+	if got := FindSocket(); got != served {
+		t.Fatalf("FindSocket = %s, want the service's %s", got, served)
+	}
+	l.Close()
+	if got := FindSocket(); got != Socket() {
+		t.Fatalf("with nothing listening FindSocket = %s, want Socket() %s", got, Socket())
 	}
 }
