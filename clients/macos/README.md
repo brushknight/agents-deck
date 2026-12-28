@@ -47,7 +47,9 @@ The gear, a part of the status line, or "Settings…" in the icon's menu open th
 the service's own Settings page in a web view. Dart asks the service for a one-time login code
 (`POST /local/login-code`, as `agentctl web` does) and hands the shell
 `http://127.0.0.1:<port>/login?code=…&next=%2Fsettings#<page>`, with the port from `localAddr` in
-the service's `config.json`. A service that doesn't know `next` yet sends the login to its front page;
+the service's `config.json`. The page at that address trades the code for a session of its own (a
+cookie and a page key, [protocol.md](../../docs/protocol.md#the-dashboards-session)) and goes on to
+`/settings#<page>`. A service that doesn't know `next` yet sends the login to its front page;
 the window then goes on to `/settings#<page>` itself. The window loads nothing but that one
 address: links elsewhere open in the default browser.
 

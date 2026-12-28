@@ -15,11 +15,26 @@ import (
 
 // Audit appends one JSON line per action a device took (answer, interrupt,
 // dismiss…) to Path, so you can see who did what.
+//
+// The file has a cap: once a line takes it to MaxBytes or past, it is moved
+// to Path+".1" (replacing the one there) by Rotate, and the next line starts
+// a new file. So the audit log takes at most about twice MaxBytes on disk,
+// however much is logged. Without Rotate (some tests) nothing is moved.
 type Audit struct {
-	Path   string
+	Path string
+	// MaxBytes is the cap; 0 means DefaultAuditMax.
+	MaxBytes int64
+	// Rotate moves a file over another (filestore.Rename in the deck).
+	Rotate func(from, to string) error
 	mu     sync.Mutex
 	failed bool // the last line couldn't be written: said once, until one is
+	// stuck: the last move aside failed: said once, until one works
+	stuck bool
 }
+
+// DefaultAuditMax is the audit log's cap when Audit.MaxBytes is 0: about
+// 15,000 lines of a few hundred bytes, weeks of a busy deck.
+const DefaultAuditMax = 8 << 20
 
 type AuditEntry struct {
 	Time   time.Time `json:"time"`
@@ -62,11 +77,25 @@ func (a *Audit) Log(e AuditEntry) {
 	}
 	a.mu.Lock()
 	defer a.mu.Unlock()
+	full := false
 	f, err := os.OpenFile(a.Path, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)
 	if err == nil {
 		_, err = f.Write(append(b, '\n'))
+		if fi, serr := f.Stat(); err == nil && serr == nil {
+			full = fi.Size() >= a.max()
+		}
 		if cerr := f.Close(); err == nil {
 			err = cerr
+		}
+	}
+	if full && a.Rotate != nil {
+		switch rerr := a.Rotate(a.Path, a.Path+".1"); {
+		case rerr != nil && !a.stuck:
+			a.stuck = true
+			log.Printf("audit log: full, and not moved aside (tried again at each line, said once): %v", briefErr(rerr))
+		case rerr == nil && a.stuck:
+			a.stuck = false
+			log.Printf("audit log: moved aside again")
 		}
 	}
 	switch {
@@ -77,6 +106,13 @@ func (a *Audit) Log(e AuditEntry) {
 		a.failed = false
 		log.Printf("audit log: written again")
 	}
+}
+
+func (a *Audit) max() int64 {
+	if a.MaxBytes > 0 {
+		return a.MaxBytes
+	}
+	return DefaultAuditMax
 }
 
 // briefErr is err with a file's base name for its full path: the service

@@ -74,14 +74,17 @@ notes) and attaches the files above. Its jobs:
 |---|---|---|
 | `macos` | `macos-15` | agentctl for arm64 and amd64 (and both in one, inside the app); the Bluetooth helper `deck-ble` (`clients/ble/macos`, `swift build -c release`, universal; CI runs its `swift test`); the universal app, signed from the inside out by `packaging/macos/package.sh --deck-ble`, notarized when the Apple secrets are set; the `.dmg` and the `.zip` |
 | `linux` | `ubuntu-24.04`, `ubuntu-24.04-arm` | agentctl, the tray app, the `.deb` and `.tar.gz` (`packaging/linux/package.sh`); then installs the `.deb` on the runner and checks it (`packaging/linux/check-deb.sh`) |
-| `windows` | `windows-latest` | `agentctl.exe` and the installer (`packaging/windows/agents-deck.iss`, Inno Setup). Skipped with a warning while the backend doesn't build for Windows |
+| `windows` | `windows-latest` | `agentctl.exe` and the installer (`packaging/windows/agents-deck.iss`, Inno Setup). A build that fails fails the job |
 | `firmware` | `ubuntu-24.04`, pinned container | one job per board, see below |
 | `firmware-index` | `ubuntu-24.04` | `firmware-manifest.json` |
 | `publish` | `ubuntu-latest` | `SHA256SUMS`, `SHA256SUMS.sig` (signed with `agentctl release-key sign`), the GitHub release |
 
 `publish` waits for `macos` and the firmware. If `linux` or `windows` fails, the release still goes
 out, without that platform's files, and the run shows a warning: fix it and run the workflow again
-for the same tag. Publishing a release from the GitHub UI works too: the workflow
+for the same tag. Before anything is uploaded, `publish` runs `govulncheck` on agentctl built from
+the tag: a known vulnerability in what would ship stops the release (bump the Go toolchain in
+`backend/go.mod` and tag again). CI runs the same check on every push and PR, as a warning only.
+Publishing a release from the GitHub UI works too: the workflow
 fills that release. To rebuild an existing tag, run the workflow by hand (Actions → release → Run
 workflow). Before the first real one, a pre-release tag (`v0.1.0-rc.1`) runs the whole thing end to
 end.
@@ -156,8 +159,11 @@ the boards, and hands the board's ESP Web Tools manifest to the installer.
 
 ## Signing
 
-Every signature is optional: each one turns on when its secrets exist (Settings, then Secrets and
-variables, then Actions), and the run says in a warning which ones were missing.
+The platform signatures (Apple, Windows) are optional: each one turns on when its secrets exist
+(Settings, then Secrets and variables, then Actions), and the run says in a warning which ones were
+missing. The release signature isn't: without `AGENTS_DECK_RELEASE_KEY`, or with `release.pub`
+missing or empty, `publish` fails, and it verifies the signature it made with `release.pub` before
+anything is uploaded. A release never goes out unsigned or unchecked.
 
 ### The release signature
 

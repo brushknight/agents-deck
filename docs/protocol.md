@@ -5,8 +5,8 @@ One Go daemon (`agentctl serve`) owns all agent state. Clients:
 | client | transport | auth |
 |---|---|---|
 | desk panel (Flutter, 720×720), later a phone app | HTTPS on the network, `:7341`, **TLS 1.3 only** | a **client certificate per device**, signed by the deck's CA; scope view, act or admin |
-| web UI (served by the daemon) | HTTP on `127.0.0.1:7340` only | HttpOnly SameSite=Strict cookie set by a one-time login URL from `agentctl web` |
-| menu bar app, Claude Code hooks, `agentctl` CLI | unix socket `~/.local/share/agents-terminal/agentd.sock` (0600); on Windows `%LOCALAPPDATA%\agents-deck\agentd.sock` (Windows 10 1803 and later have unix sockets) | filesystem permissions: your user (on Windows, the folder under your profile is private to you) |
+| web UI (served by the daemon) | HTTP on `127.0.0.1:7340` only | a session per login, started by a one-time login URL from `agentctl web`: an HttpOnly SameSite=Strict cookie plus a page key only the dashboard's own pages can read ([The dashboard's session](#the-dashboards-session)) |
+| menu bar app, Claude Code hooks, `agentctl` CLI | unix socket `~/.local/share/agents-terminal/agentd.sock` (0600); on Windows `%LOCALAPPDATA%\agents-deck\agentd.sock` (Windows 10 1803 and later have unix sockets) | filesystem permissions: your user (on Windows, the folder under your profile is private to you). When that path is too long for a socket (over 100 bytes), it goes in a folder only you can use: `$TMPDIR` on macOS, `$XDG_RUNTIME_DIR` or a 0700 `agents-deck-<uid>` folder in the temp folder on Linux; never in a shared `/tmp`. With no such folder, or a socket folder that others can write to, the service doesn't start and says why |
 | MCP clients (an orchestrating agent such as Claude Code), [mcp.md](mcp.md) | `POST /mcp` on `127.0.0.1:7340` (Streamable HTTP), or `agentctl mcp` (stdio) through the unix socket (`POST /local/mcp`) | an **MCP token** (`Authorization: Bearer adk_…`) on both: made in Settings, MCP, kept only as a SHA-256 hash; scope view, act or admin |
 | ESP32 boards (Deck Link) | USB serial, see [link/protocol.md](link/protocol.md) | approved once per board (at once when plugged into a registered USB port, unless turned off); scope view, act or admin |
 | ESP32 boards over Bluetooth | Bluetooth LE: the same Deck Link frames as a byte stream through the Deck Link GATT service, run by a small helper next to `agentctl` (`deck-ble` on macOS, [clients/ble](../clients/ble/README.md)) | added by you (`agentctl bluetooth add`), paired with the 6-digit passkey shown on the board's own screen and bonded; then the same device, scope and audit log as on USB |
@@ -22,8 +22,58 @@ The MCP endpoint is served only on the loopback dashboard (`POST /mcp`) and the 
 through the same scope check and audit log as a paired device, as `mcp:<token name>` ([mcp.md](mcp.md)).
 The management API (`/admin/v1`, [below](#management-api-adminv1)) is served only on the unix socket and the
 loopback dashboard, never on the network.
-The loopback listener rejects any `Host` other than `127.0.0.1:7340`/`localhost:7340` and any
-mutating request whose `Origin` is not that host.
+The loopback listener rejects any `Host` other than `127.0.0.1:7340`/`localhost:7340`, any
+mutating request whose `Origin` is not that host, and any read that names another `Origin`.
+
+### The dashboard's session
+
+A browser sends a cookie for `127.0.0.1` to every port of `127.0.0.1`, whatever its name or flags. So
+another program listening on this computer (a dev server, a container's forwarded port) sees the
+dashboard's cookie as soon as the browser opens a page of it, and could send it back with any `Host`
+and `Origin` it likes. The cookie alone therefore opens nothing. A session has two halves, made by
+one login:
+
+- **the cookie**, `agentsterm_session_<port>` (`agentsterm_session_7340`): `HttpOnly`,
+  `SameSite=Strict`, `Path=/`, no `Domain`. The port in the name keeps two decks on one computer
+  apart. It isn't a `__Host-` cookie: those must be `Secure`, which Safari (and so the macOS app's
+  Settings window) doesn't keep from plain HTTP, and the prefix doesn't separate ports either.
+- **the page key**, which the login page keeps in `localStorage` and the dashboard's scripts send in
+  the `X-Deck-Key` header with every `/v1` and `/admin/v1` request. `localStorage` belongs to one
+  origin, port included, so no other port's page or server ever gets it.
+
+Another port can't read the cookie's value out of a page, but it can set a cookie of the same name
+for `127.0.0.1`, with a longer `Path` so that the browser sends it first. Such a cookie opens nothing
+and locks nobody out: the service looks at every cookie of that name a request carries and takes the
+one that opens a live session.
+
+Both are random (256 bits each), and the service keeps only their SHA-256 hashes, in
+`web-sessions.json` in the data folder (0600), so a restart doesn't log you out. A file that can't
+be read ends every session.
+
+| Method | Path | Body | What it does |
+|---|---|---|---|
+| GET | `/login?code=&next=` | – | the login page. It sets nothing itself: its script sends the code on |
+| POST | `/session` | `{"code", "next"}` | a login: trades the one-time code (60 seconds, `POST /local/login-code` on the unix socket) for a new session. The cookie is in the answer's headers, the rest in its body: `{"key", "next"}`, `next` always a path on the dashboard. The session the browser had before ends. `401` with `{"error", "next"}` for a code that is used, old or wrong |
+| POST | `/session/ticket` | – | `{"ticket"}`: a one-time pass, good for 30 seconds, for one `GET` of this session without the header. The event streams use it (`/v1/events?ticket=` and `/admin/v1/events?ticket=`, these two paths only), as a browser opens an `EventSource` without the page's headers |
+| POST | `/session/logout` | – | ends this session and takes the cookie away; `204` |
+| POST | `/session/end-all` | – | ends every session, this one too; `{"ended": n}` |
+
+These routes are the dashboard's own: they aren't part of `/v1`, and no other listener has them. Each
+is a `POST` from the dashboard's own `Origin`; all but the login need the session (cookie and key).
+`agentctl web --end-sessions` ends every session from a terminal (`POST /local/web-sessions/end` on
+the unix socket, `{"ended": n}`).
+
+**How long a session lasts.** It ends 7 days after its last request, and 30 days after its login
+whatever its use. Each request moves the 7 days on; the cookie is sent again once a day so it lasts
+as long. Each login is a session of its own, with new values (`agentctl web` and the app's Settings window
+make one each time they open), and it takes the place of the one that browser had. At most 20 are
+kept: one more ends the one used longest ago. The one
+secret that every browser shared in earlier versions (`web-session` in the data folder) is deleted
+at start and opens nothing.
+
+**What this doesn't cover.** A program that runs as you can read the unix socket and ask for a login
+code; it doesn't need the browser's session. The session keeps out other users' programs, containers
+and pages of other local servers, which can listen on `127.0.0.1` but can't read your files.
 Every answer on the unix socket carries the service's version in an `Agents-Deck-Version` header.
 `agentctl` compares it with its own and, once per command, says on stderr when they differ and which
 side to update (not for `hook`, `statusline`, `mcp` and completion, which other programs run).
@@ -796,9 +846,18 @@ smaller token (`"action": "mcp restart_agent"`; `start_agent` as its route, `"PO
 caller's other lines: `mcp:<name>/<agent id>` for a token bound to an agent. Each of `device`, `action`
 and `detail` keeps at most 512 bytes; a longer one (a path a caller made up) is cut and ends with
 `[cut: <length> bytes]`, so a line stays a few KB at most, even after escaping. A request without a
-device certificate names no caller and writes no line, with one exception: a machine join with an
-expired, used or wrong code (`POST /node/v1/join`) writes `"action": "join"`, `"status": 401`, under the
-name the caller sent.
+device certificate names no caller and writes no line, with one exception: machine joins that don't
+go through (`POST /node/v1/join` with an expired, used or wrong code or token) are written under the
+source they came from (an IPv4 address, or an IPv6 /64), at most one line per source per minute, with a
+count and never with what the caller sent: `{"device": "192.0.2.9", "action": "join", "status": 401,
+"detail": "3 joins with a code or token that didn't work (…), 0 refused for too many tries, since the
+last line"}`. Counts after a source's last line come with its next one. At most 20 such lines are
+written a minute in all; past that, the rest are added up into one line under `"other addresses"`
+("M failed joins and R refused …, from K other sources"), written with the first one after that
+minute.
+
+`audit.log` has a cap of 8 MB: the line that reaches it moves the file to `audit.log.1` (replacing the
+one there), and the next line starts a new `audit.log`. So the audit log takes at most about 16 MB.
 
 ### Machines (multi-node)
 
@@ -815,7 +874,11 @@ on `127.0.0.1`, and `/admin/v1` and MCP are never on the network.
    the listener's certificate is signed by it; a mismatch stops before the secret is sent;
 2. sends `POST /node/v1/join {"code", "name", "csr", "ca", "port"}` (no certificate, pinned to that
    CA): the member signs the new machine's certificate request, adds it as a node and answers
-   `{"name", "cert", "csr"}`;
+   `{"name", "cert", "csr"}`. Joins that don't go through are limited per source (an IPv4 address,
+   or an IPv6 /64, since a host can use any address in its /64): 10 a minute, those under way
+   included, after which the source gets `429` (with `Retry-After`) at once until its minute is up; a
+   join that goes through doesn't count. At most 4,096 sources are kept: when all are inside their
+   minute, new sources share one entry with 10 tries of its own, and no kept source loses its count;
 3. signs the member's request with its own CA and adds the member as a node;
 4. hands it that certificate: `POST /node/v1/join/finish {"cert"}`, now with its own certificate.
 
@@ -914,8 +977,8 @@ A token works
 once: until the join it started finishes, a retry must carry the same certificate request (the answer
 was lost). Once any join of that name finishes, with a code or a token, every token for the name is
 spent. After that, and for anything else (another name, another CA, another CA's proof, a made-up
-token), `POST /node/v1/join` answers `401`, with `"action": "join"`, `"status": 401` and `"introduction
-token refused: …"` in the audit log.
+token), `POST /node/v1/join` answers `401`, counted in the address's `"action": "join"` line in the
+audit log (see "Audit").
 
 A machine linked under a name keeps its place: a join of that name
 with another CA, with a token or a code, gets `409` before anything is signed (a token used so is
@@ -1071,7 +1134,7 @@ kind.
 | method | path | who | what |
 |---|---|---|---|
 | GET | `/node/v1/ca` | anyone | `{"name", "version", "ca"}`: the CA a join is checked against |
-| POST | `/node/v1/join` | anyone with a join code or an introduction token | see above; `401` for an expired, used or wrong code or token, or a token's proof that doesn't check |
+| POST | `/node/v1/join` | anyone with a join code or an introduction token | see above; `401` for an expired, used or wrong code or token, or a token's proof that doesn't check; `429` for a source (IPv4 address or IPv6 /64) with 10 such joins in the last minute |
 | POST | `/node/v1/join/finish` | the machine that just joined | `{"cert"}`: this machine's certificate there |
 | GET | `/node/v1/hello` | nodes | `{"name", "version", "fingerprint", "clock": {"wall", "logical", "node"}, "wall", "addresses", "started"}`: `clock` is the machine's hybrid logical clock, `wall` its wall clock (Unix milliseconds) (see "Clocks"); `addresses` where it listens for other machines, `"host:port"` each (see "Addresses"); all three absent from a machine on 0.8.0 or older; `started` when its service started (Unix milliseconds), so a restart shows, absent from older versions |
 | POST | `/node/v1/leave` | nodes | `{"why": "removed" \| "left"}`: the caller forgot this machine; it is forgotten here too (a removal of this machine comes on `/node/v1/members` first and starts its shared feed empty, see "Removal and leaving"; the leave doesn't empty it again) |
@@ -1674,7 +1737,7 @@ The calls the Settings page, the tray app and `agentctl` use to run this compute
 boards, USB ports and flashing, updates and diagnostics.
 
 **Where it is served.** On the unix socket, and on the loopback dashboard (`127.0.0.1:7340`) behind
-the same session cookie, `Host` check and `Origin` check as `/v1`. **Never on the network listener**:
+the same session (cookie and page key), `Host` check and `Origin` check as `/v1`. **Never on the network listener**:
 `:7341` answers 404 to every `/admin/` path, whatever the device's certificate or scope
 (`TestAdminNeverOnNetwork`). No board or phone can change settings, flash, update or read diagnostics.
 

@@ -20,7 +20,6 @@ import (
 	agentsvc "github.com/brushknight/agents-deck/backend/internal/application/services/agent"
 	"github.com/brushknight/agents-deck/backend/internal/domain/access"
 	"github.com/brushknight/agents-deck/backend/internal/domain/traffic"
-	"github.com/brushknight/agents-deck/backend/internal/infrastructure/httpserver"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/httpserver/httpapi"
 )
 
@@ -163,7 +162,7 @@ func TestSocketCommandsRefuseTheNetwork(t *testing.T) {
 // (signed in): only the unix socket has their routes.
 func TestSocketCommandsOnlyOnTheSocket(t *testing.T) {
 	s, lc, _, _ := socketDeck(t)
-	session := map[string]string{"Cookie": httpserver.SessionCookie + "=" + s.WebSession, "Origin": "http://127.0.0.1:7340"}
+	session := map[string]string{"Cookie": webCookie, "Origin": "http://127.0.0.1:7340"}
 	for name, c := range socketCommands {
 		method, _, _ := strings.Cut(name, " ")
 		for where, w := range map[string]int{

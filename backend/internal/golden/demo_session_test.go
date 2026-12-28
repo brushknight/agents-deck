@@ -103,7 +103,7 @@ func newDemoDeck(t *testing.T, load func(*store.Store, func() time.Time) (*demo.
 	lb, _ := links.Open("")
 	pos, _ := agentmap.Open("", "")
 	srv := &server.Server{Store: st, Deck: readdeck.New(st), Ctl: d, Static: fstest.MapFS{"settings.html": {Data: []byte("deck")}},
-		WebSession: "golden-session", LocalAddr: "127.0.0.1:7340", Hats: &hats.Book{Path: filepath.Join(dir, "config.json")},
+		WebSessions: httpserver.SessionsWith("golden-session", "golden-key"), LocalAddr: "127.0.0.1:7340", Hats: &hats.Book{Path: filepath.Join(dir, "config.json")},
 		Devices: reg, CA: ca, Audit: &devices.Audit{Path: filepath.Join(dir, "audit.log")}, Tokens: toks,
 		Projects: &fakeProjects{}, Traffic: traffic.New(time.Now), Links: lb, Positions: pos, AgentCalls: httpserver.AgentCalls}
 	dd.deck = &deck{srv: srv, dir: dir, tokens: map[string]string{"chief": secret}}
@@ -222,7 +222,8 @@ func (dd *demoDeck) firstEvent(t *testing.T) string {
 	defer cancel()
 	r := httptest.NewRequest("GET", "/v1/events", nil).WithContext(ctx)
 	r.Host = "127.0.0.1:7340"
-	r.Header.Set("Cookie", "agentsterm_session=golden-session")
+	r.Header.Set("Cookie", "agentsterm_session_7340=golden-session")
+	r.Header.Set("X-Deck-Key", "golden-key")
 	r.Header.Set("Origin", "http://127.0.0.1:7340")
 	pr, pw := io.Pipe()
 	done := make(chan struct{})

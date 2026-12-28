@@ -2,7 +2,6 @@ package server
 
 import (
 	"errors"
-	"github.com/brushknight/agents-deck/backend/internal/infrastructure/httpserver"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/httpserver/local"
 	"os"
 	"strings"
@@ -36,7 +35,7 @@ func TestConfigEditOnTheSocketOnly(t *testing.T) {
 	}
 	// Not on the dashboard, even with a session; not on the network, even
 	// to a device that may act or administer.
-	web := map[string]string{"Cookie": httpserver.SessionCookie + "=websession", "Origin": "http://127.0.0.1:7340"}
+	web := map[string]string{"Cookie": webCookie, "Origin": "http://127.0.0.1:7340"}
 	if c := do(s.LocalHandler(), "POST", "/local/config", `{"op": "set"}`, web).Code; c != 404 {
 		t.Errorf("the dashboard with a session: %d", c)
 	}

@@ -11,7 +11,6 @@ import (
 	"time"
 
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/filestore"
-	"github.com/brushknight/agents-deck/backend/internal/infrastructure/httpserver"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/httpserver/httpapi"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/mcp"
 
@@ -247,7 +246,7 @@ func TestMCPNeedsToken(t *testing.T) {
 		}
 	}
 	// The web session cookie is not a token.
-	w := do(s.LocalHandler(), "POST", "/mcp", init, map[string]string{"Cookie": httpserver.SessionCookie + "=websession"})
+	w := do(s.LocalHandler(), "POST", "/mcp", init, map[string]string{"Cookie": webCookie})
 	if w.Code != http.StatusUnauthorized {
 		t.Fatalf("cookie: %d", w.Code)
 	}

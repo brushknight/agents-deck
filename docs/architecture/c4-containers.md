@@ -110,7 +110,7 @@ flowchart LR
 | arrow | protocol | who is let in |
 |---|---|---|
 | CLI, hooks, menu bar to the daemon | HTTP over the unix socket; SSE for `/v1/events` | your user, by the file's permissions; scope `admin`, surface "this computer" |
-| browser to the dashboard | HTTP on `127.0.0.1:7340`; SSE for the event streams | a session cookie from a one-time login link; `admin` on this computer |
+| browser to the dashboard | HTTP on `127.0.0.1:7340`; SSE for the event streams | a session per one-time login link: its cookie and its page key; `admin` on this computer |
 | MCP client | MCP, Streamable HTTP on `POST /mcp` (dashboard) or stdio through `agentctl mcp` (unix socket) | an MCP token and its scope; never on the network |
 | desk panel, phone | HTTPS on `:7341`, TLS 1.3; SSE | a device certificate signed by the deck's CA; scope view, act or admin |
 | boards | Deck Link: protobuf frames over USB serial, Bluetooth LE (through `deck-ble`) or Wi-Fi (`GET /v1/link` upgraded on `:7341`) | an approved board; on Wi-Fi its client certificate. See [link/protocol.md](../link/protocol.md) |

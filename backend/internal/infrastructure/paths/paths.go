@@ -77,17 +77,27 @@ func resolved(p string) string {
 }
 
 // Socket is the daemon's unix socket. macOS caps socket paths at 104 bytes
-// (Linux and Windows at 108), so a deep data dir falls back to the per-user
-// private temp folder ($TMPDIR on macOS, %TEMP% under the profile on Windows).
-// Windows 10 (1803) and later have unix sockets; Go uses them the same way.
+// (Linux and Windows at 108), so a deep data dir falls back to a folder
+// only this user can use (socketDir: $TMPDIR on macOS, $XDG_RUNTIME_DIR or
+// a 0700 folder of its own on Linux, %TEMP% under the profile on Windows).
+// With none, it stays in Data() and the daemon refuses to start, with a
+// reason, instead of using a shared folder. Windows 10 (1803) and later
+// have unix sockets; Go uses them the same way.
 func Socket() string {
 	p := filepath.Join(Data(), "agentd.sock")
-	if len(p) < 100 {
+	if len(p) < SocketMax {
+		return p
+	}
+	dir := socketDir()
+	if dir == "" {
 		return p
 	}
 	sum := sha256.Sum256([]byte(Data()))
-	return filepath.Join(os.TempDir(), "agentsterm-"+hex.EncodeToString(sum[:4])+".sock")
+	return filepath.Join(dir, "agentsterm-"+hex.EncodeToString(sum[:4])+".sock")
 }
+
+// SocketMax: a socket path this long or longer doesn't fit everywhere.
+const SocketMax = 100
 
 func Agents() string          { return filepath.Join(Data(), "agents.json") }
 func Config() string          { return filepath.Join(Data(), "config.json") }
@@ -99,9 +109,10 @@ func Projects() string        { return filepath.Join(Data(), "projects.json") } 
 func FeedImport() string      { return filepath.Join(Data(), "feed-import.json") }     // when the files above went onto the shared feed
 func MachineName() string     { return filepath.Join(Data(), "machine.json") }         // this machine's name, kept from the first start with the shared feed
 func PlacementTrust() string  { return filepath.Join(Data(), "placement-trust.json") } // the placement rules this machine trusts (never on the feed)
-func WebToken() string        { return filepath.Join(Data(), "web-session") }
-func CACert() string          { return filepath.Join(Data(), "ca.pem") }          // the deck's CA (public)
-func ServerCert() string      { return filepath.Join(Data(), "server-cert.pem") } // network listener, signed by the CA
+func WebToken() string        { return filepath.Join(Data(), "web-session") }          // the one shared dashboard secret of older versions: removed at start
+func WebSessions() string     { return filepath.Join(Data(), "web-sessions.json") }    // the dashboard's sessions, as hashes
+func CACert() string          { return filepath.Join(Data(), "ca.pem") }               // the deck's CA (public)
+func ServerCert() string      { return filepath.Join(Data(), "server-cert.pem") }      // network listener, signed by the CA
 func ServerKey() string       { return filepath.Join(Data(), "server-key.pem") }
 func Devices() string         { return filepath.Join(Data(), "devices.json") }      // paired devices
 func MCPTokens() string       { return filepath.Join(Data(), "mcp-tokens.json") }   // MCP tokens (hashes only)

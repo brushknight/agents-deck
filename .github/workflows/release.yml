@@ -297,28 +297,20 @@ jobs:
           go-version-file: backend/go.mod
           cache: false
       - name: agentctl.exe
-        id: cli
         working-directory: backend
         run: |
           mkdir -p ../build/windows ../dist
-          if ! CGO_ENABLED=0 go build -trimpath -ldflags "-s -w -X main.version=$VERSION" \
-              -o ../build/windows/agentctl.exe ./cmd/agentctl; then
-            if [ ! -d internal/infrastructure/service ]; then
-              echo "::warning::the backend doesn't build for Windows yet: no Windows files in this release"
-              echo "skip=true" >> "$GITHUB_OUTPUT"
-              exit 0
-            fi
-            exit 1
-          fi
+          CGO_ENABLED=0 go build -trimpath -ldflags "-s -w -X main.version=$VERSION" \
+            -o ../build/windows/agentctl.exe ./cmd/agentctl
           ../build/windows/agentctl.exe version
       - uses: subosito/flutter-action@v2
-        if: steps.cli.outputs.skip != 'true' && hashFiles('clients/macos/windows/CMakeLists.txt') != ''
+        if: hashFiles('clients/macos/windows/CMakeLists.txt') != ''
         with:
           flutter-version: ${{ env.FLUTTER_VERSION }}
           channel: stable
           cache: true
       - name: app
-        if: steps.cli.outputs.skip != 'true' && hashFiles('clients/macos/windows/CMakeLists.txt') != ''
+        if: hashFiles('clients/macos/windows/CMakeLists.txt') != ''
         working-directory: clients/macos
         run: |
           flutter pub get
@@ -329,17 +321,14 @@ jobs:
             break
           done
       - name: sign the executables (when WINDOWS_CERT_PFX is set)
-        if: steps.cli.outputs.skip != 'true'
         shell: pwsh
         run: |
           $files = Get-ChildItem build/windows -Recurse -Include *.exe,*.dll | ForEach-Object { $_.FullName }
           ./packaging/windows/sign.ps1 @files
       - name: agentctl zip
-        if: steps.cli.outputs.skip != 'true'
         shell: pwsh
         run: Compress-Archive -Path build/windows/agentctl.exe -DestinationPath "dist/agentctl_${env:VERSION}_windows_amd64.zip"
       - name: setup.exe
-        if: steps.cli.outputs.skip != 'true'
         shell: pwsh
         run: |
           $iscc = Get-Command iscc -ErrorAction SilentlyContinue
@@ -357,7 +346,6 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw "iscc failed" }
           ./packaging/windows/sign.ps1 "dist/agents-deck_${env:VERSION}_windows_amd64_setup.exe"
       - uses: actions/upload-artifact@v7
-        if: steps.cli.outputs.skip != 'true'
         with:
           name: windows
           path: dist/*
@@ -508,6 +496,18 @@ jobs:
           pattern: windows*
           path: dist
           merge-multiple: true
+      - name: no known vulnerabilities (govulncheck; a release never ships with one)
+        working-directory: backend
+        # Binary mode on agentctl built from this tag with this Go: CI only
+        # warns on a new advisory, the release stops here before anything is
+        # uploaded.
+        run: |
+          go install golang.org/x/vuln/cmd/govulncheck@v1.11.0
+          CGO_ENABLED=0 go build -trimpath -o "$RUNNER_TEMP/agentctl-vuln" ./cmd/agentctl
+          if ! "$(go env GOPATH)/bin/govulncheck" -mode=binary "$RUNNER_TEMP/agentctl-vuln"; then
+            echo "::error::govulncheck found known vulnerabilities in agentctl: bump the Go toolchain in backend/go.mod, then tag again"
+            exit 1
+          fi
       - name: checksums
         run: |
           cd dist
@@ -518,23 +518,20 @@ jobs:
         env:
           AGENTS_DECK_RELEASE_KEY: ${{ secrets.AGENTS_DECK_RELEASE_KEY }}
         run: |
+          # A release is never published unsigned or unchecked: each of these stops it.
           if [ -z "$AGENTS_DECK_RELEASE_KEY" ]; then
-            echo "::warning::no AGENTS_DECK_RELEASE_KEY secret: SHA256SUMS is not signed (the updater won't install this release)"
-            exit 0
+            echo "::error::no AGENTS_DECK_RELEASE_KEY secret: SHA256SUMS can't be signed, and the updater wouldn't install this release"
+            exit 1
+          fi
+          if [ ! -s backend/internal/infrastructure/update/release.pub ]; then
+            echo "::error::backend/internal/infrastructure/update/release.pub is missing or empty: the signature can't be checked, and agentctl from this release couldn't check updates"
+            exit 1
           fi
           (cd backend && CGO_ENABLED=0 go build -o "$RUNNER_TEMP/agentctl" ./cmd/agentctl)
-          if "$RUNNER_TEMP/agentctl" release-key 2>&1 | grep -q 'unknown command'; then
-            echo "::warning::this agentctl has no release-key command: SHA256SUMS is not signed"
-            exit 0
-          fi
           "$RUNNER_TEMP/agentctl" release-key sign dist/SHA256SUMS
           test -s dist/SHA256SUMS.sig
           # The key in the code must be the one that signed: else no copy could check it.
-          if [ -s backend/internal/infrastructure/update/release.pub ]; then
-            "$RUNNER_TEMP/agentctl" release-key verify dist/SHA256SUMS
-          else
-            echo "::warning::backend/internal/infrastructure/update/release.pub is empty: agentctl from this release can't check signatures"
-          fi
+          "$RUNNER_TEMP/agentctl" release-key verify dist/SHA256SUMS
       - name: release
         run: |
           if ! gh release view "$TAG" -R "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
