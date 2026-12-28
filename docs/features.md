@@ -42,7 +42,7 @@ Tap a tile for its card (in the browser, the agent's own page, with a box to sen
 |---|---|
 | **Menu bar** | A critter icon that turns orange when an agent needs you; the deck drops down in the top-right corner. Esc, the ‹ button or a click elsewhere hides it; right-click opens the web dashboard. **Pin** under the deck keeps it open above other windows, where you drag it. |
 | **System tray (Linux)** | The same app and critter icon in the system tray. A click opens the deck next to the icon; Esc or a click elsewhere hides it; the icon's menu has the deck, the web dashboard and Quit. Details in [clients/macos/README.md](../clients/macos/README.md#linux). |
-| **Browser** | `agentctl web` opens the app with a one-time login link. Home is the deck: the agents as tiles in pages of 16, what needs you and what is ready for you, and **Panel view**, the page as the 720×720 desk panel draws it, with the Needs you screen left of the first page (the mark at the left of the page buttons, or ←), as on the panel and in the menu bar app; an agent's pet view there takes the whole width. The rest of the sidebar is its settings ([The app in the browser](#the-app-in-the-browser)). |
+| **Browser** | `agentctl web` opens the app with a one-time login link; `agentctl web --end-sessions` logs every browser out. Home is the deck: the agents as tiles in pages of 16, what needs you and what is ready for you, and **Panel view**, the page as the 720×720 desk panel draws it, with the Needs you screen left of the first page (the mark at the left of the page buttons, or ←), as on the panel and in the menu bar app; an agent's pet view there takes the whole width. The rest of the sidebar is its settings ([The app in the browser](#the-app-in-the-browser)). |
 | **Wall panel** | A 4″ 720×720 touch panel ([Wall Panel](https://github.com/dotstartech/wall-panel): Raspberry Pi CM4, Flutter) talking to the daemon over Wi-Fi: TLS 1.3 with its own client certificate (`agentctl pair desk-panel --bundle -`). Cards close with an edge swipe. |
 | **Serial boards** | ESP32 boards on USB with Deck Link: see below. |
 | **Terminal** | `agentctl ls`, `sessions`, `resume`… Agent terminals are tmux sessions you attach to with `agentctl attach`, or jump to with **open in terminal**. |
@@ -97,6 +97,18 @@ terminal tab herdr is open in; **interrupt** presses Esc in the pane; **hide** t
 deck until its state changes. The daemon talks to herdr through its socket API only
 (`session.snapshot`, `pane.read`, `pane.send_text`, `pane.send_keys`, `pane.process_info`,
 `agent.focus`). `config.json`: `"herdr": false` turns it off.
+
+**Machines you added to herdr.** With `"herdrMachines": true` in `config.json` (off by default), the
+agents on the machines you added to herdr (`herdr machine add`) show on the deck too, with that
+machine's name after their title (`review · Build machine`). Prompts, answers and interrupts go
+through herdr's own SSH: the deck runs your herdr command, `herdr --machine <id> …`, and opens no
+connection of its own. Each enabled machine is read every 5 seconds; one that doesn't answer is tried
+again after 30 seconds, and its agents stay on the deck for 30 seconds after its last good read.
+**open in herdr** marks the agent seen there but brings up no tab on this computer, and their tokens
+and cost aren't shown (the transcript is on the other machine). Anyone who may prompt agents on this
+deck (its other machines, boards, MCP tokens) can then prompt these too, which is why it is opt-in.
+Other machines of your deck see them as this machine's agents. `agentctl doctor` prints a
+`herdr machine` line for each, from the deck's last read. A test deck never reads them.
 
 ### cmux
 
@@ -284,7 +296,7 @@ schedule` goes back to the schedule.
 ## Agent terminals
 
 - **Focus.** iTerm's local API selects the agent's tab and pane, then iTerm's `StealFocus` escape brings the window forward, including a hidden hotkey window. `agentctl set term tmux` switches your last-used tab to the agent instead; `window` only raises its window.
-- **Mouse.** tmux mouse mode is on, so the wheel scrolls the agent's history. A drag selection stays highlighted and goes to the clipboard; double-click selects a word, path or URL, triple-click a line; typing afterwards goes to the agent. A click on a link opens it (http, https and file links only). `agentctl set mouse native` hands the mouse to iTerm instead.
+- **Mouse.** tmux mouse mode is on, so the wheel scrolls the agent's history. A drag selection stays highlighted and goes to the clipboard; double-click selects a word, path or URL, triple-click a line; typing afterwards goes to the agent. A click on an http or https link opens it in the browser. A click on a file link shows the file in Finder and never opens it, so a script or an app in a repository can't start from a click. Other links do nothing. `agentctl set mouse native` hands the mouse to iTerm instead.
 - **Tab names** follow the name Claude Code gives the session.
 - **Header.** Each agent terminal has a band at the top: the agent's critter (Claude Code's logo, in quarter blocks) in its hat, its name, status and how long it has been in it, folder, branch, model and effort, the context bar, tokens, cost and turns, what it is doing or asking, and its subagents. `agentctl set header off` removes it.
 - **After an iTerm crash** the agents keep running in tmux; `agentctl reopen` opens a tab for each one again.
@@ -447,7 +459,9 @@ tile's status badge, and its corners are always full, even curves. Drag a tile a
 ## The app in the browser
 
 `http://127.0.0.1:7340/` on this computer (`agentctl web` opens it with a one-time login link), and the
-tray app's Settings window, which shows the same app. It never listens on the network. A sidebar on the
+tray app's Settings window, which shows the same app. It never listens on the network. A login lasts
+until 7 days pass without use, 30 days at most, and belongs to the browser that opened the link;
+`agentctl web --end-sessions` logs every browser out. A sidebar on the
 left lists the pages in three groups, with counts for what waits for you; the button at its top folds it
 to icons (the browser remembers which). Everything on it is also a command.
 
@@ -567,6 +581,11 @@ agents:
 
 The round boards and the 1.47" board don't show machines yet.
 
+**Viewing** (at the top of the menu, once the workspace has another machine) shows another machine's
+deck in this browser: its agents, tools, boards, settings and updates, read-only, after that machine's
+view password. It asks every time and keeps the password nowhere. See
+[machines.md](machines.md#let-other-machines-view-this-one).
+
 **Machines** (in the menu under Hardware, where this machine can be in a workspace) lists the machines
 with their version, agents, accounts and how fast they answer. **Invite a machine** makes a one-time code (a new one cancels the one before it)
 and the line to run on the new machine. **Join a workspace** checks the other machine as you type its
@@ -579,6 +598,12 @@ the other machine can't be reached, the check says why from your side ("nothing 
 attic.lan:7341: is agents deck running there, and is port 7341 open?"). Under a machine's row the page
 shows what this machine saw about its CA: it came back with another CA, it was offered with two CAs, or
 a record naming another CA was refused, each with the command that settles it.
+Every other machine's row offers **Remove**, like `agentctl machines remove`. The first press says under
+the row what happens: the machine is cut off at once, its agents leave this deck (they keep running
+there), every other machine is told, and it can come back only with a new join code. A second press
+within 10 seconds removes it. A machine out of reach can be removed too: it learns it was removed when
+it is next seen. Remove goes once ("Removing…"); when it can't, the row says why (only an admin can, or
+another machine removed it first).
 
 ## Settings
 

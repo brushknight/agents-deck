@@ -163,7 +163,7 @@ export function AgentsPage({ el }) {
       const day = await queries.projectToday(id);
       if (ui.today?.id === id) ui.today = { id, day };
     } catch (e) {
-      if (ui.today?.id === id) ui.today = { id, day: ui.today.day, err: e.message };
+      if (ui.today?.id === id && e.status !== queries.STALE_VIEW) ui.today = { id, day: ui.today.day, err: e.message };
     }
   }
 

@@ -75,6 +75,8 @@ type Deps struct {
 	Session func(id string) (sessionID string, sim bool, ok bool)
 	// LoginCode is a new one-time code for the dashboard's login link.
 	LoginCode func() string
+	// EndWebSessions ends every dashboard session, and says how many.
+	EndWebSessions func() (int, error)
 }
 
 // Mount puts the /local routes on mux. Telegram, config edits and the Deck

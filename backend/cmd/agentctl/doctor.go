@@ -73,6 +73,12 @@ type doctorEnv struct {
 	// workspaceProblems: how the workspace can be stuck (workspaceProblems
 	// in GET /admin/v1/system).
 	workspaceProblems func() []hostcheck.Problem
+	// herdrMachines: the herdr machines the service reads (herdrMachines
+	// in GET /admin/v1/system).
+	herdrMachines func() []hostcheck.HerdrMachine
+	// removed: who removed this machine and when, as agentctl machines
+	// says it (GET /local/machines "removed"); "" when it wasn't.
+	removed func() string
 }
 
 func doctor(args []string) error {
@@ -160,6 +166,26 @@ func doctor(args []string) error {
 			}
 			return r.WorkspaceProblems
 		},
+		herdrMachines: func() []hostcheck.HerdrMachine {
+			var r struct {
+				HerdrMachines []diagsvc.HerdrMachine `json:"herdrMachines"`
+			}
+			if callTimeout("GET", "/admin/v1/system", nil, &r, 3*time.Second) != nil {
+				return nil
+			}
+			var out []hostcheck.HerdrMachine
+			for _, x := range r.HerdrMachines {
+				out = append(out, hostcheck.HerdrMachine(x))
+			}
+			return out
+		},
+		removed: func() string {
+			var r machinesReply
+			if callTimeout("GET", "/local/machines", nil, &r, 3*time.Second) != nil || r.Removed == nil {
+				return ""
+			}
+			return diagsvc.RemovedLine(r.Removed.By, r.Removed.At, time.Now())
+		},
 		login: m.Registration(), cfg: loadConfig(), separate: paths.Separate(),
 	}
 	if sd, ok := m.(*service.Systemd); ok {
@@ -184,7 +210,7 @@ func doctorChecks(e doctorEnv) []check {
 			Problem: e.cfg.problem()},
 		Separate: e.separate, TestKeys: paths.TestDeckKeys(), AwayWord: node.AwayWord, TmuxProblem: e.tmuxProblem,
 		ClockProblem: e.clockProblem, FeedProblem: e.feedProblem, FolderProblem: e.folderProblem,
-		WorkspaceProblems: e.workspaceProblems,
+		WorkspaceProblems: e.workspaceProblems, HerdrMachines: e.herdrMachines, Removed: e.removed,
 	}
 	if e.machines != nil {
 		host.Machines = func() []hostcheck.Machine {

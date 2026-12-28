@@ -12,6 +12,8 @@
 //   counts   { home, boards, updates }, each { n, label }; 0 hides the count
 //   foot     { text, bad }: the service's line
 //   folded   true when the menu is an icon rail (the fold button's words)
+//   switcher the "Viewing" switcher (organisms/ViewSwitcher.js) in its
+//            slot under the logo, or null: a deck of one machine has none
 //   shown    { page: true or false }: a page in the menu only some decks
 //            have (Machines: only where this machine can be in a workspace)
 
@@ -29,6 +31,11 @@ export function Sidebar({ el, logo, onFold }) {
   }
 
   function update(props = {}) {
+    if ('switcher' in props) {
+      const slot = $('#vsw');
+      slot.hidden = !props.switcher;
+      slot.replaceChildren(...(props.switcher ? [props.switcher] : []));
+    }
     if ('folded' in props) {
       fold.setAttribute('aria-expanded', props.folded ? 'false' : 'true');
       fold.setAttribute('aria-label', props.folded ? 'Expand the sidebar' : 'Collapse the sidebar');

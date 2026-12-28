@@ -142,6 +142,7 @@ func (m *Manager) Remove(ctx context.Context, name string) (told bool, err error
 		}
 	}
 	m.dropNode(name)
+	m.holdIntroducedBy(name)
 	return told, nil
 }
 
@@ -155,6 +156,7 @@ func (m *Manager) Leave(ctx context.Context) (names []string, err error) {
 	if len(list) == 0 {
 		m.clearMembers()
 		m.clearIntros()
+		m.clearRemovedBy()
 		return nil, nil
 	}
 	r, err := m.removal(m.Name, m.CA.Fingerprint())
@@ -240,6 +242,7 @@ func (m *Manager) applyRemovals(ctx context.Context) {
 		}
 		return
 	}
+	m.heldAgain()
 	for _, r := range others {
 		if !m.stillRemoved(r) {
 			continue // replaced since the list was read: a fresh join's record, taken in meanwhile
@@ -247,6 +250,7 @@ func (m *Manager) applyRemovals(ctx context.Context) {
 		x, ok := m.Get(r.Name)
 		if !ok {
 			m.dropNode(r.Name) // a join that never finished
+			m.holdIntroducedBy(r.Name)
 			continue
 		}
 		why := "removed from the workspace by " + r.AddedBy
@@ -258,6 +262,7 @@ func (m *Manager) applyRemovals(ctx context.Context) {
 			continue // replaced during the tell (up to tellTimeout)
 		}
 		if forgot, _ := m.forgetRemoved(r, why); forgot {
+			m.holdIntroducedBy(r.Name)
 			m.wakeAll() // the members hear sooner
 		}
 	}
@@ -279,7 +284,7 @@ func (m *Manager) removedHere(ctx context.Context, r workspace.Member) (names []
 	if r.AddedBy == m.Name {
 		why, reason = "left the workspace", feed.ResetLeft
 	}
-	m.beginLeaving(list)
+	m.beginLeaving(list, r)
 	for i, x := range list {
 		if i == 1 && m.stopAt("first forgotten") {
 			return names, nil
@@ -503,19 +508,33 @@ const leftFile = "left.json"
 // is the shared feed's copy the leaving's reset made ("" before it): a
 // feed still on that copy isn't emptied again, any other (one restored
 // from a backup too) is.
+//
+// RemovedBy and RemovedAt: the machine that removed this one and when, from
+// the removal record this machine took (checked like every record: signed
+// by a machine with admin scope here); empty when it left by itself. Gone
+// with left.json when it joins a workspace again.
 type leftState struct {
-	CAs     []string `json:"cas"`
-	Leaving bool     `json:"leaving,omitempty"`
-	Reset   string   `json:"reset,omitempty"`
+	CAs       []string  `json:"cas"`
+	Leaving   bool      `json:"leaving,omitempty"`
+	Reset     string    `json:"reset,omitempty"`
+	RemovedBy string    `json:"removedBy,omitempty"`
+	RemovedAt time.Time `json:"removedAt,omitzero"`
 }
 
 // beginLeaving notes the CAs of the machines this machine is leaving, and
-// that it is leaving, before any of the work. A leaving that began already
-// keeps what it did.
-func (m *Manager) beginLeaving(list []Machine) {
+// that it is leaving, before any of the work, with who removed it and when
+// (r, its own removal; none when it left by itself). A leaving that began
+// already keeps what it did.
+func (m *Manager) beginLeaving(list []Machine, r workspace.Member) {
 	m.wmu.Lock()
 	defer m.wmu.Unlock()
 	st := m.loadLeft()
+	if r.AddedBy != "" && r.AddedBy != m.Name && st.RemovedBy == "" {
+		st.RemovedBy, st.RemovedAt = r.AddedBy, m.clock().UTC()
+		if r.Added.Wall > 0 {
+			st.RemovedAt = time.UnixMilli(r.Added.Wall).UTC()
+		}
+	}
 	for _, x := range list {
 		if x.CAFingerprint != "" && !slices.Contains(st.CAs, x.CAFingerprint) {
 			st.CAs = append(st.CAs, x.CAFingerprint)
@@ -536,6 +555,31 @@ func (m *Manager) doneLeaving() {
 	defer m.wmu.Unlock()
 	st := m.loadLeft()
 	st.Leaving, st.Reset = false, ""
+	m.saveLeft(st)
+}
+
+// RemovedBy is the machine that removed this one from its workspace, and
+// when ("" when it wasn't removed, left by itself, or joined a workspace
+// since). It comes only from a removal record this machine took, never
+// from a machine's word alone.
+func (m *Manager) RemovedBy() (by string, at time.Time) {
+	m.wmu.Lock()
+	defer m.wmu.Unlock()
+	st := m.loadLeft()
+	return st.RemovedBy, st.RemovedAt
+}
+
+// clearRemovedBy forgets who removed this machine (leave on a machine
+// linked with none): left.json keeps the rest, to answer the machines it
+// left.
+func (m *Manager) clearRemovedBy() {
+	m.wmu.Lock()
+	defer m.wmu.Unlock()
+	st := m.loadLeft()
+	if st.RemovedBy == "" {
+		return
+	}
+	st.RemovedBy, st.RemovedAt = "", time.Time{}
 	m.saveLeft(st)
 }
 

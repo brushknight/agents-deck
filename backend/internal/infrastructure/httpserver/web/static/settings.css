@@ -1504,6 +1504,11 @@ button.tgslot:hover { border-color: var(--edge); color: var(--ink); }
 /* a note under a machine's row (its CA came back changed, two CAs offered, a refused record): the words, then the command that settles it */
 .mnnote { display: flex; flex-direction: column; gap: 6px; margin-top: 6px; padding-left: 10px; border-left: 3px solid var(--orange); }
 .mnnote .term.inl { white-space: normal; overflow-wrap: anywhere; }
+/* Remove's note under a row: red while it waits for the second press or says why it didn't remove. */
+.mnnote.bad { border-left-color: var(--bad); }
+.mnnote .mnttl { color: var(--ink); font-weight: 600; }
+.mnnote.bad .mnttl { color: var(--bad); }
+.mnwhat { margin: 0; padding-left: 18px; color: var(--text); }
 .mnban .mono.sub { font-size: 12px; line-height: 17px; color: var(--soft); }
 .mnico { background: var(--ground); }
 .mncode { display: block; font-size: 20px; line-height: 28px; letter-spacing: 0.08em; color: var(--ink); margin: 6px 0 2px; overflow-wrap: anywhere; }
@@ -1512,3 +1517,54 @@ button.tgslot:hover { border-color: var(--edge); color: var(--ink); }
 .mnacts { padding: 4px 16px 16px; }
 .pjel { display: flex; flex-direction: column; gap: 2px; margin-top: 4px; }
 .pjelm { display: inline-flex; align-items: center; gap: 2px; }
+
+/* Viewing another machine (organisms/ViewSwitcher.js, ViewBanner.js, ViewPasswordCard.js, molecules/ViewPrompt.js). */
+.vsw { margin: 10px 16px 0; }
+.vsw .vswin { display: flex; flex-direction: column; gap: 6px; }
+.vsw .lbl { font: 500 11px/1 var(--f-mono); letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
+.vsw button.pick { display: flex; align-items: center; gap: 10px; height: 48px; padding: 0 10px; background: var(--block); border: 1px solid var(--edge); color: var(--ink); font: 500 13px/1 var(--f-mono); cursor: pointer; text-align: left; width: 100%; border-radius: 0; }
+.vsw button.pick:hover { border-color: var(--ink); }
+.vsw button.pick .nm { flex: 1; display: flex; flex-direction: column; gap: 3px; overflow: hidden; white-space: nowrap; }
+.vsw button.pick .nt { color: var(--muted); font-size: 11px; white-space: nowrap; }
+.vsw button.pick.away { border-color: var(--orange); }
+.vsw button.pick.away .nt { color: var(--orange2); }
+.vsw button.pick .car { color: var(--muted); display: inline-flex; }
+.folded .vsw, .panelmode .vsw { display: none; }
+.vmenuat { position: fixed; left: 16px; top: 130px; z-index: 45; }
+.vmenu { width: 340px; max-width: calc(100vw - 32px); background: var(--panel); border: 1px solid var(--edge); box-shadow: 4px 4px 0 var(--term); display: flex; flex-direction: column; }
+.vmenu .opt { display: flex; align-items: center; gap: 10px; min-height: 0; padding: 10px 12px; border: 0; border-bottom: 1px solid var(--line); background: none; color: var(--ink); text-align: left; font: 14px/1.4 var(--f-text); cursor: pointer; }
+.vmenu .opt:hover:not(:disabled) { background: var(--hover); }
+.vmenu .opt.on { background: var(--raised); }
+.vmenu .opt:disabled { cursor: default; opacity: 1; }
+.vmenu .opt:disabled .grow { opacity: .55; }
+.vmenu .opt .grow { display: flex; flex-direction: column; flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.vmenu .opt .sub { color: var(--muted); font-size: 12px; }
+.vmenu .opt .ck { color: var(--orange); font-family: var(--f-mono); }
+.vmenu .opt .vst { margin-left: auto; flex: none; font: 500 10px/1 var(--f-mono); letter-spacing: .06em; text-transform: uppercase; color: var(--muted); border: 1px solid var(--edge); padding: 4px 6px; white-space: nowrap; }
+.vmenu .opt .vst.bad { color: var(--bad); border-color: rgba(242, 118, 107, 0.5); }
+.vmenu .opt .vlock { margin-left: auto; flex: none; color: var(--muted); display: inline-flex; }
+.vmenu .vhint { display: flex; flex-direction: column; gap: 8px; padding: 10px 12px 12px 35px; border-bottom: 1px solid var(--line); background: var(--term); color: var(--text); font-size: 12px; line-height: 1.5; }
+.vmenu .vhint .term.inl { white-space: normal; overflow-wrap: anywhere; }
+.vmenu .foot2 { padding: 10px 12px; color: var(--muted); font-size: 12px; line-height: 1.5; border-top: 1px solid var(--rule); }
+.vbanners { display: flex; flex-direction: column; }
+.vbanner { display: flex; align-items: center; gap: 14px; margin: 16px 40px 0 32px; padding: 10px 16px; background: var(--term); border: 1px solid var(--edge); color: var(--ink); font: 500 12px/1.5 var(--f-mono); }
+.vbanner .vtx { flex: 1; display: block; min-width: 0; overflow-wrap: anywhere; }
+.vbanner .btn { flex: none; width: 108px; }
+.vbanner.m { border-color: var(--mc); }
+.vbanner.m b { color: var(--mc); }
+.vbanner .vwhy { color: var(--muted); }
+.vbanner.grey { color: var(--text); }
+.vbanner.grey b { color: var(--ink); }
+.stale .grid4, .stale .deckside, .stale .blk { opacity: .55; }
+.vro .tile.free { opacity: .45; pointer-events: none; }
+.vscrim { position: fixed; inset: 0; z-index: 50; display: grid; place-items: center; background: rgba(10, 10, 10, 0.72); padding: 16px; }
+.vdlg { width: 440px; max-width: 100%; background: var(--block); border: 1px solid var(--rule); box-shadow: 6px 6px 0 var(--term); padding: 24px; display: flex; flex-direction: column; gap: 16px; }
+.vdlg .vh { display: flex; align-items: center; gap: 12px; }
+.vdlg h2 { font-family: var(--f-serif); font-size: 32px; line-height: 1; overflow-wrap: anywhere; }
+.vdlg .sub { color: var(--muted); font: 500 12px/1.5 var(--f-mono); }
+.verr { font: 500 12px/1.5 var(--f-mono); color: var(--bad); }
+.vdlg .actions .btn.vb { width: 120px; height: 40px; }
+.row.fixr .txt.err { color: var(--bad); }
+/* on this machine's row once another machine removed it: who and when, in red */
+.mnnote.gone { border-left-color: var(--bad); }
+.mnnote .mnremovedttl { color: var(--bad); font-weight: 600; }

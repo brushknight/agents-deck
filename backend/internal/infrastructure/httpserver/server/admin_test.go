@@ -1,7 +1,9 @@
 package server
 
 import (
+	"encoding/json"
 	"net/http"
+	"net/url"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -99,7 +101,7 @@ func TestFirmwareFileNotOnNetwork(t *testing.T) {
 	// On this computer it does, behind the dashboard's session and Origin.
 	web := s.LocalHandler()
 	for _, p := range fileCalls {
-		hdr := map[string]string{"Cookie": httpserver.SessionCookie + "=websession", "Content-Type": "application/octet-stream"}
+		hdr := map[string]string{"Cookie": webCookie, "Content-Type": "application/octet-stream"}
 		if c := do(web, "POST", p, img, hdr).Code; c != 403 {
 			t.Errorf("%s without the dashboard's Origin: %d", p, c)
 		}
@@ -127,7 +129,7 @@ func TestAdminOnSocketAndDashboard(t *testing.T) {
 	if c := do(web, "GET", "/admin/v1/system", "", nil).Code; c != 401 {
 		t.Errorf("dashboard without a session: %d", c)
 	}
-	cookie := map[string]string{"Cookie": httpserver.SessionCookie + "=websession"}
+	cookie := map[string]string{"Cookie": webCookie}
 	if c := do(web, "GET", "/admin/v1/system", "", cookie).Code; c != 200 {
 		t.Errorf("dashboard with the session: %d", c)
 	}
@@ -138,7 +140,7 @@ func TestAdminOnSocketAndDashboard(t *testing.T) {
 	if c := do(web, "PATCH", "/admin/v1/settings", "{}", cookie).Code; c != 200 {
 		t.Errorf("a write from the dashboard: %d", c)
 	}
-	if c := do(web, "GET", "/admin/v1/system", "", map[string]string{"Host": "attacker.example", "Cookie": httpserver.SessionCookie + "=websession"}).Code; c != http.StatusMisdirectedRequest {
+	if c := do(web, "GET", "/admin/v1/system", "", map[string]string{"Host": "attacker.example", "Cookie": webCookie}).Code; c != http.StatusMisdirectedRequest {
 		t.Errorf("another host name (DNS rebinding): %d", c)
 	}
 	if len(probe.calls) != 3 {
@@ -146,7 +148,7 @@ func TestAdminOnSocketAndDashboard(t *testing.T) {
 	}
 	// Without a management API: a plain 404 behind the session.
 	s.Admin = nil
-	if c := do(s.LocalHandler(), "GET", "/admin/v1/system", "", map[string]string{"Cookie": httpserver.SessionCookie + "=websession"}).Code; c != 404 {
+	if c := do(s.LocalHandler(), "GET", "/admin/v1/system", "", map[string]string{"Cookie": webCookie}).Code; c != 404 {
 		t.Errorf("no admin: %d", c)
 	}
 }
@@ -187,17 +189,21 @@ func TestLoginNext(t *testing.T) {
 		"%2F%5Cevil.example":    "/",
 		"":                      "/",
 	} {
-		code := handlersOf(s).logins.Issue()
-		w := do(web, "GET", "/login?code="+code+"&next="+next, "", nil)
-		if w.Code != http.StatusSeeOther || w.Header().Get("Location") != want {
-			t.Errorf("next=%s: %d %q, want %q", next, w.Code, w.Header().Get("Location"), want)
+		raw, _ := url.QueryUnescape(next)
+		body, _ := json.Marshal(map[string]string{"code": handlersOf(s).logins.Issue(), "next": raw})
+		w := do(web, "POST", "/session", string(body), map[string]string{"Origin": "http://127.0.0.1:7340"})
+		var ans struct{ Next string }
+		if w.Code != http.StatusOK || json.Unmarshal(w.Body.Bytes(), &ans) != nil || ans.Next != want {
+			t.Errorf("next=%s: %d %q, want %q", next, w.Code, ans.Next, want)
 		}
-		if !strings.Contains(w.Header().Get("Set-Cookie"), httpserver.SessionCookie) {
+		if !strings.Contains(w.Header().Get("Set-Cookie"), httpserver.SessionCookie("127.0.0.1:7340")) {
 			t.Errorf("next=%s: no session cookie", next)
 		}
 	}
-	if c := do(web, "GET", "/login?code=used&next=%2Fsettings", "", nil).Code; c != 401 {
-		t.Errorf("a wrong code: %d", c)
+	// A wrong code starts nothing, and still says where the page goes: only ever on the dashboard.
+	w := do(web, "POST", "/session", `{"code":"used","next":"//evil.example"}`, map[string]string{"Origin": "http://127.0.0.1:7340"})
+	if w.Code != 401 || !strings.Contains(w.Body.String(), `"next":"/"`) || w.Header().Get("Set-Cookie") != "" {
+		t.Errorf("a wrong code: %d %s", w.Code, w.Body)
 	}
 }
 

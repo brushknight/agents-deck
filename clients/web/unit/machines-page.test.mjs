@@ -150,3 +150,143 @@ test('the notes on a machine\'s CA show under its row, with the command', () => 
   assert.match(all, /12 ms/);
   assert.doesNotMatch(all, /under 1 ms/);
 });
+
+test('the view password: a wrong current one keeps the fields open and says why; the right one changes it; Turn off asks for it too', async () => {
+  const el = new El('div');
+  const page = MachinesPage({ el });
+  const machines = { enabled: true, name: 'studio', color: 1, machines: [{ name: 'garage', color: 2, reachable: true }], words: { away: 'out of reach' }, viewPassword: { set: true, since: '2026-12-12T09:00:00Z' } };
+  const toasts = [];
+  const sent = [];
+  let answer = () => ({ status: 200, body: { set: true } });
+  const fetchWas = globalThis.fetch;
+  globalThis.fetch = async (url, o) => {
+    sent.push(`${String(url)} ${o?.body || ''}`);
+    const a = answer();
+    return new Response(JSON.stringify(a.body), { status: a.status, headers: { 'Content-Type': 'application/json' } });
+  };
+  const props = {
+    arg: '', machines, settings: {}, system: { platform: 'darwin/arm64' }, agents: [], views: { views: [], locked: [] }, viewing: false,
+    busy: async (b, fn) => fn(), toast: (m) => toasts.push(m), copy: () => {}, patch: () => {}, reload: async () => {}, go: () => {},
+    viewsChanged: async () => {}, redraw: (force) => page.update({ ...props, force }),
+  };
+  const byKey = (k) => find(el, (x) => x.attrs['data-k'] === k);
+  const fill = (values) => { for (const [k, v] of Object.entries(values)) byKey(k).value = v; };
+  const press = async (k) => { const b = byKey(k); b.on.click({ currentTarget: b }); await tick(10); };
+  try {
+    page.update({ ...props, force: true });
+    await press('vp-change');
+    fill({ vp0: 'not the current one', vp1: 'a new view password', vp2: 'a new view password' });
+    answer = () => ({ status: 403, body: { error: 'wrong current password' } });
+    await press('vp-on');
+    assert.deepEqual(sent, ['/admin/v1/machines/view-password {"password":"a new view password","current":"not the current one"}']);
+    assert.match(texts(el), /wrong current password/);
+    assert.ok(byKey('vp0'), 'the fields stay open');
+    assert.equal(byKey('vp0').value || '', '', 'and empty');
+    assert.deepEqual(toasts, []);
+    assert.ok(!texts(el).includes('a new view password') && !texts(el).includes('not the current one'), 'no password is written on the page');
+
+    fill({ vp0: 'the current password', vp1: 'a new view password', vp2: 'a new view password' });
+    answer = () => ({ status: 200, body: { set: true } });
+    await press('vp-on');
+    assert.equal(sent[1], '/admin/v1/machines/view-password {"password":"a new view password","current":"the current password"}');
+    assert.deepEqual(toasts, ['The view password changed']);
+    assert.equal(byKey('vp0'), undefined, 'the fields close');
+
+    // Forgot it: a reset sends no current one.
+    await press('vp-change');
+    await press('vp-forgot');
+    fill({ vp1: 'another view password', vp2: 'another view password' });
+    await press('vp-on');
+    assert.equal(sent[2], '/admin/v1/machines/view-password/reset {"password":"another view password"}');
+    assert.equal(toasts[1], 'The view password was reset');
+
+    // Turn off: the current one, and a file the service can't read (409) is said too.
+    await press('vp-off');
+    fill({ vp0: 'the current password' });
+    answer = () => ({ status: 409, body: { error: 'the view password can\'t be read' } });
+    await press('vp-on');
+    assert.equal(sent[3], '/admin/v1/machines/view-password/clear {"current":"the current password"}');
+    assert.match(texts(el), /the view password can't be read/);
+    fill({ vp0: 'the current password' });
+    answer = () => ({ status: 200, body: { set: false } });
+    await press('vp-on');
+    assert.equal(toasts[2], 'Viewing is off');
+    assert.equal(sent.length, 5);
+  } finally { globalThis.fetch = fetchWas; }
+});
+
+test('the view password: a failure of any kind is never reported as done, with a busy that catches errors like the page\'s own', async () => {
+  const machines = { enabled: true, name: 'studio', color: 1, machines: [{ name: 'garage', color: 2, reachable: true }], words: { away: 'out of reach' }, viewPassword: { set: true, since: '2026-12-12T09:00:00Z' } };
+  const fetchWas = globalThis.fetch;
+  // pages/shell.js busy(): an error becomes a toast, but a 401; the ok message only after the action.
+  const mount = () => {
+    const el = new El('div');
+    const page = MachinesPage({ el });
+    const toasts = [];
+    const busy = async (btn, fn, okMsg) => { try { const r = await fn(); if (okMsg) toasts.push(okMsg); return r; } catch (e) { if (e.status !== 401) toasts.push(`error: ${e.message}`); return undefined; } };
+    const props = {
+      arg: '', machines, settings: {}, system: { platform: 'darwin/arm64' }, agents: [], views: { views: [], locked: [] }, viewing: false,
+      busy, toast: (m) => toasts.push(m), copy: () => {}, patch: () => {}, reload: async () => {}, go: () => {},
+      viewsChanged: async () => {}, redraw: (force) => page.update({ ...props, force }),
+    };
+    const byKey = (k) => find(el, (x) => x.attrs['data-k'] === k);
+    const press = async (k) => { const b = byKey(k); b.on.click({ currentTarget: b }); await tick(10); };
+    page.update({ ...props, force: true });
+    return { el, toasts, byKey, press };
+  };
+  const answers = {
+    500: () => new Response(JSON.stringify({ error: 'the view password couldn\'t be cleared: disk full' }), { status: 500, headers: { 'Content-Type': 'application/json' } }),
+    502: () => new Response('bad gateway', { status: 502 }),
+    0: () => { throw new TypeError('fetch failed'); },
+    401: () => new Response(JSON.stringify({ error: 'sign in again' }), { status: 401, headers: { 'Content-Type': 'application/json' } }),
+  };
+  const forms = [
+    ['vp-off', { vp0: 'the current password' }, 'Viewing is off'],
+    ['vp-change', { vp0: 'the current password', vp1: 'a new view password', vp2: 'a new view password' }, 'The view password changed'],
+  ];
+  try {
+    for (const [status, answer] of Object.entries(answers)) {
+      for (const [open, values, done] of forms) {
+        const { el, toasts, byKey, press } = mount();
+        globalThis.fetch = async () => answer();
+        await press(open);
+        for (const [k, v] of Object.entries(values)) byKey(k).value = v;
+        await press('vp-on');
+        const what = `${open} answered ${status}`;
+        assert.deepEqual(toasts.filter((t) => !t.startsWith('error:')), [], `${what}: reported as done`);
+        assert.ok(!toasts.includes(done), what);
+        assert.ok(byKey('vp0'), `${what}: the fields closed`);
+        assert.equal(byKey('vp0').value || '', '', `${what}: the field kept what was typed`);
+        if (status === '500') assert.match(texts(el), /disk full/, 'why it failed is said under the fields');
+        if (status !== '401') assert.equal(toasts.length, 0, `${what}: said once, under the fields, not also in a toast`);
+      }
+    }
+    // The reset too.
+    const { toasts, byKey, press } = mount();
+    globalThis.fetch = async () => answers[500]();
+    await press('vp-change'); await press('vp-forgot');
+    byKey('vp1').value = 'another view password'; byKey('vp2').value = 'another view password';
+    await press('vp-on');
+    assert.deepEqual(toasts, []);
+    assert.ok(byKey('vp1'));
+  } finally { globalThis.fetch = fetchWas; }
+});
+
+test('a machine another one removed says who and when on its own row, until it is in a workspace again', () => {
+  const el = new El('div');
+  const page = MachinesPage({ el });
+  const at = new Date(); at.setHours(14, 2, 0, 0);
+  const machines = { enabled: true, name: 'garage', color: 2, machines: [], members: [], words: { away: 'out of reach' }, removed: { by: 'attic', at: at.toISOString() } };
+  const props = { arg: '', machines, settings: {}, system: {}, agents: [], busy: async (b, fn) => fn(), toast: () => {}, copy: () => {}, patch: () => {}, reload: async () => {}, go: () => {}, redraw: () => {} };
+  page.update({ ...props, force: true });
+  const note = find(el, (x) => x.attrs['data-k'] === 'mn-removed');
+  assert.ok(note, 'no note on this machine\'s row');
+  assert.match(texts(note), /Removed from the workspace/);
+  assert.match(texts(note), /attic removed this machine at 14:02\. Its agents here keep running\. To come back, ask a machine in the workspace for a new join code\./);
+  assert.ok(find(el, (x) => x.attrs['data-k'] === 'mn-join-link'), 'Join a workspace is still offered');
+
+  page.update({ ...props, machines: { ...machines, removed: undefined }, force: true });
+  assert.equal(find(el, (x) => x.attrs['data-k'] === 'mn-removed'), undefined, 'a note without a removal');
+  page.update({ ...props, machines: { ...machines, machines: [{ name: 'attic', color: 1, reachable: true }] }, force: true });
+  assert.equal(find(el, (x) => x.attrs['data-k'] === 'mn-removed'), undefined, 'a note once linked again');
+});

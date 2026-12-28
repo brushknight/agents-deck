@@ -41,6 +41,9 @@ func (x statusFacts) Status() deckfacts.Status {
 	if a.TmuxQuiet != nil {
 		st.TmuxQuiet = a.TmuxQuiet()
 	}
+	if a.HerdrMachines != nil {
+		st.HerdrMachines = a.HerdrMachines()
+	}
 	if a.Clocks != nil {
 		st.Clocks = a.Clocks()
 	}

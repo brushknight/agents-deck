@@ -60,6 +60,13 @@ func NewAdminModule(d AdminDeps) *AdminModule {
 	adm.ConfigProblem = d.ConfigProblem
 	if dm, ok := d.Ctl.(*daemon.Daemon); ok {
 		adm.TmuxQuiet = dm.TmuxQuiet // how long tmux hasn't answered, for the status line
+		adm.HerdrMachines = func() []deckfacts.HerdrMachine {
+			var out []deckfacts.HerdrMachine
+			for _, m := range dm.HerdrMachines() {
+				out = append(out, deckfacts.HerdrMachine(m))
+			}
+			return out
+		}
 	}
 	if srv := d.Server; srv != nil {
 		adm.Clocks = func() deckfacts.ClockFacts { // the node manager comes later, with the CA

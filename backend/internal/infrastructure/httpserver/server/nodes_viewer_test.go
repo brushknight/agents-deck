@@ -428,11 +428,11 @@ func TestALocalProcessCanReadThroughAnOpenViewAndTheDocsSaySo(t *testing.T) {
 		t.Fatal(err)
 	}
 	s := studio.s
-	s.LocalAddr, s.WebSession = "127.0.0.1:7340", "websession"
+	s.LocalAddr, s.WebSessions = "127.0.0.1:7340", httpserver.SessionsWith("websession", webKey)
 	s.Admin = (&admin.Admin{Version: "0.9.0", Caller: Checked, Views: func() admin.Viewer { return s.Node }}).Handler()
 	unix, web := s.UnixHandler(nil), s.LocalHandler()
 
-	owner := map[string]string{"Cookie": httpserver.SessionCookie + "=websession", "Origin": "http://127.0.0.1:7340"}
+	owner := map[string]string{"Cookie": webCookie, "Origin": "http://127.0.0.1:7340"}
 	if w := do(web, "POST", "/admin/v1/machines/garage/view", `{"password":"`+viewPassword+`"}`, owner); w.Code != http.StatusOK {
 		t.Fatalf("the owner's view: %d %s", w.Code, w.Body)
 	}
@@ -443,16 +443,16 @@ func TestALocalProcessCanReadThroughAnOpenViewAndTheDocsSaySo(t *testing.T) {
 	if w := do(unix, "POST", "/local/login-code", "", nil); w.Code != http.StatusOK || json.Unmarshal(w.Body.Bytes(), &code) != nil || code.Code == "" {
 		t.Fatalf("login code: %d %s", w.Code, w.Body)
 	}
-	cookie := ""
-	for _, c := range do(web, "GET", "/login?code="+code.Code, "", nil).Result().Cookies() {
-		if c.Name == httpserver.SessionCookie {
-			cookie = c.Value
-		}
+	// It trades the code for a session as the page does: the cookie comes
+	// in the headers and the page key in the body, so it has both.
+	body, _ := json.Marshal(map[string]string{"code": code.Code, "next": "/"})
+	in := do(web, "POST", "/session", string(body), map[string]string{"Origin": "http://127.0.0.1:7340"})
+	var got struct{ Key string }
+	if in.Code != http.StatusOK || json.Unmarshal(in.Body.Bytes(), &got) != nil || got.Key == "" || len(in.Header().Values("Set-Cookie")) != 1 {
+		t.Fatalf("no session from the login code: %d %s", in.Code, in.Body)
 	}
-	if cookie == "" {
-		t.Fatal("no session from the login code")
-	}
-	if w := do(web, "GET", "/admin/v1/machines/garage/view/settings", "", map[string]string{"Cookie": httpserver.SessionCookie + "=" + cookie}); w.Code != http.StatusOK {
+	cookie, _, _ := strings.Cut(in.Header().Get("Set-Cookie"), ";")
+	if w := do(web, "GET", "/admin/v1/machines/garage/view/settings", "", map[string]string{"Cookie": cookie, httpserver.KeyHeader: got.Key}); w.Code != http.StatusOK {
 		t.Fatalf("the read as the dashboard: %d %s. If this is closed now, say so in docs/machines.md and docs/protocol.md", w.Code, w.Body)
 	}
 	for _, doc := range []string{"machines.md", "protocol.md"} {
@@ -476,10 +476,10 @@ func TestALocalProcessCanReadThroughAnOpenViewAndTheDocsSaySo(t *testing.T) {
 func TestOtherSitesCantCallTheViewRoutes(t *testing.T) {
 	d := newDeck(t, "studio")
 	s := d.s
-	s.LocalAddr, s.WebSession = "127.0.0.1:7340", "websession"
+	s.LocalAddr, s.WebSessions = "127.0.0.1:7340", httpserver.SessionsWith("websession", webKey)
 	s.Admin = (&admin.Admin{Version: "0.9.0", Caller: Checked, Views: func() admin.Viewer { return s.Node }}).Handler()
 	web := s.LocalHandler()
-	cookie := httpserver.SessionCookie + "=websession"
+	cookie := webCookie
 	posts := []string{"/admin/v1/machines/garage/view", "/admin/v1/machines/garage/view/leave",
 		"/admin/v1/machines/view-password", "/admin/v1/machines/view-password/clear", "/admin/v1/machines/view-password/reset",
 		"/admin/v1/machines/views/end"}
@@ -489,12 +489,13 @@ func TestOtherSitesCantCallTheViewRoutes(t *testing.T) {
 			hdr  map[string]string
 			want int
 		}{
-			"no session":            {map[string]string{"Origin": "http://127.0.0.1:7340"}, http.StatusUnauthorized},
-			"no Origin":             {map[string]string{"Cookie": cookie}, http.StatusForbidden},
-			"another site's Origin": {map[string]string{"Cookie": cookie, "Origin": "http://evil.example"}, http.StatusForbidden},
-			"another port's Origin": {map[string]string{"Cookie": cookie, "Origin": "http://127.0.0.1:3000"}, http.StatusForbidden},
-			"null Origin":           {map[string]string{"Cookie": cookie, "Origin": "null"}, http.StatusForbidden},
-			"another Host (rebind)": {map[string]string{"Cookie": cookie, "Origin": "http://evil.example:7340", "Host": "evil.example:7340"}, http.StatusMisdirectedRequest},
+			"no session":              {map[string]string{"Origin": "http://127.0.0.1:7340"}, http.StatusUnauthorized},
+			"the cookie, no page key": {map[string]string{"Cookie": cookie, httpserver.KeyHeader: "", "Origin": "http://127.0.0.1:7340"}, http.StatusUnauthorized},
+			"no Origin":               {map[string]string{"Cookie": cookie}, http.StatusForbidden},
+			"another site's Origin":   {map[string]string{"Cookie": cookie, "Origin": "http://evil.example"}, http.StatusForbidden},
+			"another port's Origin":   {map[string]string{"Cookie": cookie, "Origin": "http://127.0.0.1:3000"}, http.StatusForbidden},
+			"null Origin":             {map[string]string{"Cookie": cookie, "Origin": "null"}, http.StatusForbidden},
+			"another Host (rebind)":   {map[string]string{"Cookie": cookie, "Origin": "http://evil.example:7340", "Host": "evil.example:7340"}, http.StatusMisdirectedRequest},
 		} {
 			if w := do(web, "POST", p, body, c.hdr); w.Code != c.want {
 				t.Errorf("POST %s, %s: %d, want %d", p, name, w.Code, c.want)

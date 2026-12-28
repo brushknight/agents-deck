@@ -103,6 +103,11 @@ func nodeCall(path string) bool { return path == introducePath || path == introd
 // introduction is B → M: a new member, with its record signed by B.
 type introduction struct {
 	Member workspace.Member `json:"member"`
+	// Origin: the member that first brought the new one in, when B is
+	// passing on an introduction (step 5); OriginProof is B's CA's
+	// signature over it (originStatement). Empty when B took it in itself.
+	Origin      string `json:"origin,omitempty"`
+	OriginProof []byte `json:"originProof,omitempty"`
 }
 
 // introAnswer is M → B: a token for the new member, or already linked.
@@ -122,6 +127,11 @@ type introToken struct {
 	By        string    `json:"by"`            // B
 	Key       string    `json:"key,omitempty"` // N's key for M, and its request (kept on N only)
 	CSR       string    `json:"csr,omitempty"`
+	// Origin: the member that first brought M in, as B has it, when that
+	// isn't B itself; OriginProof is B's CA's signature over it (checked
+	// when the token comes in, not kept).
+	Origin      string `json:"origin,omitempty"`
+	OriginProof []byte `json:"originProof,omitempty"`
 }
 
 // issued is a token this machine gave out, kept by its hash.
@@ -130,7 +140,8 @@ type issued struct {
 	Name          string    `json:"name"` // the member it is for
 	CAFingerprint string    `json:"caFingerprint"`
 	CA            string    `json:"ca"`
-	By            string    `json:"by"` // who introduced it
+	By            string    `json:"by"`               // who introduced it
+	Origin        string    `json:"origin,omitempty"` // who first brought it in, when By passed that on
 	Expires       time.Time `json:"expires"`
 	CSR           string    `json:"csr,omitempty"` // the request the join it started carried
 }
@@ -229,14 +240,14 @@ func (m *Manager) forgetIntrosLocked(name string) {
 	f := m.loadIntros()
 	keepI := f.Issued[:0]
 	for _, t := range f.Issued {
-		if t.Name != name && t.By != name {
+		if t.Name != name && t.By != name && t.Origin != name {
 			keepI = append(keepI, t)
 		}
 	}
 	f.Issued = keepI
 	keepP := f.Pending[:0]
 	for _, p := range f.Pending {
-		if p.Name != name && p.By != name {
+		if p.Name != name && p.By != name && p.Origin != name {
 			keepP = append(keepP, p)
 		}
 	}
@@ -270,6 +281,79 @@ func JoinProof(ca *pki.CA, token, name, csrPEM string) ([]byte, error) {
 	return ca.Sign(pki.PurposeJoinToken, tokenStatement(token, name, csrPEM, string(ca.PEM)))
 }
 
+// ---- who first brought a machine in ---------------------------------------------------------------
+//
+// A machine is held when the member that introduced it is removed
+// (held.go). But only the first member it joins records that member: the
+// first one introduces it on to the others with its own record (step 5),
+// and the new machine links with the members that were there before it on
+// the first one's word too (step 3). So each of those carries the origin:
+// the member that first brought the machine in, as the sender has it. The
+// receiver keeps it next to IntroducedBy and holds on either.
+//
+// The origin is the sender's word, like the introduction itself, and it is
+// signed like the record: the sender's CA signs (sender, machine, the
+// machine's CA, origin), and the receiver checks that against the CA it
+// pins for the sender. The machine the origin is about never carries it:
+// it goes from member to member in the introduction, and the receiver
+// keeps it with the token's hash (issued), so the join that uses the token
+// can't choose or drop it. In step 3 it does pass through nobody but the
+// sender and the receiver either. A sender with no origin for the machine
+// (it took it in with a code, or an admin there confirmed it) sends none.
+
+// originStatement is what an introducer's CA signs with an origin.
+func originStatement(introducer, name, caFingerprint, origin string) []byte {
+	b, _ := json.Marshal([]string{introducer, name, caFingerprint, origin})
+	return b
+}
+
+// originOf is who first brought x in, as this machine has it: the origin
+// it was given, or the member that introduced x here. "": this machine
+// took it in on its own word.
+func originOf(x Machine) string {
+	if x.Origin != "" {
+		return x.Origin
+	}
+	return x.IntroducedBy
+}
+
+// signOrigin is this machine's word that origin first brought name (with
+// that CA) in. No origin: no proof.
+func (m *Manager) signOrigin(name, caFingerprint, origin string) []byte {
+	if origin == "" {
+		return nil
+	}
+	sig, err := m.CA.Sign(pki.PurposeIntroOrigin, originStatement(m.Name, name, caFingerprint, origin))
+	if err != nil {
+		log.Printf("node: %s's origin not signed: %v", name, briefErr(err))
+		return nil
+	}
+	return sig
+}
+
+// checkOrigin checks the origin from sent with name: a machine name, and
+// signed by from's CA as pinned here.
+func (m *Manager) checkOrigin(from, name, caFingerprint, origin string, proof []byte) error {
+	if origin == "" {
+		return nil
+	}
+	if err := devices.ValidName(origin); err != nil && !errors.Is(err, devices.ErrReservedName) {
+		return fmt.Errorf("the origin %q isn't a machine name", origin)
+	}
+	x, ok := m.Get(from)
+	if !ok {
+		return fmt.Errorf("%s isn't linked here", from)
+	}
+	ca, err := parseCert([]byte(x.CA))
+	if err != nil {
+		return fmt.Errorf("%s's CA: %w", from, err)
+	}
+	if pki.Verify(ca, pki.PurposeIntroOrigin, originStatement(from, name, caFingerprint, origin), proof) != nil {
+		return fmt.Errorf("the origin of %s isn't signed by %s's CA", name, from)
+	}
+	return nil
+}
+
 // ---- the machine that took a member in (B) ------------------------------------------------------
 
 // introduceAll introduces a machine this one just took in to every other
@@ -296,7 +380,10 @@ func (m *Manager) introduceAll(name, except string) {
 		log.Printf("node: %s's member record not kept: %v", name, briefErr(err))
 		return
 	}
-	body, _ := json.Marshal(introduction{Member: r})
+	// Passed on with who first brought it in (the member whose token it
+	// joined here with, or the origin that one gave); none after a code.
+	origin := originOf(x)
+	body, _ := json.Marshal(introduction{Member: r, Origin: origin, OriginProof: m.signOrigin(name, r.CAFingerprint, origin)})
 	for _, y := range m.List() {
 		if y.Name == name || y.Name == except {
 			continue
@@ -333,7 +420,11 @@ func (m *Manager) introduced(to string, c machines.Call, a machines.Answer) bool
 	if !ok {
 		return true // removed meanwhile
 	}
-	body, _ := json.Marshal(introToken{Name: to, CA: x.CA, Addresses: x.dialable(), Token: ans.Token, Expires: ans.Expires, By: m.Name})
+	// With who first brought `to` in, as this machine has it: the new
+	// member links with it on this machine's word.
+	origin := originOf(x)
+	body, _ := json.Marshal(introToken{Name: to, CA: x.CA, Addresses: x.dialable(), Token: ans.Token, Expires: ans.Expires, By: m.Name,
+		Origin: origin, OriginProof: m.signOrigin(to, x.CAFingerprint, origin)})
 	if _, err := m.Enqueue(newcomer, m.Name, http.MethodPost, introducedPath, body); err != nil {
 		if _, known := m.Get(newcomer); !known {
 			return true // the new member was removed meanwhile: nobody to pass it to
@@ -418,6 +509,15 @@ func (m *Manager) serveIntroduce(from devices.Device, body []byte) (int, any) {
 	} else if linked {
 		return http.StatusOK, introAnswer{Already: true}
 	}
+	if err := m.checkOrigin(from.Name, r.Name, r.CAFingerprint, in.Origin, in.OriginProof); err != nil {
+		m.audit(from.Name, "introduce", http.StatusBadRequest, "introducing "+r.Name+": "+err.Error())
+		return http.StatusBadRequest, err
+	}
+	if in.Origin != "" && m.isRemoved(in.Origin) {
+		// It would be held the moment it joined (held.go): not taken.
+		m.audit(from.Name, "introduce", http.StatusConflict, "introducing "+r.Name+": "+in.Origin+", which first brought it in, was removed from the workspace")
+		return http.StatusConflict, fmt.Errorf("%s, which first brought %s in, was removed from the workspace: only a join code brings %s in", in.Origin, r.Name, r.Name)
+	}
 	if d, ok := m.Devices.Get(r.Name); ok && d.Kind != devices.Node {
 		return http.StatusConflict, fmt.Errorf("a %s device is already called %q on %s", d.Kind, r.Name, m.Name)
 	}
@@ -438,7 +538,7 @@ func (m *Manager) serveIntroduce(from devices.Device, body []byte) (int, any) {
 	exp := m.clock().Add(IntroTokenTTL).UTC()
 	m.wmu.Lock()
 	f := m.loadIntros()
-	f.Issued = append(f.Issued, issued{Hash: tokenHash(token), Name: r.Name, CAFingerprint: r.CAFingerprint, CA: r.CA, By: from.Name, Expires: exp})
+	f.Issued = append(f.Issued, issued{Hash: tokenHash(token), Name: r.Name, CAFingerprint: r.CAFingerprint, CA: r.CA, By: from.Name, Origin: in.Origin, Expires: exp})
 	f.Issued = keepNewest(f.Issued, r.Name, maxTokensPerName)
 	err := m.saveIntros()
 	m.wmu.Unlock()
@@ -469,6 +569,15 @@ func (m *Manager) serveIntroduced(from devices.Device, body []byte) (int, any) {
 	} else if linked {
 		return http.StatusOK, introAnswer{Already: true}
 	}
+	if err := m.checkOrigin(from.Name, t.Name, pki.Fingerprint(ca.Raw), t.Origin, t.OriginProof); err != nil {
+		m.audit(from.Name, "introduce", http.StatusBadRequest, "to "+t.Name+": "+err.Error())
+		return http.StatusBadRequest, err
+	}
+	if t.Origin != "" && m.isRemoved(t.Origin) {
+		m.audit(from.Name, "introduce", http.StatusConflict, "to "+t.Name+": "+t.Origin+", which first brought it in, was removed from the workspace")
+		return http.StatusConflict, fmt.Errorf("%s, which first brought %s in, was removed from the workspace", t.Origin, t.Name)
+	}
+	t.OriginProof = nil // checked: the origin is kept, the proof isn't
 	// A token works at most IntroTokenTTL: an introducer can't make one
 	// that is kept here for longer.
 	if limit := m.clock().Add(IntroTokenTTL).UTC(); t.Expires.IsZero() || t.Expires.After(limit) {
@@ -627,6 +736,9 @@ func (m *Manager) useToken(ctx context.Context, p introToken) error {
 	if m.isRemoved(p.Name) {
 		return &refusedError{p.Name + " was removed from the workspace"}
 	}
+	if p.Origin != "" && m.isRemoved(p.Origin) {
+		return &refusedError{p.Origin + ", which first brought " + p.Name + " in, was removed from the workspace"}
+	}
 	if x, ok := m.Get(p.Name); ok {
 		if x.CA == p.CA && x.Cert != "" {
 			return nil // joined meanwhile
@@ -658,7 +770,7 @@ func (m *Manager) useToken(ctx context.Context, p introToken) error {
 			continue
 		}
 		req := joinRequest{Token: p.Token, Proof: proof, Name: m.Name, CSR: p.CSR, CA: string(m.CA.PEM), Port: m.DevicePort}
-		_, err := m.joinWith(ctx, addr, ca.Name, theirCA, p.CA, req, []byte(p.Key), p.Addresses, p.By)
+		_, err := m.joinWith(ctx, addr, ca.Name, theirCA, p.CA, req, []byte(p.Key), p.Addresses, p.By, p.Origin)
 		var status *statusError
 		var finish *finishError
 		if !errors.As(err, &finish) && errors.As(err, &status) && status.code >= 400 && status.code < 500 {
@@ -679,8 +791,8 @@ func (m *Manager) useToken(ctx context.Context, p introToken) error {
 // redeemToken checks a join with a token: the token was given here, for
 // this name and CA, the proof is that CA's, and the request is the one the
 // token's join started with, if it started. It answers who introduced the
-// machine.
-func (m *Manager) redeemToken(req joinRequest) (by string, err error) {
+// machine, and who first brought it in when the introducer passed that on.
+func (m *Manager) redeemToken(req joinRequest) (by, origin string, err error) {
 	h := tokenHash(req.Token)
 	m.wmu.Lock()
 	defer m.wmu.Unlock()
@@ -691,27 +803,27 @@ func (m *Manager) redeemToken(req joinRequest) (by string, err error) {
 		}
 		switch {
 		case !m.clock().Before(t.Expires):
-			return "", errors.New("the introduction token expired")
+			return "", "", errors.New("the introduction token expired")
 		case t.Name != req.Name:
-			return "", errors.New("the introduction token is for another machine")
+			return "", "", errors.New("the introduction token is for another machine")
 		}
 		ca, err := parseCert([]byte(req.CA))
 		if err != nil || pki.Fingerprint(ca.Raw) != t.CAFingerprint {
-			return "", errors.New("the introduction token is for another machine's CA")
+			return "", "", errors.New("the introduction token is for another machine's CA")
 		}
 		if pki.Verify(ca, pki.PurposeJoinToken, tokenStatement(req.Token, req.Name, req.CSR, req.CA), req.Proof) != nil {
-			return "", errors.New("the proof with the introduction token isn't from that machine's CA")
+			return "", "", errors.New("the proof with the introduction token isn't from that machine's CA")
 		}
 		if t.CSR != "" && t.CSR != req.CSR {
-			return "", errors.New("the introduction token was used already")
+			return "", "", errors.New("the introduction token was used already")
 		}
 		f.Issued[i].CSR = req.CSR
 		if err := m.saveIntros(); err != nil {
-			return "", err
+			return "", "", err
 		}
-		return t.By, nil
+		return t.By, t.Origin, nil
 	}
-	return "", errors.New("the introduction token was used already or is wrong")
+	return "", "", errors.New("the introduction token was used already or is wrong")
 }
 
 // spendToken forgets the tokens for a machine once its join finished:

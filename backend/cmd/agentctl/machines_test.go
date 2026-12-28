@@ -63,6 +63,63 @@ func TestPrintMachines(t *testing.T) {
 	}
 }
 
+// A machine another one removed says who removed it and when, and how to
+// come back; once it is in a workspace again the service sends no removed.
+func TestPrintMachinesRemoved(t *testing.T) {
+	now := time.Now()
+	at := now.Add(-time.Hour)
+	r := machinesReply{Name: "garage", Version: "0.8.0", Fingerprint: "ab12cd", Removed: &local.Removed{By: "attic", At: at}}
+	var b bytes.Buffer
+	if err := printMachines(&b, r, nil, now); err != nil {
+		t.Fatal(err)
+	}
+	want := "attic removed this machine from the workspace at " + at.Local().Format("15:04") + "; to join again, get a new join code"
+	if at.Local().Format("2006-01-02") != now.Local().Format("2006-01-02") {
+		want = "attic removed this machine from the workspace at " + at.Local().Format("Jan 2 15:04") + "; to join again, get a new join code"
+	}
+	if got := b.String(); !strings.Contains(got, want) || !strings.Contains(got, "garage is on its own") {
+		t.Errorf("no %q in:\n%s", want, got)
+	}
+	b.Reset()
+	r.Removed = nil
+	_ = printMachines(&b, r, nil, now)
+	if strings.Contains(b.String(), "removed") {
+		t.Errorf("a removal printed without one:\n%s", b.String())
+	}
+}
+
+// A held machine gets a line naming who brought it in and both ways out;
+// remove names the machines it held.
+func TestPrintMachinesHeld(t *testing.T) {
+	now := time.Now()
+	r := machinesReply{Name: "studio", Version: "0.8.0", Machines: []local.MachineRow{
+		{State: machines.State{Name: "build-2"}, Held: &node.Held{Because: "attic", Since: now.Add(-time.Minute), Scope: "admin"}},
+		{State: machines.State{Name: "garage"}},
+	}}
+	var b bytes.Buffer
+	if err := printMachines(&b, r, nil, now); err != nil {
+		t.Fatal(err)
+	}
+	got := b.String()
+	if !strings.Contains(got, "build-2 is cut off here (") || !strings.Contains(got, "attic introduced it and was removed") ||
+		!strings.Contains(got, "agentctl machines confirm build-2") || !strings.Contains(got, "agentctl machines remove build-2") {
+		t.Errorf("no held line for build-2:\n%s", got)
+	}
+	if strings.Contains(got, "garage is cut off") {
+		t.Errorf("garage isn't held:\n%s", got)
+	}
+	if s := heldAfterRemove("attic", []string{"build-2", "loft"}); !strings.HasPrefix(s, "attic also brought in build-2, loft: cut off here") {
+		t.Errorf("remove's line: %q", s)
+	}
+	if s := confirmedLine("build-2", false); !strings.HasPrefix(s, "build-2 is let back") {
+		t.Errorf("confirm's line: %q", s)
+	}
+	// Revoked by hand before it was held: confirm says it stays cut off.
+	if s := confirmedLine("build-2", true); !strings.Contains(s, "stays cut off") || strings.Contains(s, "let back") {
+		t.Errorf("confirm's line for a revoked machine: %q", s)
+	}
+}
+
 // invite prints the join line with this machine's real addresses, one per
 // address; with none known it keeps the placeholder.
 func TestPrintInvite(t *testing.T) {
@@ -188,6 +245,11 @@ func TestLeaveQuestion(t *testing.T) {
 	q, ok = leaveQuestion(machinesReply{Members: []local.MemberRow{{Name: "loft", State: "expected"}, {Name: "garage", State: "member"}}})
 	if !ok || !strings.Contains(q, "cancels the introductions with loft and forgets the member list (garage)") {
 		t.Fatalf("both: %q %v", q, ok)
+	}
+	// Removed and on its own: leave forgets who removed it.
+	q, ok = leaveQuestion(machinesReply{Removed: &local.Removed{By: "attic"}})
+	if !ok || !strings.Contains(q, "forgets that attic removed this machine") {
+		t.Fatalf("removed: %q %v", q, ok)
 	}
 	q, ok = leaveQuestion(machinesReply{Machines: []local.MachineRow{{State: machines.State{Name: "attic"}}}})
 	if !ok || !strings.Contains(q, "start empty again") {

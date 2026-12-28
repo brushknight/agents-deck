@@ -17,6 +17,9 @@
 //   system      GET /admin/v1/system (this machine's version and platform)
 //   agents      the deck's agents (counts and accounts per machine)
 //   busy, toast, copy(text), patch(body, button)   pages/app.js's
+//   views       GET /admin/v1/machines/views: who views this machine
+//   viewing     another machine's deck is on screen: nothing can be pressed
+//   viewsChanged()  reads the machines and the views again
 //   reload()    reads the machines again; redraw(force) draws the page again
 //   go(address) opens another address (Join it, for a deck on this network)
 //   force       redraw even while you type in it
@@ -34,9 +37,11 @@ import { Block } from '../molecules/Block.js';
 import { SettingRow } from '../molecules/SettingRow.js';
 import { ChoiceGroup } from '../molecules/ChoiceGroup.js';
 import { Terminal, prompt } from '../molecules/Terminal.js';
+import { ViewPasswordCard } from '../organisms/ViewPasswordCard.js';
 import { plural } from '../rules/words.js';
+import { viewersOf, passwordFormProblem, hereWord } from '../rules/view.js';
 import { whenAt } from '../rules/time.js';
-import { machineList, awayWord, accountsOn, agentsOn, fpShort, inWorkspace, linkedNone, leftToast, rttText, memberNotes } from '../rules/machines.js';
+import { machineList, awayWord, colorOf, accountsOn, agentsOn, fpShort, inWorkspace, linkedNone, leftToast, removedNote, rttText, memberNotes, removeWhat, removeDone, removeError } from '../rules/machines.js';
 import * as commands from '../data/commands.js';
 
 const btn = (text, onClick, cls = '', attrs = {}) => Button({ text, onClick, cls, attrs }).el;
@@ -47,6 +52,8 @@ const blk = (rows, cls = '') => Block({ rows, cls }).el;
 
 // How long Join a workspace waits after the last key before it checks.
 const CHECK_AFTER = 600;
+// How long Remove waits for its second press: long enough to read what it does.
+const ARMED_FOR = 10000;
 
 export function MachinesPage({ el }) {
   let p = {};
@@ -66,6 +73,18 @@ export function MachinesPage({ el }) {
   // yet) keeps it off: Leave goes once.
   let leaveBtn = null;
   let leaving = false;
+  // Remove, on another machine's row: one button per machine for the page's
+  // life, like Leave. The first press arms it and shows what removing does
+  // under the row; a second press within ARMED_FOR removes. removing: sent,
+  // no answer yet (it goes once); removeErr: why the last try didn't remove.
+  const removeBtns = new Map();
+  let armed = '', armedTimer = 0;
+  const removing = new Set();
+  const removeErr = new Map();
+
+  // The view password's two fields: open or not, and why the service
+  // refused what was typed. What is typed is never kept here.
+  let vp = { form: '', problem: '' };
 
   const thisLabel = () => ((p.system?.platform || '').startsWith('darwin') ? 'this Mac' : 'this machine');
 
@@ -119,6 +138,62 @@ export function MachinesPage({ el }) {
     p.redraw(true);
   }
 
+  function removeAction(m) {
+    let b = removeBtns.get(m.name);
+    if (!b) {
+      b = Button({ text: 'Remove', onClick: () => pressRemove(m.name), attrs: { 'data-k': `mn-remove-${m.name}` } });
+      removeBtns.set(m.name, b);
+    }
+    const busy = removing.has(m.name);
+    b.update({ text: busy ? 'Removing…' : armed === m.name ? `Again: remove ${m.name}` : 'Remove', cls: armed === m.name && !busy ? 'armed' : '', disabled: busy });
+    return b.el;
+  }
+
+  function pressRemove(name) {
+    if (removing.has(name)) return;
+    clearTimeout(armedTimer);
+    if (armed !== name) {
+      armed = name;
+      removeErr.delete(name);
+      armedTimer = setTimeout(() => { armed = ''; p.redraw(true); }, ARMED_FOR);
+      p.redraw(true);
+      return;
+    }
+    armed = '';
+    doRemove(name);
+  }
+
+  async function doRemove(name) {
+    removing.add(name);
+    p.redraw(true);
+    try {
+      const r = await commands.machinesRemove(name);
+      p.toast(removeDone(name, !!r?.told));
+      await p.reload();
+    } catch (e) {
+      if (e.status !== 401) removeErr.set(name, removeError(name, e));
+      if (e.status === 404) await p.reload();
+    }
+    removing.delete(name);
+    removeBtns.delete(name); // a fresh one next time
+    p.redraw(true);
+  }
+
+  // removeNote: under a machine's row, what removing it does (armed), that
+  // it is under way, or why it wasn't removed.
+  function removeNote(m) {
+    const note = (cls, title, body) => h('div', { class: `mnnote${cls}`, 'data-k': `mn-remove-note-${m.name}`, role: cls ? 'alert' : 'status' },
+      h('span', { class: 'mnttl' }, title), body);
+    if (removing.has(m.name)) return note('', `Removing ${m.name}`, h('span', { class: 'txt dim' }, 'Telling it and the other machines. This takes a few seconds.'));
+    if (armed === m.name) {
+      const others = machineList(p.machines).filter((x) => !x.self && x.name !== m.name).map((x) => x.name);
+      const what = removeWhat(m, agentsOn(p.machines, p.agents, m.name), others, awayWord(p.machines) || undefined);
+      return note(' bad', `Press again to remove ${m.name}`, h('ul', { class: 'mnwhat' }, what.map((t) => h('li', {}, t))));
+    }
+    if (removeErr.has(m.name)) return note(' bad', 'Not removed', h('span', { class: 'txt dim' }, removeErr.get(m.name)));
+    return null;
+  }
+
   // notes: what this machine saw about a machine's CA, each with the
   // command that settles it.
   function notes(m) {
@@ -128,13 +203,21 @@ export function MachinesPage({ el }) {
       h('span', { class: 'txt' }, n.text), n.cmd ? h('span', { class: 'term inl mono' }, n.cmd) : null));
   }
 
+  // removed: on this machine's row, who removed it and when.
+  function removed() {
+    const n = removedNote(p.machines, whenAt);
+    if (!n) return null;
+    return h('span', { class: 'mnnote gone', 'data-k': 'mn-removed' },
+      h('span', { class: 'mnremovedttl' }, n.title), h('span', { class: 'txt' }, n.text));
+  }
+
   function rows(compact) {
     return blk(machineList(p.machines).map((m) => row(
       h('span', {}, m.name, m.self ? [' ', Chip({ text: thisLabel() }).el] : null),
       metaOf(m),
-      [status(m), m.self && !compact ? selfAction() : null],
+      [status(m), compact ? null : m.self ? selfAction() : removeAction(m)],
       { pic: h('span', { class: 'ico mnico' }, MachineLetter({ name: m.name, color: m.color, off: !m.reachable, size: 'lg' }).el), id: `mn-${m.name}`,
-        below: compact || m.self ? null : notes(m) },
+        below: compact ? null : m.self ? removed() : [notes(m), removeNote(m)].flat().filter(Boolean) },
     )));
   }
 
@@ -158,6 +241,47 @@ export function MachinesPage({ el }) {
     return out;
   }
 
+  // ---- Let other machines view this one ----
+
+  // sendPassword: set, change, reset or clear the view password. It is done
+  // only when the service said so. Whatever went wrong (too short, a wrong
+  // current one, a password file it can't read or write, no answer) is said
+  // under the fields, which stay open. A session that ended (401) has its
+  // own screen: the fields stay as they are.
+  async function sendPassword(button, send, done) {
+    const form = vp.form;
+    let ok = false;
+    let failed = '';
+    await p.busy(button, async () => {
+      try { await send(); ok = true; } catch (e) {
+        if (e?.status === 401) throw e;
+        failed = String(e?.message || 'It didn\'t work. Try again.');
+      }
+    });
+    if (ok) { vp = { form: '', problem: '' }; p.toast(done); } else { vp = { form, problem: failed }; }
+    await p.viewsChanged();
+    p.redraw(true);
+  }
+
+  function viewCard() {
+    const color = (name) => colorOf((p.machines?.machines || []).find((m) => m.name === name)?.color);
+    const away = (name) => (p.machines?.machines || []).find((m) => m.name === name)?.reachable === false;
+    return ViewPasswordCard({
+      status: p.machines?.viewPassword || null, viewers: viewersOf(p.views, hereWord(p.system?.platform)), colorOf: color, awayOf: away,
+      here: hereWord(p.system?.platform), readOnly: !!p.viewing, form: vp.form, problem: vp.problem, check: passwordFormProblem,
+      onForm: (form) => { vp = { form, problem: '' }; p.redraw(true); },
+      // A password is its call's argument and the request's body only.
+      onSet: (password, button, current) => sendPassword(button, () => commands.viewPasswordSet(password, current), current ? 'The view password changed' : 'Viewing is on'),
+      onReset: (password, button) => sendPassword(button, () => commands.viewPasswordReset(password), 'The view password was reset'),
+      onOff: (current, button) => sendPassword(button, () => commands.viewPasswordClear(current), 'Viewing is off'),
+      onEnd: async (name, button) => {
+        await p.busy(button, async () => { await commands.viewsEnd(name); }, `${name}'s view ended`);
+        await p.viewsChanged();
+        p.redraw(true);
+      },
+    }).el;
+  }
+
   // ---- the list ----
 
   function list() {
@@ -167,6 +291,7 @@ export function MachinesPage({ el }) {
     return [
       sec('In this workspace', n > 1 ? `${plural(n, 'machine')}, equal` : 'just this one', ['Invite a machine', '#machines/invite'], rows(false)),
       ...others(),
+      viewCard(),
       sec(`When a machine is ${w}`, 'nothing restarts by itself', null, blk([row('On Home',
         onAway === 'ask' ? 'Ask me: one card over Home while it is away: wait, or Do nothing to hide it until the next time' : 'Do nothing: its tiles stay grey until it is back',
         ChoiceGroup({ label: `When a machine is ${w}`, key: 'mn-onaway', current: onAway,
@@ -339,11 +464,13 @@ export function MachinesPage({ el }) {
     clearTimeout(checkTimer);
     inviteError = '';
     join = { address: join.joined ? '' : join.address, code: '', check: null, error: '', joined: null };
+    vp = { form: '', problem: '' };
     checkRow = null; joinBtn = null;
+    clearTimeout(armedTimer); armed = ''; removeErr.clear(); // a removal under way still finishes
   }
 
   // editing: something is typed in Join a workspace (the page's timer leaves it alone).
-  const editing = () => p.arg === 'join' && !!(join.address || join.code) && !join.joined;
+  const editing = () => vp.form || (p.arg === 'join' && !!(join.address || join.code) && !join.joined);
 
   return { el, update, leave, editing };
 }

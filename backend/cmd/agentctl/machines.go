@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/machines"
+	diagsvc "github.com/brushknight/agents-deck/backend/internal/application/services/diagnostics"
 	viewsvc "github.com/brushknight/agents-deck/backend/internal/application/services/view"
 	"github.com/brushknight/agents-deck/backend/internal/domain/model"
 
@@ -25,6 +26,7 @@ const machinesUsage = `usage: agentctl machines                      the machine
        agentctl machines invite               a one-time code for a new machine (5 minutes)
        agentctl machines join <address> <code>  join the workspace of the machine at address
        agentctl machines remove <name> [--yes]  take a machine out of the workspace, on every member (asks first)
+       agentctl machines confirm <name>       let back a machine held since the machine that introduced it was removed
        agentctl machines resolve <name> --ca <fingerprint>  keep that CA for a name offered with two, drop the other
        agentctl machines leave [--yes]        take this machine out of the workspace (every member is told; asks first)
        agentctl machines waiting              calls waiting for a machine out of reach, and recent answers
@@ -81,6 +83,16 @@ func machinesCmd(args []string) error {
 		fmt.Printf("joined %s at %s: each machine may %s on the other\n", r.Name, r.Address, scopeWords(r.Scope))
 		fmt.Println("the other members are told about this machine and link with it as they can be reached: agentctl machines shows them")
 		return nil
+	case "confirm":
+		if len(args) != 2 {
+			return errors.New(machinesUsage)
+		}
+		var r struct{ Revoked bool }
+		if err := call("POST", "/local/machines/confirm", map[string]string{"name": args[1]}, &r); err != nil {
+			return err
+		}
+		fmt.Print(confirmedLine(args[1], r.Revoked))
+		return nil
 	case "resolve":
 		if len(args) != 4 || args[2] != "--ca" {
 			return errors.New(machinesUsage)
@@ -102,6 +114,7 @@ func machinesCmd(args []string) error {
 		var r struct {
 			Name string
 			Told bool
+			Held []string
 		}
 		if err := callTimeout("POST", "/local/machines/remove", map[string]string{"name": args[1]}, &r, 20*time.Second); err != nil {
 			return err
@@ -111,6 +124,9 @@ func machinesCmd(args []string) error {
 			fmt.Printf("%s was told and leaves the workspace\n", r.Name)
 		} else {
 			fmt.Printf("%s couldn't be reached: it learns it was removed when it next tries to reach a member\n", r.Name)
+		}
+		if len(r.Held) > 0 {
+			fmt.Print(heldAfterRemove(r.Name, r.Held))
 		}
 		return nil
 	case "waiting":
@@ -178,6 +194,8 @@ func machinesCmd(args []string) error {
 			fmt.Printf("cancelled the introductions with %s; nothing shared was emptied\n", strings.Join(r.Cancelled, ", "))
 		case len(now.Members) > 0:
 			fmt.Println("forgot the member list; nothing shared was emptied")
+		case now.Removed != nil:
+			fmt.Printf("forgot that %s removed this machine\n", now.Removed.By)
 		default:
 			fmt.Println("this machine isn't in a workspace")
 		}
@@ -231,6 +249,7 @@ type machinesReply struct {
 	Seen        []node.SeenDeck
 	// ViewPassword: whether the other machines can view this one.
 	ViewPassword *viewsvc.Status
+	Removed      *local.Removed // who removed this machine, and when
 }
 
 // leaveQuestion is what leave asks, from agentctl machines as it is now; ok
@@ -249,6 +268,9 @@ func leaveQuestion(r machinesReply) (q string, ok bool) {
 	}
 	if len(listed) > 0 {
 		does = append(does, "forgets the member list ("+strings.Join(listed, ", ")+")")
+	}
+	if r.Removed != nil {
+		does = append(does, "forgets that "+r.Removed.By+" removed this machine")
 	}
 	if len(does) == 0 {
 		return "", false
@@ -318,6 +340,9 @@ func printMachines(w io.Writer, r machinesReply, agents map[string]int, now time
 	if r.Fingerprint != "" {
 		fmt.Fprintf(w, "%s · %s · CA %s\n", r.Name, r.Version, r.Fingerprint)
 	}
+	if r.Removed != nil && len(r.Machines) == 0 {
+		fmt.Fprintf(w, "%s; %s\n", diagsvc.RemovedLine(r.Removed.By, r.Removed.At, now), diagsvc.RemovedHint)
+	}
 	if len(r.Machines) == 0 && len(r.Members) == 0 {
 		fmt.Fprintf(w, "%s is on its own: agentctl machines invite makes a code for another machine\n", r.Name)
 		printSeen(w, r.Seen)
@@ -356,12 +381,32 @@ func printMachines(w io.Writer, r machinesReply, agents map[string]int, now time
 		fmt.Fprintln(w, "* not this machine's version: machines on different versions may not take each other's shared changes; agentctl doctor says when they don't")
 	}
 	for _, m := range r.Machines {
+		if m.Held != nil {
+			fmt.Fprintf(w, "%s is cut off here (%s): %s introduced it and was removed. If %s is yours: agentctl machines confirm %s; if not: agentctl machines remove %s\n",
+				m.Name, noteWhen(m.Held.Since), m.Held.Because, m.Name, m.Name, m.Name)
+		}
 		printNote(w, m.Name, m.CAFingerprint, m.MemberNote) // linked, and still disputed after a code join
 	}
 	for _, m := range r.Members {
 		printNote(w, m.Name, m.CAFingerprint, m.MemberNote)
 	}
 	return nil
+}
+
+// heldAfterRemove is what remove says about the machines the removed one
+// had introduced here: cut off until confirmed.
+func heldAfterRemove(removed string, held []string) string {
+	return fmt.Sprintf("%s also brought in %s: cut off here until you say it stays (agentctl machines confirm <name>), or take it out (agentctl machines remove <name>)\n",
+		removed, strings.Join(held, ", "))
+}
+
+// confirmedLine is what agentctl machines confirm says. revoked: the
+// machine was revoked here by hand before it was held, and stays so.
+func confirmedLine(name string, revoked bool) string {
+	if revoked {
+		return fmt.Sprintf("%s is no longer held, but it stays cut off: it was revoked here (agentctl devices revoke) before it was held, and confirming doesn't undo that. To link it again: agentctl machines remove %s, then join it again with a new code\n", name, name)
+	}
+	return fmt.Sprintf("%s is let back: linked with this machine again, with the scope it had, on this machine's word from now on\n", name)
 }
 
 // printNote prints what this machine noted about a member's CA: it came
