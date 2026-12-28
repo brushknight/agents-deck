@@ -83,6 +83,9 @@ func (m *Manager) WorkspaceFacts() deckfacts.WorkspaceFacts {
 		if x.Cert == "" {
 			pw.HalfJoined = true
 		}
+		if x.Held != nil {
+			pw.HeldBecause, pw.HeldSince = x.Held.Because, x.Held.Since
+		}
 		f.Peers = append(f.Peers, pw)
 	}
 	if m.seenUnlinked == nil {

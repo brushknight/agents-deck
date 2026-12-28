@@ -142,6 +142,7 @@ func (m *Manager) Remove(ctx context.Context, name string) (told bool, err error
 		}
 	}
 	m.dropNode(name)
+	m.holdIntroducedBy(name)
 	return told, nil
 }
 
@@ -241,6 +242,7 @@ func (m *Manager) applyRemovals(ctx context.Context) {
 		}
 		return
 	}
+	m.heldAgain()
 	for _, r := range others {
 		if !m.stillRemoved(r) {
 			continue // replaced since the list was read: a fresh join's record, taken in meanwhile
@@ -248,6 +250,7 @@ func (m *Manager) applyRemovals(ctx context.Context) {
 		x, ok := m.Get(r.Name)
 		if !ok {
 			m.dropNode(r.Name) // a join that never finished
+			m.holdIntroducedBy(r.Name)
 			continue
 		}
 		why := "removed from the workspace by " + r.AddedBy
@@ -259,6 +262,7 @@ func (m *Manager) applyRemovals(ctx context.Context) {
 			continue // replaced during the tell (up to tellTimeout)
 		}
 		if forgot, _ := m.forgetRemoved(r, why); forgot {
+			m.holdIntroducedBy(r.Name)
 			m.wakeAll() // the members hear sooner
 		}
 	}

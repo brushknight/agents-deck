@@ -849,7 +849,8 @@ joins with a code from B, and A is another member:
 
 1. B and N join as above.
 2. B sends A an introduction: a call in B's outbox for A, `{"method": "POST", "path":
-   "/node/v1/introduce", "body": {"member"}}`, where `member` is N's member record signed by B. It waits
+   "/node/v1/introduce", "body": {"member", "origin", "originProof"}}`, where `member` is N's member
+   record signed by B (`origin`: see "Who first brought a machine in" below). It waits
    while A is out of reach and survives a restart, like any outbox call. Unlike other calls it may run
    on A more than once: an introduction sent again (a dropped answer, a stop) is run again and gets a
    new token, and A doesn't keep its answer in `outbox-seen/`. `agentctl machines waiting` lists it.
@@ -859,8 +860,8 @@ joins with a code from B, and A is another member:
    most 4 kept per machine, and 128 in all, the oldest going first). When A is linked with N already it answers `{"already": true}`; a name A
    has with another CA, or for another kind of device, gets `409` and nothing is kept.
 4. B passes the token to N: a call in B's outbox for N, `{"path": "/node/v1/introduced", "body":
-   {"name", "ca", "addresses", "token", "expires"}}`, with A's CA as B pins it and every address B knows
-   for A. B takes the introduction out of its outbox only once this call is in it, so a stop in between
+   {"name", "ca", "addresses", "token", "expires", "origin", "originProof"}}`, with A's CA as B pins it
+   and every address B knows for A. B takes the introduction out of its outbox only once this call is in it, so a stop in between
    sends the introduction again. N keeps a token at most 7 days, whatever `expires` says, and a token it
    holds already only once.
 5. N joins A: `GET /node/v1/ca` and `POST /node/v1/join` on A, both pinned to A's CA (the listener
@@ -879,6 +880,23 @@ joins with a code from B, and A is another member:
 
 Only the machine that took a member in introduces it, never the new machine. That is how a deck behaves,
 not something another machine can check: any member with `admin` scope may introduce.
+
+**Who first brought a machine in.** Each machine keeps, per machine it is linked with, who introduced
+it there (`introducedBy` in `machines.json`). In step 6 that is A for every machine A passes N on to,
+and in step 4 it is B for every member N links with, though the machine may be in the workspace on
+another member's word. So both calls carry `origin`: the member that first brought the machine in, as
+the sender has it (its own `origin` for that machine, or else its `introducedBy`; nothing when the
+machine joined the sender with a code, or an admin there confirmed it). In step 2 it is about N, in
+step 4 about A. The receiver keeps it as `origin` next to `introducedBy`, and it decides which
+machines are held when a machine is removed (see "Removal and leaving").
+
+`originProof` is the sender's CA key's signature over its own name, the machine's name, the machine's
+CA fingerprint and the origin. The receiver checks it against the CA it pins for the sender, and
+refuses the call (`400`) when an origin comes without it. The machine the origin is about never
+handles it: in step 2 it goes from B to A, A keeps it with the token's hash, and N's join only
+presents the token, so N can't change or drop it. An origin that was removed from the workspace
+already gets `409`, and so does a join with a token given for such an introduction: the machine would
+be held the moment it joined. Tokens given or held with an origin go when that origin is removed.
 
 A token works
 once: until the join it started finishes, a retry must carry the same certificate request (the answer
@@ -977,6 +995,43 @@ record:
    and CA, or, when it left itself, its own removal, but only to a machine it was linked with when it
    left (it keeps their CA fingerprints in `left.json` until it joins again); else `404`. X checks the record as in step 2
    before it acts, and asks each member at most once every 5 minutes.
+
+**Machines a removed machine introduced are held.** Any member with `admin` scope may introduce a
+machine, and the machine it introduces joins every member with `admin` scope. So before it was removed,
+X may have introduced a second identity of its own (a CA it holds the key of), and kept its way in
+through it. Nothing can tell that one from a real machine X happened to bring in, so removal takes out
+nothing more, and doesn't leave it as it was either: when a member forgets X (step 1 or 2), every
+machine linked there with `introducedBy` X or `origin` X in its `machines.json` is held there. The
+origin is why this reaches every member: a machine X introduced to one member is passed on by that
+member to the others, which record that member as `introducedBy` and X as `origin` (see "Who first
+brought a machine in"). A held machine:
+
+- its device is revoked (its certificate stops working at once) and narrowed to `view`, so no check
+  that reads a machine's scope (whose removals, records and introductions are taken) counts it;
+- the member stops calling it, and its entry stays, with `"held": {"because": "X", "since", "scope",
+  "wasRevoked"}` (`scope`: what it had; `wasRevoked`: it was revoked there by hand before);
+- `POST /admin/v1/machines/remove` answers `"held"` with the machines X brought in, and GET
+  `/local/machines` (and `/admin/v1/machines`) carries `"held"` on each held machine's row. `agentctl
+  machines`, the Machines page and `agentctl doctor` (a `workspace` warning, also in
+  `workspaceProblems`) name it and who brought it in;
+- `agentctl machines confirm <name>` (`POST /local/machines/confirm {"name"}`, or
+  `/admin/v1/machines/confirm`) lets it back with `scope`, and clears `introducedBy` and `origin`: it
+  is linked there on that member's word from then on, and that member passes no origin on for it. A
+  join with a code made there does the same. A join with an introduction token is refused while it is
+  held (`409`). `agentctl machines remove` takes it out. A machine that was revoked there by hand
+  before it was held (`wasRevoked`) stays revoked: the confirm ends the hold, answers `"revoked":
+  true`, and `agentctl machines confirm` says that it is still cut off.
+
+A machine that joined a member with a code (no `introducedBy` there) is never held there: a person at
+that member made the code. Each member holds the machines X introduced to it, from the removal it
+takes anyway, so nothing new travels; a member that hears of the removal later holds them then. Holds
+are in the audit log (`"action": "hold"`, `"confirm"`).
+
+What a hold doesn't reach: a machine that a held machine brought in itself (with a code made on the
+held machine) has the held machine as its origin, not X. It is held when the held machine is removed,
+so removing a held machine you don't know, not leaving it held, is what closes that. Members record
+origins only from the version that has them: a machine whose introducer was removed before that isn't
+held afterwards, and a member on an older version passes no origin on.
 
 `agentctl machines leave` writes this machine's own removal, sends it to every machine it is linked
 with, and forgets them; the members pass it on with the list, so one out of reach hears it from the
@@ -1631,11 +1686,12 @@ admin package checks this table against its own routes (`TestDocsListEveryCall`)
 | POST | `/admin/v1/agents/restart-idle` | `{"dry"}` (optional) | `{"results": [{"id", "title", "result", "reason"}]}`: every idle agent that can restart is `restarting`, one at a time 3 s apart; the rest `skipped` or `failed` with why. One failing doesn't stop the others |
 | POST | `/admin/v1/accounts/{name}/color` | `{"color"}` | `204`; `409` on a demo deck, which never changes your accounts |
 | POST | `/admin/v1/accounts/{name}/default` | – | `204`: new agents start in this account, as `agentctl accounts default <name>` does; `404` for an account that isn't set up; `409` on a demo deck |
-| GET | `/admin/v1/machines` | – | the dashboard's Machines page: `{"enabled": true, "name", "color", "version", "fingerprint", "machines": [...], "members": [...], "seen": [...], "words": {"away"}}`, the same as `GET /local/machines` (`agentctl machines`): this machine's name, colour, version and CA fingerprint, and per machine its state as in `GET /v1/machines` with `address`, `joined`, `lastSeen`, `scope` and `caFingerprint` (the CA it is linked with here). `members` are the members of the workspace this machine isn't linked with yet, each `{"name", "state", "by", "addedBy", "caFingerprint"}` (`caFingerprint`: the CA in the record this machine holds for it; `state`: `joining` when this machine holds an introduction token for it, `expected` when it was introduced here and joins when it can, `member` when only another member's list has it). `seen` are decks heard on the LAN lately that aren't members, `{"name", "ca", "addresses", "at"}`. `removed` (only on a machine another one removed, until it joins a workspace again or leave runs on it) is who removed it and when, `{"by", "at"}`, from the removal record it took and checked; it is kept in `left.json`. A machine or member can carry notes: `returned` (each time the name, removed, came back with another CA on its introducer's word: `{"by", "caFingerprint", "wasCA", "at"}`), `conflicts` (records refused for naming another CA: `{"by", "caFingerprint", "at", "record"}`), `removedWith` (the CA it had here when its removal was taken) and `disputed` (since when the name was offered with two CAs, until an admin here resolves it); the newest five of each. `words.away` is what screens say for a machine that can't be reached ("out of reach"). Without a network listener: `{"enabled": false, "why"}` (`/local/machines` answers `501`). These machine routes are the same handlers as `/local/machines…`, on the unix socket and the dashboard only |
+| GET | `/admin/v1/machines` | – | the dashboard's Machines page: `{"enabled": true, "name", "color", "version", "fingerprint", "machines": [...], "members": [...], "seen": [...], "words": {"away"}}`, the same as `GET /local/machines` (`agentctl machines`): this machine's name, colour, version and CA fingerprint, and per machine its state as in `GET /v1/machines` with `address`, `joined`, `lastSeen`, `scope` and `caFingerprint` (the CA it is linked with here), and `held` (`{"because", "since", "scope"}`) on a machine cut off here since the machine that introduced it was removed. `members` are the members of the workspace this machine isn't linked with yet, each `{"name", "state", "by", "addedBy", "caFingerprint"}` (`caFingerprint`: the CA in the record this machine holds for it; `state`: `joining` when this machine holds an introduction token for it, `expected` when it was introduced here and joins when it can, `member` when only another member's list has it). `seen` are decks heard on the LAN lately that aren't members, `{"name", "ca", "addresses", "at"}`. `removed` (only on a machine another one removed, until it joins a workspace again or leave runs on it) is who removed it and when, `{"by", "at"}`, from the removal record it took and checked; it is kept in `left.json`. A machine or member can carry notes: `returned` (each time the name, removed, came back with another CA on its introducer's word: `{"by", "caFingerprint", "wasCA", "at"}`), `conflicts` (records refused for naming another CA: `{"by", "caFingerprint", "at", "record"}`), `removedWith` (the CA it had here when its removal was taken) and `disputed` (since when the name was offered with two CAs, until an admin here resolves it); the newest five of each. `words.away` is what screens say for a machine that can't be reached ("out of reach"). Without a network listener: `{"enabled": false, "why"}` (`/local/machines` answers `501`). These machine routes are the same handlers as `/local/machines…`, on the unix socket and the dashboard only |
 | POST | `/admin/v1/machines/check` | `{"address", "code"}` | `{"name", "fingerprint"}`: the first step of joining on its own, before Join: the machine at `address` sent a CA that matches the fingerprint in the code, and its listener answers with a server certificate of that CA that hasn't expired: the same checks as Join's first step. The code is not sent, so it stays good for Join. `502` with why, said from your side (`nothing answers at attic.lan:7341: is agents deck running there, and is port 7341 open?`, no machine of that name, it doesn't answer, something other than agents deck answers there, another machine made the code, its name can't join); `400` without both |
 | POST | `/admin/v1/machines/invite` | – | `{"name", "code", "expires", "port", "fingerprint", "addresses"}`: a one-time join code (`agentctl machines invite`); `addresses` is where other machines can reach this one (`host:port`, as said in every hello; empty when it doesn't know) |
 | POST | `/admin/v1/machines/join` | `{"address", "code"}` | `{"name", "address", "scope"}`: this machine joins the workspace of the machine at `address` (`agentctl machines join`); `502` with why |
-| POST | `/admin/v1/machines/remove` | `{"name"}` | `{"name", "told"}` (`agentctl machines remove`) |
+| POST | `/admin/v1/machines/remove` | `{"name"}` | `{"name", "told", "held"}` (`agentctl machines remove`); `held`: the machines it introduced here, cut off until confirmed (see "Removal and leaving") |
+| POST | `/admin/v1/machines/confirm` | `{"name"}` | `{"name", "revoked"}`: lets back a machine held since the machine that introduced it was removed (`agentctl machines confirm`); `revoked`: it was revoked here by hand before it was held, and stays so; `409` with why (not held, not listed) |
 | POST | `/admin/v1/machines/resolve` | `{"name", "ca"}` | `{"name", "ca"}`: a disputed name keeps the CA with that fingerprint and the other goes (`agentctl machines resolve`); `409` with why (not disputed, not listed, linked with the other CA, or a CA it was never offered with) |
 | POST | `/admin/v1/machines/leave` | – | `{"left"}` (`agentctl machines leave`): the machines told. Linked with no machine, it only cancels the introductions under way and empties nothing shared; `"cancelled"` names them |
 | GET | `/admin/v1/outbox` | – | `{"outbox": [{"machine", "waiting", "answers"}]}`: the calls waiting for each machine (`agentctl machines waiting`) |

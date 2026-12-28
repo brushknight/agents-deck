@@ -564,6 +564,19 @@ func (r *Registry) Revoke(name string) error {
 	})
 }
 
+// Reinstate lets a revoked machine (kind node) in again with the
+// certificate it has: a machine held after its introducer was removed,
+// confirmed by an admin here.
+func (r *Registry) Reinstate(name string) error {
+	return r.update(name, func(d *Device) error {
+		if d.Kind != Node {
+			return fmt.Errorf("%s is a %s device: only machines are let back this way", name, d.Kind)
+		}
+		d.Revoked = false
+		return nil
+	})
+}
+
 // SetWifiOwn records whether a board keeps its own Wi-Fi network (see
 // Device.WifiOwn).
 func (r *Registry) SetWifiOwn(name string, own bool) error {
