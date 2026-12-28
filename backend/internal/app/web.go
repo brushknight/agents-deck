@@ -51,7 +51,7 @@ type WebModule struct {
 func NewWebModule(d WebDeps) *WebModule {
 	srv := &server.Server{Store: d.Store, Deck: d.Deck, Ctl: d.Ctl, Static: web.Static(),
 		WebSession: d.Session, LocalAddr: d.LocalAddr, Hats: d.Hats, Pets: d.Pets,
-		Devices: &devices.Registry{Path: paths.Devices(), Files: filestore.JSON{}}, Audit: &devices.Audit{Path: paths.Audit()},
+		Devices: &devices.Registry{Path: paths.Devices(), Files: filestore.JSON{}}, Audit: &devices.Audit{Path: paths.Audit(), Rotate: filestore.Rename},
 		Tokens:     &devices.Tokens{Path: paths.MCPTokens(), Files: filestore.JSON{}},
 		AgentCalls: httpserver.AgentCalls}
 	// The CLI's config.json edits come here while the service runs.
