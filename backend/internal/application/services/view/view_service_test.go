@@ -2,6 +2,7 @@ package view
 
 import (
 	"bytes"
+	"errors"
 	"log"
 	"os"
 	"strings"
@@ -100,14 +101,14 @@ func TestSetAndClearPassword(t *testing.T) {
 	// Changing it makes another salt and another verifier.
 	first := *d.store.v
 	d.clock.add(time.Hour)
-	if err := d.SetPassword("web", password); err != nil {
+	if err := d.ChangePassword("web", password, password); err != nil {
 		t.Fatal(err)
 	}
 	if string(first.Salt) == string(d.store.v.Salt) || string(first.StoredKey) == string(d.store.v.StoredKey) {
 		t.Error("the same password twice gave the same verifier")
 	}
 	d.audit.take()
-	if err := d.ClearPassword("web"); err != nil {
+	if err := d.ClearPassword("web", password); err != nil {
 		t.Fatal(err)
 	}
 	if d.Status().Set {
@@ -115,6 +116,136 @@ func TestSetAndClearPassword(t *testing.T) {
 	}
 	if l := d.audit.take(); len(l) != 1 || l[0].Action != "view-password clear" || l[0].Device != "web" {
 		t.Fatalf("audit: %+v", l)
+	}
+	if err := d.ClearPassword("web", ""); err != nil || len(d.audit.take()) != 1 {
+		t.Errorf("clearing with none set: %v", err)
+	}
+}
+
+// VA-11 of the security review. The password used to be replaced on the
+// unix socket with no question asked, so any program on the machine, and
+// any agent a member prompts from its own machine, could put its own in.
+// Now a set password is changed or cleared only with that password.
+func TestAChangeNeedsTheCurrentPassword(t *testing.T) {
+	d := newDeck(t)
+	if err := d.SetPassword("local", password); err != nil {
+		t.Fatal(err)
+	}
+	kept := *d.store.v
+	d.audit.take()
+	const other = "chosen on another machine"
+	for name, try := range map[string]func() error{
+		"set again":                 func() error { return d.SetPassword("local", other) },
+		"change without it":         func() error { return d.ChangePassword("local", "", other) },
+		"change with a wrong one":   func() error { return d.ChangePassword("local", "not the password!", other) },
+		"change with the new one":   func() error { return d.ChangePassword("local", other, other) },
+		"clear without it":          func() error { return d.ClearPassword("local", "") },
+		"clear with a wrong one":    func() error { return d.ClearPassword("local", "not the password!") },
+		"clear with a short one":    func() error { return d.ClearPassword("local", "short") },
+		"change with one too short": func() error { return d.ChangePassword("local", "short", other) },
+	} {
+		if err := try(); !errors.Is(err, ErrCurrent) {
+			t.Errorf("%s: %v, want ErrCurrent", name, err)
+		}
+		l := d.audit.take()
+		if len(l) != 1 || l[0].Status != 403 || !strings.Contains(l[0].Detail, "not the current password") {
+			t.Errorf("%s: audit %+v", name, l)
+		}
+		if string(d.store.v.StoredKey) != string(kept.StoredKey) {
+			t.Fatalf("%s: the password changed", name)
+		}
+	}
+	// A new password that breaks the rule is refused before anything is asked.
+	if err := d.ChangePassword("local", password, "short"); err != viewpass.ErrTooShort {
+		t.Errorf("a short new password: %v", err)
+	}
+	// With it, both work.
+	if err := d.ChangePassword("local", password, other); err != nil {
+		t.Fatal(err)
+	}
+	if !d.store.v.Matches(other) || d.store.v.Matches(password) {
+		t.Fatal("the change kept the old password")
+	}
+	if err := d.ClearPassword("local", other); err != nil || d.Status().Set {
+		t.Fatalf("clear with the current password: %v", err)
+	}
+	// A kept password that can't be read can't be checked against: no
+	// change and no clear, only a reset.
+	if err := d.SetPassword("local", password); err != nil {
+		t.Fatal(err)
+	}
+	d.store.broken = true
+	if err := d.ChangePassword("local", password, other); !errors.Is(err, ErrUnreadable) {
+		t.Errorf("a change over an unreadable file: %v", err)
+	}
+	if err := d.SetPassword("local", other); !errors.Is(err, ErrUnreadable) {
+		t.Errorf("a set over an unreadable file: %v", err)
+	}
+	if err := d.ClearPassword("local", password); !errors.Is(err, ErrUnreadable) {
+		t.Errorf("a clear of an unreadable file: %v", err)
+	}
+	if err := d.ResetPassword("local", other); err != nil || !d.Status().Set {
+		t.Errorf("a reset over an unreadable file: %v", err)
+	}
+}
+
+// The way out for a forgotten password asks nothing, so it is loud: its
+// own audit line, and Status says so for a day. It lifts no lock.
+func TestAResetIsLoudAndLiftsNoLock(t *testing.T) {
+	d := newDeck(t)
+	if err := d.SetPassword("local", password); err != nil {
+		t.Fatal(err)
+	}
+	if st := d.Status(); !st.Reset.IsZero() || st.ResetBy != "" {
+		t.Fatalf("a first password counts as a reset: %+v", st)
+	}
+	until := d.clock.now().Add(viewpass.MaxLock)
+	d.store.tries = map[string]viewpass.Attempts{"studio": {Locks: 7, LockedUntil: until}}
+	d.store.all = viewpass.Budget{Locks: 2, LockedUntil: until}
+	d.audit.take()
+	d.clock.add(time.Minute)
+	const other = "set without the old one"
+	if err := d.ResetPassword("local", "short"); err != viewpass.ErrTooShort {
+		t.Fatalf("a short password: %v", err)
+	}
+	if err := d.ResetPassword("local", other); err != nil {
+		t.Fatal(err)
+	}
+	if !d.store.v.Matches(other) {
+		t.Fatal("the reset didn't set the password")
+	}
+	l := d.audit.take()
+	if len(l) != 1 || l[0].Action != "view-password reset" || l[0].Device != "local" || l[0].Status != 200 ||
+		!strings.Contains(l[0].Detail, "without the current password") || strings.Contains(l[0].Detail+l[0].Action, other) {
+		t.Fatalf("audit: %+v", l)
+	}
+	if d.store.tries["studio"].Locks != 7 || !d.store.tries["studio"].LockedUntil.Equal(until) ||
+		!d.store.all.LockedUntil.Equal(until) || d.store.saves != 0 {
+		t.Errorf("the reset touched the locks: %+v %+v", d.store.tries, d.store.all)
+	}
+	at := d.clock.now()
+	if st := d.Status(); !st.Set || !st.Reset.Equal(at) || st.ResetBy != "local" {
+		t.Fatalf("after the reset: %+v", st)
+	}
+	// A change with the new password right after doesn't hide the reset.
+	d.clock.add(time.Hour)
+	if err := d.ChangePassword("web", other, password); err != nil {
+		t.Fatal(err)
+	}
+	if st := d.Status(); !st.Reset.Equal(at) || st.ResetBy != "local" {
+		t.Errorf("a change hid the reset: %+v", st)
+	}
+	d.clock.add(viewpass.ResetWarning - time.Hour - time.Second)
+	if st := d.Status(); st.Reset.IsZero() {
+		t.Error("the warning went before its time")
+	}
+	d.clock.add(time.Second)
+	if st := d.Status(); !st.Reset.IsZero() || st.ResetBy != "" || !st.Set {
+		t.Errorf("a day later: %+v", st)
+	}
+	// And a change after that day drops the mark from the file.
+	if err := d.ChangePassword("web", password, other); err != nil || !d.store.v.Reset.IsZero() {
+		t.Errorf("a change a day later: %v, mark %v", err, d.store.v.Reset)
 	}
 }
 

@@ -37,4 +37,8 @@ func TestViewStatusLine(t *testing.T) {
 	if l := viewStatusLine(&viewsvc.Status{Set: true, Since: time.Date(2026, 12, 12, 10, 0, 0, 0, time.Local)}); !strings.Contains(l, "12 Dec 2026") {
 		t.Error(l)
 	}
+	reset := viewStatusLine(&viewsvc.Status{Set: true, Since: time.Now(), Reset: time.Now(), ResetBy: "local"})
+	if !strings.Contains(reset, "reset without the old one (by local)") || !strings.Contains(reset, "view-password reset") {
+		t.Error(reset)
+	}
 }

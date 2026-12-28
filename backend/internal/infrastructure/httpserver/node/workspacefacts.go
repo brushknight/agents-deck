@@ -33,6 +33,10 @@ func (m *Manager) WorkspaceFacts() deckfacts.WorkspaceFacts {
 	if f.Port == "" {
 		f.Port = DefaultPort
 	}
+	if m.Views != nil {
+		st := m.Views.Status()
+		f.View.Reset, f.View.ResetBy = st.Reset, st.ResetBy
+	}
 	list := m.List()
 	linked := map[string]bool{m.Name: true}
 	for _, x := range list {

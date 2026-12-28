@@ -67,6 +67,10 @@ const (
 	TotalWindow    = time.Hour
 	FirstTotalLock = time.Hour
 
+	// ResetWarning is how long a machine tells its owner that its view
+	// password was reset without the one before it.
+	ResetWarning = 24 * time.Hour
+
 	// ChallengeTTL is how long a started check may take; MaxChallenges how
 	// many a viewing machine may have open.
 	ChallengeTTL  = 60 * time.Second

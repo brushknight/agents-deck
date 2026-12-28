@@ -106,6 +106,25 @@ func WorkspaceProblemsOf(f deckfacts.WorkspaceFacts) []WorkspaceProblem {
 		add(name+" was offered with two CAs: the shared feed leaves out what is written in its name until an admin here keeps one",
 			"run agentctl machines on "+name+" (its first line shows its CA), then here: agentctl machines resolve "+name+" --ca <that fingerprint>")
 	}
+	out = append(out, viewProblems(f.View, now)...)
+	return out
+}
+
+// viewProblems words what the owner should know about this machine's view
+// password.
+func viewProblems(v deckfacts.ViewFacts, now time.Time) []WorkspaceProblem {
+	var out []WorkspaceProblem
+	if !v.Reset.IsZero() {
+		by := "a program on this computer"
+		if v.ResetBy == "web" {
+			by = "the dashboard"
+		}
+		out = append(out, WorkspaceProblem{
+			Detail: "this machine's view password was reset " + when(v.Reset, now) + " without the old one, by " + by +
+				": whoever knows the new one can view this machine from another machine of the workspace",
+			Fix: "if that wasn't you, set your own (agentctl machines view-password reset) and look at audit.log for what asked; this line goes a day after the reset",
+		})
+	}
 	return out
 }
 

@@ -5,6 +5,7 @@ package main
 // dashboard; without one, viewing is off.
 
 import (
+	"bufio"
 	"crypto/rand"
 	"errors"
 	"fmt"
@@ -20,51 +21,92 @@ func viewPasswordCmd(args []string) error {
 	if len(args) == 0 {
 		args = []string{"status"}
 	}
+	status := func() (*viewsvc.Status, error) {
+		var r machinesReply
+		err := call("GET", "/local/machines", nil, &r)
+		return r.ViewPassword, err
+	}
 	switch args[0] {
 	case "status":
 		if len(args) != 1 {
 			return errors.New(machinesUsage)
 		}
-		var r machinesReply
-		if err := call("GET", "/local/machines", nil, &r); err != nil {
+		st, err := status()
+		if err != nil {
 			return err
 		}
-		fmt.Println(viewStatusLine(r.ViewPassword))
+		fmt.Println(viewStatusLine(st))
 		return nil
-	case "set":
-		generate := len(args) == 2 && args[1] == "--generate"
-		if len(args) != 1 && !generate {
+	case "set", "reset":
+		reset := args[0] == "reset"
+		rest, yes := args[1:], false
+		if reset {
+			rest, yes = withYes(rest)
+		}
+		generate := len(rest) == 1 && rest[0] == "--generate"
+		if len(rest) != 0 && !generate {
 			return errors.New(machinesUsage)
 		}
-		var password string
-		var err error
+		st, err := status()
+		if err != nil {
+			return err
+		}
+		in := &secretReader{}
+		body := map[string]string{}
+		path := "/local/machines/view-password"
+		switch {
+		case reset:
+			path += "/reset"
+			if err := askFirst(yes, "Set a new view password without the current one? Every open view ends, no lock is lifted, and agentctl doctor says so for a day. [y/N] ", "not changed"); err != nil {
+				return err
+			}
+		case st != nil && st.Set:
+			// A set password is changed only with that password.
+			if body["current"], err = in.ask("Current view password: "); err != nil {
+				return err
+			}
+		}
 		if generate {
-			password, err = generatedPassword(rand.Reader)
+			body["password"], err = generatedPassword(rand.Reader)
 		} else {
-			password, err = askViewPassword()
+			body["password"], err = askViewPassword(in)
 		}
 		if err != nil {
 			return err
 		}
-		var st viewsvc.Status
-		if err := call("POST", "/local/machines/view-password", map[string]string{"password": password}, &st); err != nil {
+		if err := call("POST", path, body, nil); err != nil {
 			return err
 		}
 		if generate {
-			fmt.Println(password)
+			fmt.Println(body["password"])
 			fmt.Fprintln(os.Stderr, "this is the view password, shown once: keep it somewhere safe")
 		}
 		fmt.Fprintln(os.Stderr, "the other machines of the workspace can view this one with that password; every view that was open has ended")
+		if reset {
+			fmt.Fprintln(os.Stderr, "machines that were locked out stay locked out; agentctl doctor says for a day that the password was reset")
+		}
 		return nil
 	case "clear":
 		rest, yes := withYes(args[1:])
 		if len(rest) != 0 {
 			return errors.New(machinesUsage)
 		}
+		st, err := status()
+		if err != nil {
+			return err
+		}
+		if st != nil && !st.Set {
+			fmt.Println("viewing is off already: no view password is set")
+			return nil
+		}
 		if err := askFirst(yes, "Turn viewing off? No machine can view this one until you set a view password again. [y/N] ", "not changed"); err != nil {
 			return err
 		}
-		if err := call("POST", "/local/machines/view-password/clear", nil, nil); err != nil {
+		current, err := (&secretReader{}).ask("Current view password: ")
+		if err != nil {
+			return err
+		}
+		if err := call("POST", "/local/machines/view-password/clear", map[string]string{"current": current}, nil); err != nil {
 			return err
 		}
 		fmt.Println("viewing is off: no machine can view this one")
@@ -81,23 +123,48 @@ func viewStatusLine(st *viewsvc.Status) string {
 	case !st.Set:
 		return "viewing is off: no view password is set (agentctl machines view-password set)"
 	}
-	return "the other machines can view this one with its view password, set " + st.Since.Local().Format("2 Jan 2006 15:04")
+	line := "the other machines can view this one with its view password, set " + st.Since.Local().Format("2 Jan 2006 15:04")
+	if !st.Reset.IsZero() {
+		line += "\nit was reset without the old one (by " + st.ResetBy + "): if that wasn't you, set your own with agentctl machines view-password reset"
+	}
+	return line
+}
+
+// secretReader reads passwords: from the terminal without showing them,
+// or one per line from a pipe. One reader for a whole command, so a pipe's
+// second line isn't lost in the first read's buffer.
+type secretReader struct {
+	piped *bufio.Reader
+}
+
+func (s *secretReader) ask(prompt string) (string, error) {
+	if stdinIsTerminal() {
+		return askPassword(prompt)
+	}
+	if s.piped == nil {
+		s.piped = bufio.NewReader(os.Stdin)
+	}
+	line, err := s.piped.ReadString('\n')
+	if err != nil && line == "" {
+		return "", errors.New("no password on stdin: one line each, the current one first when one is set")
+	}
+	return strings.TrimRight(line, "\r\n"), nil
 }
 
 // askViewPassword asks for the new password twice, without showing it. From
 // a pipe it reads one line.
-func askViewPassword() (string, error) {
-	first, err := askPassword(fmt.Sprintf("New view password (at least %d characters): ", viewpass.MinLength))
+func askViewPassword(in *secretReader) (string, error) {
+	first, err := in.ask(fmt.Sprintf("New view password (at least %d characters): ", viewpass.MinLength))
 	if err != nil {
 		return "", err
 	}
 	if err := viewpass.CheckPassword(first); err != nil {
 		return "", err
 	}
-	if !isTerminal() {
+	if !stdinIsTerminal() {
 		return first, nil
 	}
-	again, err := askPassword("Again: ")
+	again, err := in.ask("Again: ")
 	if err != nil {
 		return "", err
 	}
