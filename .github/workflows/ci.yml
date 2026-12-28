@@ -29,13 +29,20 @@ jobs:
           go vet ./...
           go test -race ./...
           go test ./internal/domain/redact # the full Clip sweeps: under -race they run a sample
-      - name: no known vulnerabilities (govulncheck on the agentctl it builds)
+      - name: known vulnerabilities (govulncheck on the agentctl it builds; a warning here, the release fails on it)
         working-directory: backend
         # Binary mode: what ships is checked, with the Go it was built with.
+        # A new advisory shouldn't turn every PR red: it warns here, and the
+        # release workflow refuses to publish until the toolchain is bumped.
         run: |
           go install golang.org/x/vuln/cmd/govulncheck@v1.11.0
           CGO_ENABLED=0 go build -trimpath -o "$RUNNER_TEMP/agentctl" ./cmd/agentctl
-          "$(go env GOPATH)/bin/govulncheck" -mode=binary "$RUNNER_TEMP/agentctl"
+          if ! "$(go env GOPATH)/bin/govulncheck" -mode=binary "$RUNNER_TEMP/agentctl" > "$RUNNER_TEMP/vuln.txt" 2>&1; then
+            cat "$RUNNER_TEMP/vuln.txt"
+            echo "::warning::govulncheck found known vulnerabilities in agentctl (see this step's log): bump the Go toolchain in backend/go.mod; a release fails until then"
+          else
+            cat "$RUNNER_TEMP/vuln.txt"
+          fi
       - name: Deck Link code matches link.proto
         working-directory: backend
         run: |

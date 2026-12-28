@@ -81,7 +81,10 @@ notes) and attaches the files above. Its jobs:
 
 `publish` waits for `macos` and the firmware. If `linux` or `windows` fails, the release still goes
 out, without that platform's files, and the run shows a warning: fix it and run the workflow again
-for the same tag. Publishing a release from the GitHub UI works too: the workflow
+for the same tag. Before anything is uploaded, `publish` runs `govulncheck` on agentctl built from
+the tag: a known vulnerability in what would ship stops the release (bump the Go toolchain in
+`backend/go.mod` and tag again). CI runs the same check on every push and PR, as a warning only.
+Publishing a release from the GitHub UI works too: the workflow
 fills that release. To rebuild an existing tag, run the workflow by hand (Actions → release → Run
 workflow). Before the first real one, a pre-release tag (`v0.1.0-rc.1`) runs the whole thing end to
 end.
