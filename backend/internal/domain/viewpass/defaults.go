@@ -66,6 +66,13 @@ const (
 	TotalTries     = 20
 	TotalWindow    = time.Hour
 	FirstTotalLock = time.Hour
+	// DayTries within DayWindow lock viewing for every machine too: the
+	// slower count, for guesses kept just under TotalTries an hour (19 an
+	// hour under new names would be 456 a day). One machine alone stays
+	// under this one as well: its own locks let it make about 40 wrong
+	// tries in its first day. Two names guessing flat out reach it.
+	DayTries  = 50
+	DayWindow = 24 * time.Hour
 
 	// ResetWarning is how long a machine tells its owner that its view
 	// password was reset without the one before it.

@@ -275,3 +275,69 @@ func TestOfflineGuessCost(t *testing.T) {
 	per := time.Since(start) / n
 	t.Logf("one offline guess at %d rounds: %v on one core here", v.Iter, per.Round(time.Millisecond))
 }
+
+// R-1 of the recheck. 19 wrong passwords an hour never reached the count
+// of 20 within an hour: 456 a day under new names, and no lock. The slower
+// count stops that at DayTries within a day.
+func TestJustUnderTheHourlyCountIsLockedByTheDay(t *testing.T) {
+	start := time.Date(2026, 12, 28, 10, 0, 0, 0, time.UTC)
+	var b Budget
+	wrong, lockedAt := 0, time.Time{}
+	for hour := 0; hour < 24 && lockedAt.IsZero(); hour++ {
+		for i := 0; i < TotalTries-1; i++ {
+			now := start.Add(time.Duration(hour)*time.Hour + time.Duration(i)*time.Minute)
+			if _, locked := b.Locked(now); locked {
+				t.Fatalf("locked at %s before a lock was set", now)
+			}
+			var locked bool
+			b, locked = b.Failed(now)
+			wrong++
+			if locked {
+				lockedAt = now
+				break
+			}
+		}
+	}
+	if wrong != DayTries || lockedAt.IsZero() {
+		t.Fatalf("%d wrong passwords at %d an hour, locked at %v: want a lock at the %dth", wrong, TotalTries-1, lockedAt, DayTries)
+	}
+	if until, locked := b.Locked(lockedAt.Add(time.Minute)); !locked || !until.Equal(lockedAt.Add(FirstTotalLock)) {
+		t.Fatalf("the lock: %v %v", until, locked)
+	}
+	// A week of it: far under what 19 an hour gave (3,192).
+	b, wrong = Budget{}, 0
+	for m := 0; m < 7*24*60; m += 3 {
+		now := start.Add(time.Duration(m) * time.Minute)
+		if _, locked := b.Locked(now); locked {
+			continue
+		}
+		b, _ = b.Failed(now)
+		wrong++
+	}
+	if wrong > 7*DayTries {
+		t.Errorf("%d wrong passwords got through in a week, over %d", wrong, 7*DayTries)
+	}
+	// One machine alone can't reach it: its own locks give it under
+	// DayTries in any day (about 40 in the first).
+	var a Attempts
+	mine := 0
+	for m := 0; m < 24*60; m++ {
+		now := start.Add(time.Duration(m) * time.Minute)
+		if _, locked := a.Locked(now); locked {
+			continue
+		}
+		a, _ = a.Failed(now)
+		mine++
+	}
+	if mine >= DayTries {
+		t.Errorf("one machine alone makes %d wrong tries in a day: it would lock the others out", mine)
+	}
+	// The wrong passwords kept never grow past what the count needs.
+	b = Budget{}
+	for i := 0; i < 500; i++ {
+		b, _ = b.Failed(start.Add(time.Duration(i) * 40 * time.Minute))
+		if len(b.Recent) >= DayTries {
+			t.Fatalf("%d kept", len(b.Recent))
+		}
+	}
+}
