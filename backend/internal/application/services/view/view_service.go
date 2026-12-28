@@ -32,11 +32,15 @@ type Service struct {
 	Random io.Reader
 
 	mu sync.Mutex
+	// storeSaid is what the store last said was wrong with each file ("":
+	// nothing), so a file that stays unreadable is logged once, not at
+	// every hello.
+	storeSaid map[string]string
 }
 
 // NewService is the service over store, writing to log, on the clock now.
 func NewService(store viewstore.Store, log audit.Audit, now func() time.Time) *Service {
-	return &Service{store: store, log: log, now: now, Random: rand.Reader}
+	return &Service{store: store, log: log, now: now, Random: rand.Reader, storeSaid: map[string]string{}}
 }
 
 // Status says whether this machine can be viewed.
@@ -55,18 +59,38 @@ func (s *Service) Status() Status {
 }
 
 // verifier is the kept verifier (s.mu held). The file is read every time:
-// it is small, and a password set by another agentctl is seen at once.
+// it is small, and a password set by another agentctl is seen at once. One
+// that can't be read is none, so viewing is off, and the file is left as
+// it is: when it reads again, viewing is on again with the same password.
 func (s *Service) verifier() (viewpass.Verifier, bool) {
 	v, ok, err := s.store.Verifier()
-	if err != nil {
-		log.Printf("view password: %v: viewing is off", err)
-	}
+	s.storeNote("view password", err, "viewing is off until it can be read; the file is left as it is")
 	return v, ok
+}
+
+// storeNote logs what the store said about one of its files, once: again
+// only when it says something else, or when the file reads again (s.mu
+// held).
+func (s *Service) storeNote(what string, err error, then string) {
+	said := ""
+	if err != nil {
+		said = err.Error()
+	}
+	if s.storeSaid[what] == said {
+		return
+	}
+	s.storeSaid[what] = said
+	if err != nil {
+		log.Printf("%s: %v: %s", what, err, then)
+		return
+	}
+	log.Printf("%s: its file reads again", what)
 }
 
 // SetPassword sets or changes this machine's view password, for by (this
 // computer: "local" or "web"). The password is not kept: only its
-// verifier. A new password clears every lock.
+// verifier. A new password lifts no lock: the wrong passwords counted stay
+// counted (only time takes them back, viewpass.HalfLife).
 func (s *Service) SetPassword(by, password string) error {
 	if err := viewpass.CheckPassword(password); err != nil {
 		return err
@@ -85,7 +109,6 @@ func (s *Service) SetPassword(by, password string) error {
 	if err := s.store.SaveVerifier(v); err != nil {
 		return err
 	}
-	s.passwordChanged()
 	s.audit(by, "view-password set", 200, "")
 	return nil
 }
@@ -97,17 +120,8 @@ func (s *Service) ClearPassword(by string) error {
 	if err := s.store.ClearVerifier(); err != nil {
 		return err
 	}
-	s.passwordChanged()
 	s.audit(by, "view-password clear", 200, "")
 	return nil
-}
-
-// passwordChanged is what follows a new or cleared password (s.mu held):
-// no machine stays locked out.
-func (s *Service) passwordChanged() {
-	if err := s.store.SaveAttempts(map[string]viewpass.Attempts{}); err != nil {
-		log.Printf("view password: the locks couldn't be cleared: %v", err)
-	}
 }
 
 // audit writes one line. Nothing secret is ever in one: no password, proof,

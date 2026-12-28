@@ -16,6 +16,9 @@ type fakeStore struct {
 	broken   bool // the file can't be read
 	failSave bool
 	tries    map[string]viewpass.Attempts
+	all      viewpass.Budget
+	noTries  error // the wrong passwords can't be read
+	saves    int   // how often they were saved
 }
 
 func (f *fakeStore) Verifier() (viewpass.Verifier, bool, error) {
@@ -47,23 +50,30 @@ func (f *fakeStore) ClearVerifier() error {
 	return nil
 }
 
-func (f *fakeStore) Attempts() (map[string]viewpass.Attempts, error) {
+func (f *fakeStore) Attempts() (viewpass.Tries, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	m := map[string]viewpass.Attempts{}
-	for k, v := range f.tries {
-		m[k] = v
+	if f.noTries != nil {
+		return viewpass.Tries{}, f.noTries
 	}
-	return m, nil
+	t := viewpass.Tries{Machines: map[string]viewpass.Attempts{}, All: f.all}
+	t.All.Recent = append([]time.Time(nil), f.all.Recent...)
+	for k, v := range f.tries {
+		t.Machines[k] = v
+	}
+	return t, nil
 }
 
-func (f *fakeStore) SaveAttempts(m map[string]viewpass.Attempts) error {
+func (f *fakeStore) SaveAttempts(t viewpass.Tries) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	f.saves++
 	f.tries = map[string]viewpass.Attempts{}
-	for k, v := range m {
+	for k, v := range t.Machines {
 		f.tries[k] = v
 	}
+	f.all = t.All
+	f.all.Recent = append([]time.Time(nil), t.All.Recent...)
 	return nil
 }
 
