@@ -25,6 +25,7 @@ const machinesUsage = `usage: agentctl machines                      the machine
        agentctl machines invite               a one-time code for a new machine (5 minutes)
        agentctl machines join <address> <code>  join the workspace of the machine at address
        agentctl machines remove <name> [--yes]  take a machine out of the workspace, on every member (asks first)
+       agentctl machines confirm <name>       let back a machine held since the machine that introduced it was removed
        agentctl machines resolve <name> --ca <fingerprint>  keep that CA for a name offered with two, drop the other
        agentctl machines leave [--yes]        take this machine out of the workspace (every member is told; asks first)
        agentctl machines waiting              calls waiting for a machine out of reach, and recent answers
@@ -63,6 +64,15 @@ func machinesCmd(args []string) error {
 		fmt.Printf("joined %s at %s: each machine may %s on the other\n", r.Name, r.Address, scopeWords(r.Scope))
 		fmt.Println("the other members are told about this machine and link with it as they can be reached: agentctl machines shows them")
 		return nil
+	case "confirm":
+		if len(args) != 2 {
+			return errors.New(machinesUsage)
+		}
+		if err := call("POST", "/local/machines/confirm", map[string]string{"name": args[1]}, nil); err != nil {
+			return err
+		}
+		fmt.Printf("%s is let back: linked with this machine again, with the scope it had, on this machine's word from now on\n", args[1])
+		return nil
 	case "resolve":
 		if len(args) != 4 || args[2] != "--ca" {
 			return errors.New(machinesUsage)
@@ -84,6 +94,7 @@ func machinesCmd(args []string) error {
 		var r struct {
 			Name string
 			Told bool
+			Held []string
 		}
 		if err := callTimeout("POST", "/local/machines/remove", map[string]string{"name": args[1]}, &r, 20*time.Second); err != nil {
 			return err
@@ -93,6 +104,9 @@ func machinesCmd(args []string) error {
 			fmt.Printf("%s was told and leaves the workspace\n", r.Name)
 		} else {
 			fmt.Printf("%s couldn't be reached: it learns it was removed when it next tries to reach a member\n", r.Name)
+		}
+		if len(r.Held) > 0 {
+			fmt.Print(heldAfterRemove(r.Name, r.Held))
 		}
 		return nil
 	case "waiting":
@@ -341,12 +355,23 @@ func printMachines(w io.Writer, r machinesReply, agents map[string]int, now time
 		fmt.Fprintln(w, "* not this machine's version: machines on different versions may not take each other's shared changes; agentctl doctor says when they don't")
 	}
 	for _, m := range r.Machines {
+		if m.Held != nil {
+			fmt.Fprintf(w, "%s is cut off here (%s): %s introduced it and was removed. If %s is yours: agentctl machines confirm %s; if not: agentctl machines remove %s\n",
+				m.Name, noteWhen(m.Held.Since), m.Held.Because, m.Name, m.Name, m.Name)
+		}
 		printNote(w, m.Name, m.CAFingerprint, m.MemberNote) // linked, and still disputed after a code join
 	}
 	for _, m := range r.Members {
 		printNote(w, m.Name, m.CAFingerprint, m.MemberNote)
 	}
 	return nil
+}
+
+// heldAfterRemove is what remove says about the machines the removed one
+// had introduced here: cut off until confirmed.
+func heldAfterRemove(removed string, held []string) string {
+	return fmt.Sprintf("%s also brought in %s: cut off here until you say it stays (agentctl machines confirm <name>), or take it out (agentctl machines remove <name>)\n",
+		removed, strings.Join(held, ", "))
 }
 
 // printNote prints what this machine noted about a member's CA: it came

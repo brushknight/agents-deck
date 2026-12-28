@@ -59,6 +59,9 @@ type Machine struct {
 	// with an introduction token (introduce.go): that member's records
 	// about it are taken (members.go).
 	IntroducedBy string `json:"introducedBy,omitempty"`
+	// Held: the machine that introduced it was removed, so it is cut off
+	// here until an admin here confirms it (held.go). nil: it isn't.
+	Held *Held `json:"held,omitempty"`
 }
 
 // Manager is this machine's side of the workspace.
@@ -315,6 +318,24 @@ func (m *Manager) put(x Machine) error {
 		}
 	}
 	return err
+}
+
+// edit changes name's entry in machines.json with fn, under the same lock
+// as put; fn returns false to leave it as it is. ok: name is there and fn
+// changed it.
+func (m *Manager) edit(name string, fn func(*Machine) bool) (x Machine, ok bool, err error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	ms, err := m.loadToSave()
+	if err != nil {
+		return Machine{}, false, err
+	}
+	x, had := ms[name]
+	if !had || !fn(&x) {
+		return x, false, nil
+	}
+	ms[name] = x
+	return x, true, m.save(ms)
 }
 
 func (m *Manager) drop(name string) error {

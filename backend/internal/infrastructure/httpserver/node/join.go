@@ -147,6 +147,16 @@ func (m *Manager) ServeJoin(w http.ResponseWriter, r *http.Request) {
 	// introduction brought) has replaced meanwhile.
 	m.removing.Lock()
 	defer m.removing.Unlock()
+	if by != "" && m.isHeld(req.Name) {
+		// Held since the machine that introduced it was removed (held.go):
+		// another introduction doesn't let it back, a confirm here does.
+		m.audit(req.Name, "join", http.StatusConflict, "refused: held here until an admin confirms it")
+		writeErr(w, http.StatusConflict, fmt.Sprintf("%q is held on %s since the machine that introduced it was removed: an admin there lets it back (agentctl machines confirm %s), or a new join code does", req.Name, m.Name, req.Name))
+		return
+	}
+	if by == "" {
+		m.releaseForCode(req.Name) // a person here made the code
+	}
 	if by != "" && m.isRemoved(req.Name) {
 		// Removed since it was introduced: a token doesn't bring it back
 		// (removal.go); only a fresh join with a code does.
@@ -541,6 +551,9 @@ func (m *Manager) joinWith(ctx context.Context, addr, name string, theirCA *x509
 // not its host name, which may differ from the address used), and this
 // machine shows the certificate it holds there.
 func (m *Manager) Client(x Machine) (*http.Client, error) {
+	if x.Held != nil {
+		return nil, fmt.Errorf("%s is %w; agentctl machines confirm %s lets it back", x.Name, errHeld, x.Name)
+	}
 	theirCA, err := parseCert([]byte(x.CA))
 	if err != nil {
 		return nil, err
@@ -559,6 +572,9 @@ func (m *Manager) Client(x Machine) (*http.Client, error) {
 // StreamClient is the client for attach streams to x: as Client, on
 // HTTP/2, with pings.
 func (m *Manager) StreamClient(x Machine) (*http.Client, error) {
+	if x.Held != nil {
+		return nil, fmt.Errorf("%s is %w; agentctl machines confirm %s lets it back", x.Name, errHeld, x.Name)
+	}
 	theirCA, err := parseCert([]byte(x.CA))
 	if err != nil {
 		return nil, err

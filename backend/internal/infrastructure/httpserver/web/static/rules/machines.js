@@ -74,6 +74,9 @@ export const rttText = (m) => (m?.rttMs > 0 ? `${m.rttMs} ms` : '');
 export function memberNotes(row, when = (iso) => iso) {
   const out = [];
   const name = row?.name || '';
+  if (row?.held) {
+    out.push({ text: `${name} is cut off here (${when(row.held.since)}): ${row.held.because} introduced it and was removed, so it may be ${row.held.because}'s own way back in. If ${name} is yours, let it back; if not, remove it.`, cmd: `agentctl machines confirm ${name}` });
+  }
   for (const r of row?.returned || []) {
     out.push({ text: `${name} came back with another CA, introduced by ${r.by} (${when(r.at)}). If you didn't set it up again, take it out:`, cmd: `agentctl machines remove ${name}` });
   }
