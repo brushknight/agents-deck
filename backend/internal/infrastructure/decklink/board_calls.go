@@ -362,7 +362,8 @@ func (s deckCalls) boardRefused(d devices.Device, method, p string, need access.
 // boardElsewhere answers a call the API's mux didn't send to its route:
 // one for another machine's agent goes there (ForwardCall sends only the
 // calls the deck makes, and refuses the rest with "bad path"), and a path
-// with an empty, "." or ".." id was redirected (301) to its cleaned path
+// with an empty, "." or ".." id was redirected (307 since Go 1.27, 301
+// before) to its cleaned path
 // (the redirect's HTML page, which a board never read, isn't kept), and one
 // with an id of just "/" matched no route (404, nothing ran: the mux's
 // text page has no error a board reads either).
@@ -372,7 +373,7 @@ func (s deckCalls) boardElsewhere(d devices.Device, method, route, p string, raw
 		code, out = s.RemoteCall(d, method, p, id, rest, raw)
 		return code, out, true
 	}
-	code = http.StatusMovedPermanently
+	code = http.StatusTemporaryRedirect // what net/http's mux answers since Go 1.27
 	switch {
 	case slices.Contains(strings.Split(route, "/"), "%2F"):
 		code = http.StatusNotFound

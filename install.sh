@@ -183,7 +183,7 @@ DESKTOP
 from_source() {
   root="$clone"
   in_clone || { echo "--source runs from a clone of the repo: ./install.sh --source" >&2; exit 1; }
-  command -v go >/dev/null 2>&1 || { echo "--source needs Go 1.24+ (brew install go, or go.dev/dl)" >&2; exit 1; }
+  command -v go >/dev/null 2>&1 || { echo "--source needs Go 1.27+ (brew install go, or go.dev/dl)" >&2; exit 1; }
   v="$(git -C "$root" describe --tags --always --dirty 2>/dev/null || echo dev)"
   echo "agents deck from source ($v)"
   mkdir -p "$HOME/.local/bin"

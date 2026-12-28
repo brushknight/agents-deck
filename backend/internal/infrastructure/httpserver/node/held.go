@@ -48,6 +48,7 @@ import (
 
 	"github.com/brushknight/agents-deck/backend/internal/application/devices"
 	"github.com/brushknight/agents-deck/backend/internal/domain/access"
+	"github.com/brushknight/agents-deck/backend/internal/domain/viewpass"
 )
 
 // Held says why a machine is cut off here (Machine.Held).
@@ -104,6 +105,9 @@ func (m *Manager) holdIntroducedBy(removed string) (names []string) {
 		_ = m.Devices.SetScope(x.Name, access.View)
 		_ = m.Devices.Revoke(x.Name)
 		m.dropClient(x.Name)
+		if m.Views != nil {
+			m.Views.Drop(x.Name, viewpass.EndedRemoved) // its view of this machine ends with the hold, not at the next sweep
+		}
 		m.audit(x.Name, "hold", http.StatusOK, "cut off here: introduced by "+removed+", which was removed; agentctl machines confirm "+x.Name+" lets it back")
 		log.Printf("node: %s is held: %s introduced it and was removed; agentctl machines confirm %s lets it back, agentctl machines remove %s takes it out", x.Name, removed, x.Name, x.Name)
 		names = append(names, x.Name)

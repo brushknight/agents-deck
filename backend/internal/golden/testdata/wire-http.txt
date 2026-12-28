@@ -577,12 +577,12 @@ local PUT /v1/map/positions {"zoom": 1, "x": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
   body: {"error":"bad body: http: request body too large"}
   audit   {"device":"local","action":"PUT /v1/map/positions","status":400}
 local GET /v1
-  -> 301
+  -> 307
   Agents-Deck-Version: 0.0.0-golden
   Content-Length: the body's
   Content-Type: text/html; charset=utf-8
   Location: /v1/
-  body: <a href="/v1/">Moved Permanently</a>.
+  body: <a href="/v1/">Temporary Redirect</a>.
 local GET /v1/
   -> 404
   Agents-Deck-Version: 0.0.0-golden
@@ -591,12 +591,12 @@ local GET /v1/
   X-Content-Type-Options: nosniff
   body: 404 page not found
 local GET /v1//state
-  -> 301
+  -> 307
   Agents-Deck-Version: 0.0.0-golden
   Content-Length: the body's
   Content-Type: text/html; charset=utf-8
   Location: /v1/state
-  body: <a href="/v1/state">Moved Permanently</a>.
+  body: <a href="/v1/state">Temporary Redirect</a>.
 local GET /v1/state/
   -> 404
   Agents-Deck-Version: 0.0.0-golden
@@ -653,12 +653,12 @@ local GET /v1/agents/k3f9a2/
   X-Content-Type-Options: nosniff
   body: 404 page not found
 local GET /v1/agents/k3f9a2/../../state
-  -> 301
+  -> 307
   Agents-Deck-Version: 0.0.0-golden
   Content-Length: the body's
   Content-Type: text/html; charset=utf-8
   Location: /v1/state
-  body: <a href="/v1/state">Moved Permanently</a>.
+  body: <a href="/v1/state">Temporary Redirect</a>.
 local GET /v1/agents/k3f9a2/queue/
   -> 404
   Agents-Deck-Version: 0.0.0-golden
@@ -667,12 +667,12 @@ local GET /v1/agents/k3f9a2/queue/
   X-Content-Type-Options: nosniff
   body: 404 page not found
 local GET /v1/./state
-  -> 301
+  -> 307
   Agents-Deck-Version: 0.0.0-golden
   Content-Length: the body's
   Content-Type: text/html; charset=utf-8
   Location: /v1/state
-  body: <a href="/v1/state">Moved Permanently</a>.
+  body: <a href="/v1/state">Temporary Redirect</a>.
 local GET /v1/%73tate
   -> 200
   Agents-Deck-Version: 0.0.0-golden
@@ -726,7 +726,7 @@ local GET /
   X-Content-Type-Options: nosniff
   body: 404 page not found
 local POST /v1/agents//focus
-  -> 301
+  -> 307
   Agents-Deck-Version: 0.0.0-golden
   Content-Length: the body's
   Location: /v1/agents/focus
@@ -779,7 +779,7 @@ local POST /v1/agents/k3f9a2@/focus
   body: {"error":"no such agent"}
   audit   {"device":"local","action":"POST /v1/agents/k3f9a2@/focus","status":404}
 local POST /v1/agents/k3f9a2/queue//cancel
-  -> 301
+  -> 307
   Agents-Deck-Version: 0.0.0-golden
   Content-Length: the body's
   Location: /v1/agents/k3f9a2/queue/cancel
@@ -801,7 +801,7 @@ local POST /v1/agents/k3f9a2/pet/feed
   body: 404 page not found
   audit   {"device":"local","action":"POST /v1/agents/k3f9a2/pet/feed","status":404}
 local POST /v1/live//add
-  -> 301
+  -> 307
   Agents-Deck-Version: 0.0.0-golden
   Content-Length: the body's
   Location: /v1/live/add
@@ -837,7 +837,7 @@ local PUT /v1/links/k3f9a2/
   body: 404 page not found
   audit   {"device":"local","action":"PUT /v1/links/k3f9a2/","status":404}
 local DELETE /v1/links//m7q2xd
-  -> 301
+  -> 307
   Agents-Deck-Version: 0.0.0-golden
   Content-Length: the body's
   Location: /v1/links/m7q2xd
@@ -1979,7 +1979,7 @@ net:desk-viewer GET /v1/
   X-Frame-Options: DENY
   body: 404 page not found
 net:desk-viewer GET /v1//state
-  -> 301
+  -> 307
   Cache-Control: no-store
   Content-Length: the body's
   Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
@@ -1988,7 +1988,7 @@ net:desk-viewer GET /v1//state
   Referrer-Policy: no-referrer
   X-Content-Type-Options: nosniff
   X-Frame-Options: DENY
-  body: <a href="/v1/state">Moved Permanently</a>.
+  body: <a href="/v1/state">Temporary Redirect</a>.
 net:desk-viewer GET /v1/state/
   -> 404
   Cache-Control: no-store
@@ -2070,7 +2070,7 @@ net:desk-viewer GET /v1/agents/k3f9a2/
   X-Frame-Options: DENY
   body: 404 page not found
 net:desk-viewer GET /v1/agents/k3f9a2/../../state
-  -> 301
+  -> 307
   Cache-Control: no-store
   Content-Length: the body's
   Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
@@ -2079,7 +2079,7 @@ net:desk-viewer GET /v1/agents/k3f9a2/../../state
   Referrer-Policy: no-referrer
   X-Content-Type-Options: nosniff
   X-Frame-Options: DENY
-  body: <a href="/v1/state">Moved Permanently</a>.
+  body: <a href="/v1/state">Temporary Redirect</a>.
 net:desk-viewer GET /v1/agents/k3f9a2/queue/
   -> 404
   Cache-Control: no-store
@@ -2091,7 +2091,7 @@ net:desk-viewer GET /v1/agents/k3f9a2/queue/
   X-Frame-Options: DENY
   body: 404 page not found
 net:desk-viewer GET /v1/./state
-  -> 301
+  -> 307
   Cache-Control: no-store
   Content-Length: the body's
   Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
@@ -2100,7 +2100,7 @@ net:desk-viewer GET /v1/./state
   Referrer-Policy: no-referrer
   X-Content-Type-Options: nosniff
   X-Frame-Options: DENY
-  body: <a href="/v1/state">Moved Permanently</a>.
+  body: <a href="/v1/state">Temporary Redirect</a>.
 net:desk-viewer GET /v1/%73tate
   -> 200
   Cache-Control: no-store
@@ -3696,7 +3696,7 @@ net:desk-panel GET /v1/
   X-Frame-Options: DENY
   body: 404 page not found
 net:desk-panel GET /v1//state
-  -> 301
+  -> 307
   Cache-Control: no-store
   Content-Length: the body's
   Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
@@ -3705,7 +3705,7 @@ net:desk-panel GET /v1//state
   Referrer-Policy: no-referrer
   X-Content-Type-Options: nosniff
   X-Frame-Options: DENY
-  body: <a href="/v1/state">Moved Permanently</a>.
+  body: <a href="/v1/state">Temporary Redirect</a>.
 net:desk-panel GET /v1/state/
   -> 404
   Cache-Control: no-store
@@ -3787,7 +3787,7 @@ net:desk-panel GET /v1/agents/k3f9a2/
   X-Frame-Options: DENY
   body: 404 page not found
 net:desk-panel GET /v1/agents/k3f9a2/../../state
-  -> 301
+  -> 307
   Cache-Control: no-store
   Content-Length: the body's
   Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
@@ -3796,7 +3796,7 @@ net:desk-panel GET /v1/agents/k3f9a2/../../state
   Referrer-Policy: no-referrer
   X-Content-Type-Options: nosniff
   X-Frame-Options: DENY
-  body: <a href="/v1/state">Moved Permanently</a>.
+  body: <a href="/v1/state">Temporary Redirect</a>.
 net:desk-panel GET /v1/agents/k3f9a2/queue/
   -> 404
   Cache-Control: no-store
@@ -3808,7 +3808,7 @@ net:desk-panel GET /v1/agents/k3f9a2/queue/
   X-Frame-Options: DENY
   body: 404 page not found
 net:desk-panel GET /v1/./state
-  -> 301
+  -> 307
   Cache-Control: no-store
   Content-Length: the body's
   Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
@@ -3817,7 +3817,7 @@ net:desk-panel GET /v1/./state
   Referrer-Policy: no-referrer
   X-Content-Type-Options: nosniff
   X-Frame-Options: DENY
-  body: <a href="/v1/state">Moved Permanently</a>.
+  body: <a href="/v1/state">Temporary Redirect</a>.
 net:desk-panel GET /v1/%73tate
   -> 200
   Cache-Control: no-store
@@ -5391,7 +5391,7 @@ net:desk-boss GET /v1/
   X-Frame-Options: DENY
   body: 404 page not found
 net:desk-boss GET /v1//state
-  -> 301
+  -> 307
   Cache-Control: no-store
   Content-Length: the body's
   Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
@@ -5400,7 +5400,7 @@ net:desk-boss GET /v1//state
   Referrer-Policy: no-referrer
   X-Content-Type-Options: nosniff
   X-Frame-Options: DENY
-  body: <a href="/v1/state">Moved Permanently</a>.
+  body: <a href="/v1/state">Temporary Redirect</a>.
 net:desk-boss GET /v1/state/
   -> 404
   Cache-Control: no-store
@@ -5482,7 +5482,7 @@ net:desk-boss GET /v1/agents/k3f9a2/
   X-Frame-Options: DENY
   body: 404 page not found
 net:desk-boss GET /v1/agents/k3f9a2/../../state
-  -> 301
+  -> 307
   Cache-Control: no-store
   Content-Length: the body's
   Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
@@ -5491,7 +5491,7 @@ net:desk-boss GET /v1/agents/k3f9a2/../../state
   Referrer-Policy: no-referrer
   X-Content-Type-Options: nosniff
   X-Frame-Options: DENY
-  body: <a href="/v1/state">Moved Permanently</a>.
+  body: <a href="/v1/state">Temporary Redirect</a>.
 net:desk-boss GET /v1/agents/k3f9a2/queue/
   -> 404
   Cache-Control: no-store
@@ -5503,7 +5503,7 @@ net:desk-boss GET /v1/agents/k3f9a2/queue/
   X-Frame-Options: DENY
   body: 404 page not found
 net:desk-boss GET /v1/./state
-  -> 301
+  -> 307
   Cache-Control: no-store
   Content-Length: the body's
   Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
@@ -5512,7 +5512,7 @@ net:desk-boss GET /v1/./state
   Referrer-Policy: no-referrer
   X-Content-Type-Options: nosniff
   X-Frame-Options: DENY
-  body: <a href="/v1/state">Moved Permanently</a>.
+  body: <a href="/v1/state">Temporary Redirect</a>.
 net:desk-boss GET /v1/%73tate
   -> 200
   Cache-Control: no-store
@@ -5593,7 +5593,7 @@ net:desk-boss GET /
   X-Frame-Options: DENY
   body: {"error":"not found"}
 net:desk-boss POST /v1/agents//focus
-  -> 301
+  -> 307
   Cache-Control: no-store
   Content-Length: the body's
   Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
@@ -5602,7 +5602,7 @@ net:desk-boss POST /v1/agents//focus
   X-Content-Type-Options: nosniff
   X-Frame-Options: DENY
   body:
-  audit   {"device":"desk-boss","action":"POST /v1/agents//focus","status":301}
+  audit   {"device":"desk-boss","action":"POST /v1/agents//focus","status":307}
 net:desk-boss POST /v1/agents/%6B3f9a2/focus
   -> 204
   Cache-Control: no-store
@@ -5677,7 +5677,7 @@ net:desk-boss POST /v1/agents/k3f9a2@/focus
   body: {"error":"no such agent"}
   audit   {"device":"desk-boss","action":"POST /v1/agents/k3f9a2@/focus","status":404}
 net:desk-boss POST /v1/agents/k3f9a2/queue//cancel
-  -> 301
+  -> 307
   Cache-Control: no-store
   Content-Length: the body's
   Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
@@ -5686,7 +5686,7 @@ net:desk-boss POST /v1/agents/k3f9a2/queue//cancel
   X-Content-Type-Options: nosniff
   X-Frame-Options: DENY
   body:
-  audit   {"device":"desk-boss","action":"POST /v1/agents/k3f9a2/queue//cancel","status":301}
+  audit   {"device":"desk-boss","action":"POST /v1/agents/k3f9a2/queue//cancel","status":307}
 net:desk-boss POST /v1/agents/k3f9a2/pet
   -> 404
   Cache-Control: no-store
@@ -5710,7 +5710,7 @@ net:desk-boss POST /v1/agents/k3f9a2/pet/feed
   body: 404 page not found
   audit   {"device":"desk-boss","action":"POST /v1/agents/k3f9a2/pet/feed","status":404}
 net:desk-boss POST /v1/live//add
-  -> 301
+  -> 307
   Cache-Control: no-store
   Content-Length: the body's
   Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
@@ -5719,7 +5719,7 @@ net:desk-boss POST /v1/live//add
   X-Content-Type-Options: nosniff
   X-Frame-Options: DENY
   body:
-  audit   {"device":"desk-boss","action":"POST /v1/live//add","status":301}
+  audit   {"device":"desk-boss","action":"POST /v1/live//add","status":307}
 net:desk-boss POST /v1/pair
   -> 404
   Cache-Control: no-store
@@ -5765,7 +5765,7 @@ net:desk-boss PUT /v1/links/k3f9a2/
   body: 404 page not found
   audit   {"device":"desk-boss","action":"PUT /v1/links/k3f9a2/","status":404}
 net:desk-boss DELETE /v1/links//m7q2xd
-  -> 301
+  -> 307
   Cache-Control: no-store
   Content-Length: the body's
   Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
@@ -5774,7 +5774,7 @@ net:desk-boss DELETE /v1/links//m7q2xd
   X-Content-Type-Options: nosniff
   X-Frame-Options: DENY
   body:
-  audit   {"device":"desk-boss","action":"DELETE /v1/links//m7q2xd","status":301}
+  audit   {"device":"desk-boss","action":"DELETE /v1/links//m7q2xd","status":307}
 net:desk-boss DELETE /v1/links/k3f9a2/m7q2xd
   -> 404
   Cache-Control: no-store
@@ -7235,7 +7235,7 @@ web GET /v1/
   X-Frame-Options: DENY
   body: 404 page not found
 web GET /v1//state
-  -> 301
+  -> 307
   Cache-Control: no-store
   Content-Length: the body's
   Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
@@ -7244,7 +7244,7 @@ web GET /v1//state
   Referrer-Policy: no-referrer
   X-Content-Type-Options: nosniff
   X-Frame-Options: DENY
-  body: <a href="/v1/state">Moved Permanently</a>.
+  body: <a href="/v1/state">Temporary Redirect</a>.
 web GET /v1/state/
   -> 404
   Cache-Control: no-store
@@ -7325,7 +7325,7 @@ web GET /v1/agents/k3f9a2/
   X-Frame-Options: DENY
   body: 404 page not found
 web GET /v1/agents/k3f9a2/../../state
-  -> 301
+  -> 307
   Cache-Control: no-store
   Content-Length: the body's
   Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
@@ -7334,7 +7334,7 @@ web GET /v1/agents/k3f9a2/../../state
   Referrer-Policy: no-referrer
   X-Content-Type-Options: nosniff
   X-Frame-Options: DENY
-  body: <a href="/v1/state">Moved Permanently</a>.
+  body: <a href="/v1/state">Temporary Redirect</a>.
 web GET /v1/agents/k3f9a2/queue/
   -> 404
   Cache-Control: no-store
@@ -7346,7 +7346,7 @@ web GET /v1/agents/k3f9a2/queue/
   X-Frame-Options: DENY
   body: 404 page not found
 web GET /v1/./state
-  -> 301
+  -> 307
   Cache-Control: no-store
   Content-Length: the body's
   Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
@@ -7355,7 +7355,7 @@ web GET /v1/./state
   Referrer-Policy: no-referrer
   X-Content-Type-Options: nosniff
   X-Frame-Options: DENY
-  body: <a href="/v1/state">Moved Permanently</a>.
+  body: <a href="/v1/state">Temporary Redirect</a>.
 web GET /v1/%73tate
   -> 200
   Cache-Control: no-store
@@ -7436,7 +7436,7 @@ web GET /
   X-Frame-Options: DENY
   body: deck
 web POST /v1/agents//focus
-  -> 301
+  -> 307
   Cache-Control: no-store
   Content-Length: the body's
   Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
@@ -7445,7 +7445,7 @@ web POST /v1/agents//focus
   X-Content-Type-Options: nosniff
   X-Frame-Options: DENY
   body:
-  audit   {"device":"web","action":"POST /v1/agents//focus","status":301}
+  audit   {"device":"web","action":"POST /v1/agents//focus","status":307}
 web POST /v1/agents/%6B3f9a2/focus
   -> 204
   Cache-Control: no-store
@@ -7520,7 +7520,7 @@ web POST /v1/agents/k3f9a2@/focus
   body: {"error":"no such agent"}
   audit   {"device":"web","action":"POST /v1/agents/k3f9a2@/focus","status":404}
 web POST /v1/agents/k3f9a2/queue//cancel
-  -> 301
+  -> 307
   Cache-Control: no-store
   Content-Length: the body's
   Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
@@ -7529,7 +7529,7 @@ web POST /v1/agents/k3f9a2/queue//cancel
   X-Content-Type-Options: nosniff
   X-Frame-Options: DENY
   body:
-  audit   {"device":"web","action":"POST /v1/agents/k3f9a2/queue//cancel","status":301}
+  audit   {"device":"web","action":"POST /v1/agents/k3f9a2/queue//cancel","status":307}
 web POST /v1/agents/k3f9a2/pet
   -> 404
   Cache-Control: no-store
@@ -7553,7 +7553,7 @@ web POST /v1/agents/k3f9a2/pet/feed
   body: 404 page not found
   audit   {"device":"web","action":"POST /v1/agents/k3f9a2/pet/feed","status":404}
 web POST /v1/live//add
-  -> 301
+  -> 307
   Cache-Control: no-store
   Content-Length: the body's
   Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
@@ -7562,7 +7562,7 @@ web POST /v1/live//add
   X-Content-Type-Options: nosniff
   X-Frame-Options: DENY
   body:
-  audit   {"device":"web","action":"POST /v1/live//add","status":301}
+  audit   {"device":"web","action":"POST /v1/live//add","status":307}
 web POST /v1/pair
   -> 404
   Cache-Control: no-store
@@ -7608,7 +7608,7 @@ web PUT /v1/links/k3f9a2/
   body: 404 page not found
   audit   {"device":"web","action":"PUT /v1/links/k3f9a2/","status":404}
 web DELETE /v1/links//m7q2xd
-  -> 301
+  -> 307
   Cache-Control: no-store
   Content-Length: the body's
   Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
@@ -7617,7 +7617,7 @@ web DELETE /v1/links//m7q2xd
   X-Content-Type-Options: nosniff
   X-Frame-Options: DENY
   body:
-  audit   {"device":"web","action":"DELETE /v1/links//m7q2xd","status":301}
+  audit   {"device":"web","action":"DELETE /v1/links//m7q2xd","status":307}
 web DELETE /v1/links/k3f9a2/m7q2xd
   -> 404
   Cache-Control: no-store

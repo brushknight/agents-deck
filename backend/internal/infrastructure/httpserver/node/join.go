@@ -23,6 +23,7 @@ import (
 
 	"github.com/brushknight/agents-deck/backend/internal/application/devices"
 	"github.com/brushknight/agents-deck/backend/internal/domain/clock"
+	"github.com/brushknight/agents-deck/backend/internal/domain/viewpass"
 	"github.com/brushknight/agents-deck/backend/internal/domain/workspace"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/pki"
 )
@@ -83,6 +84,9 @@ type Hello struct {
 	// machine held back from it is tried again at once (feed.go). Absent
 	// from older versions.
 	Started int64 `json:"started,omitempty"`
+	// View: whether it can be viewed (a view password is set there). Absent
+	// from a machine from before viewing.
+	View *bool `json:"view,omitempty"`
 }
 
 // ---- the member's side (served on the device listener only) -----------------------------------
@@ -398,6 +402,12 @@ func (e *finishError) Unwrap() error { return e.err }
 // from the machine (a join with a token that didn't finish, tried again).
 func (m *Manager) forgetWith(name, why string, keepIntros bool) error {
 	_ = m.Devices.Remove(name)
+	if m.Views != nil {
+		m.Views.Drop(name, viewpass.EndedRemoved) // its view of this machine ends with its certificate
+	}
+	m.vmu.Lock()
+	delete(m.viewing, name) // and this machine's view of it
+	m.vmu.Unlock()
 	if err := m.drop(name); err != nil {
 		m.audit(name, "remove", http.StatusInternalServerError, why+"; still in machines.json: "+err.Error())
 		log.Printf("node: %s %s, but it is still in machines.json: %v", name, why, briefErr(err))
@@ -434,6 +444,12 @@ func (m *Manager) forgetRemoved(r workspace.Member, why string) (forgot bool, er
 		return false, nil
 	}
 	_ = m.Devices.Remove(name)
+	if m.Views != nil {
+		// Its view of this machine ends with its certificate, as when it
+		// is removed here (forgetWith): a removal learned from another
+		// member is the usual way, and the machine may never say goodbye.
+		m.Views.Drop(name, viewpass.EndedRemoved)
+	}
 	if err := m.drop(name); err != nil {
 		m.wmu.Unlock()
 		m.audit(name, "remove", http.StatusInternalServerError, why+"; still in machines.json: "+err.Error())
@@ -442,6 +458,9 @@ func (m *Manager) forgetRemoved(r workspace.Member, why string) (forgot bool, er
 	}
 	m.forgetIntrosLocked(name)
 	m.wmu.Unlock()
+	m.vmu.Lock()
+	delete(m.viewing, name) // this machine's view of it, and its token (as forgetWith does)
+	m.vmu.Unlock()
 	m.forgetRemote(name)
 	m.dropClient(name)
 	m.cutStreams(name, name+" is no longer in the workspace")

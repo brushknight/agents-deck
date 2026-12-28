@@ -191,7 +191,7 @@ func TestBoardCallAnswersAsDispatch(t *testing.T) {
 			switch {
 			case c.path == "/v1/state" && code1 == http.StatusOK && code2 == http.StatusOK:
 				out2 = nil // the state's body: a board only reads its status
-			case (code2 == http.StatusMovedPermanently || code2 == http.StatusNotFound) && !json.Valid(out2):
+			case (code2 == http.StatusTemporaryRedirect || code2 == http.StatusNotFound) && !json.Valid(out2):
 				out2 = nil // the redirect's HTML page or the mux's "404 page not found": a board only reads an error from it, and there is none
 			}
 			if code1 != code2 || string(out1) != string(out2) {

@@ -581,6 +581,11 @@ agents:
 
 The round boards and the 1.47" board don't show machines yet.
 
+**Viewing** (at the top of the menu, once the workspace has another machine) shows another machine's
+deck in this browser: its agents, tools, boards, settings and updates, read-only, after that machine's
+view password. It asks every time and keeps the password nowhere. See
+[machines.md](machines.md#let-other-machines-view-this-one).
+
 **Machines** (in the menu under Hardware, where this machine can be in a workspace) lists the machines
 with their version, agents, accounts and how fast they answer. **Invite a machine** makes a one-time code (a new one cancels the one before it)
 and the line to run on the new machine. **Join a workspace** checks the other machine as you type its

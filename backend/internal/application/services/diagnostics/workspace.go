@@ -4,8 +4,10 @@ import (
 	"fmt"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/deckfacts"
+	"github.com/brushknight/agents-deck/backend/internal/domain/viewpass"
 )
 
 // WorkspaceProblem is one way the machines of a workspace can be stuck,
@@ -109,7 +111,76 @@ func WorkspaceProblemsOf(f deckfacts.WorkspaceFacts) []WorkspaceProblem {
 		add(name+" was offered with two CAs: the shared feed leaves out what is written in its name until an admin here keeps one",
 			"run agentctl machines on "+name+" (its first line shows its CA), then here: agentctl machines resolve "+name+" --ca <that fingerprint>")
 	}
+	out = append(out, viewProblems(f.View, now)...)
+	for i := range out { // names, versions and errors can come from other machines
+		out[i].Detail, out[i].Fix = plainLine(out[i].Detail), plainLine(out[i].Fix)
+	}
 	return out
+}
+
+// plainLine is s without control characters (C0, DEL, C1, invalid UTF-8).
+func plainLine(s string) string {
+	return strings.Map(func(r rune) rune {
+		if r < 0x20 || r == 0x7f || r >= 0x80 && r <= 0x9f || r == utf8.RuneError {
+			return -1
+		}
+		return r
+	}, s)
+}
+
+// viewProblems words what the owner should know about this machine's view
+// password.
+func viewProblems(v deckfacts.ViewFacts, now time.Time) []WorkspaceProblem {
+	var out []WorkspaceProblem
+	who := func(by string) string {
+		if by == "web" {
+			return "the dashboard"
+		}
+		return "a program on this computer"
+	}
+	if !v.First.IsZero() {
+		out = append(out, WorkspaceProblem{
+			Detail: "viewing was turned on " + when(v.First, now) + ": " + who(v.FirstBy) +
+				" set this machine's first view password, and whoever knows it can view this machine from another machine of the workspace",
+			Fix: "nothing to do if that was you; if not, set your own (agentctl machines view-password reset) and look at audit.log for what asked; this line goes a day after",
+		})
+	}
+	if !v.Reset.IsZero() {
+		by := who(v.ResetBy)
+		out = append(out, WorkspaceProblem{
+			Detail: "this machine's view password was reset " + when(v.Reset, now) + " without the old one, by " + by +
+				": whoever knows the new one can view this machine from another machine of the workspace",
+			Fix: "if that wasn't you, set your own (agentctl machines view-password reset) and look at audit.log for what asked; this line goes a day after the reset",
+		})
+	}
+	if now.Before(v.LockedUntil) {
+		out = append(out, WorkspaceProblem{
+			Detail: fmt.Sprintf("no machine can view this one until %s: too many wrong view passwords came from all machines together (%d within %s, or %d within a day)",
+				when(v.LockedUntil, now), viewpass.TotalTries, hours(viewpass.TotalWindow), viewpass.DayTries),
+			Fix: "audit.log has each one (view-open, 401) under the machine it came from; take out a machine you don't know (agentctl machines remove <name>). The lock ends by itself, and a new password doesn't lift it. To end it now: move view-attempts.json out of the data folder and restart agents deck (the count starts again)",
+		})
+	} else if v.WrongDay >= viewpass.DayTries/2 {
+		out = append(out, WorkspaceProblem{
+			Detail: fmt.Sprintf("%d wrong view passwords came for this machine in the last day, from all machines together: at %d no machine can view it for a while",
+				v.WrongDay, viewpass.DayTries),
+			Fix: "audit.log has each one (view-open, 401) under the machine it came from; take out a machine you don't know (agentctl machines remove <name>)",
+		})
+	}
+	if v.Unreadable != "" {
+		out = append(out, WorkspaceProblem{
+			Detail: "no machine can view this one: the count of wrong view passwords can't be read (" + v.Unreadable + ")",
+			Fix:    "make view-attempts.json in the data folder readable again. It is never written over while it can't be read; if it is broken for good, move it away and the count starts again",
+		})
+	}
+	return out
+}
+
+// hours is d as "an hour" or "N hours".
+func hours(d time.Duration) string {
+	if d == time.Hour {
+		return "an hour"
+	}
+	return fmt.Sprintf("%d hours", int(d.Hours()))
 }
 
 // RemovedLine says who removed this machine from its workspace, and when
