@@ -66,6 +66,13 @@ const (
 	TotalTries     = 20
 	TotalWindow    = time.Hour
 	FirstTotalLock = time.Hour
+	// DayTries within DayWindow lock viewing for every machine too: the
+	// slower count, for guesses kept just under TotalTries an hour (19 an
+	// hour under new names would be 456 a day). One machine alone stays
+	// under this one as well: its own locks let it make about 40 wrong
+	// tries in its first day. Two names guessing flat out reach it.
+	DayTries  = 50
+	DayWindow = 24 * time.Hour
 
 	// ChallengeTTL is how long a started check may take; MaxChallenges how
 	// many a viewing machine may have open.
