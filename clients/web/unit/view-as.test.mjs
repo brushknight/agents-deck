@@ -238,6 +238,11 @@ test('while a view is open the reads come from the other machine, and nothing ca
     await assert.rejects(client.upload('/admin/v1/ports/x/firmware-file', { name: 'f.bin' }), (e) => e.status === client.VIEW_ONLY);
     await assert.rejects(client.api('POST', '/admin/v1/machines/garage/view/../../restart', {}), (e) => e.status === client.VIEW_ONLY);
     assert.equal(requests.length, 0);
+    // A ticket for the page's own event streams is not a change: it is let through.
+    await client.api('POST', '/session/ticket');
+    assert.deepEqual(requests.map((r) => `${r.method} ${r.url}`), ['POST /session/ticket']);
+    for (const near of ['/session', '/session/ticket/x', '/admin/v1/session/ticket', '/session/ticket?x=1']) await assert.rejects(client.api('POST', near, {}), (e) => e.status === client.VIEW_ONLY, near);
+    requests.length = 0;
     await commands.viewLeave('garage');
     assert.deepEqual(requests.map((r) => `${r.method} ${r.url}`), ['POST /admin/v1/machines/garage/view/leave']);
     // A machine's name is one path segment.
