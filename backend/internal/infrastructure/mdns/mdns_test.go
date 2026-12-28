@@ -228,8 +228,11 @@ func TestDecksFindEachOther(t *testing.T) {
 // answer: decks don't ask that way, and unicast answers make reflectors.
 func TestLegacyQueryGetsNoAnswer(t *testing.T) {
 	lan := NewMemNet()
-	run(t, lan.Join(ip5), Config{Self: Instance{Name: "attic", CA: fpAttic, Port: 7341}, Announce: true})
+	// The asker joins first: attic announces as soon as it runs, and an
+	// asker that joined after that (a busy machine runs attic's goroutine
+	// before the next line) would hear only the second announcement.
 	asker := lan.Join(ip9)
+	run(t, lan.Join(ip5), Config{Self: Instance{Name: "attic", CA: fpAttic, Port: 7341}, Announce: true})
 	// Past attic's two announcements: wait for them rather than a guess.
 	for seen, end := 0, time.After(5*time.Second); seen < 2; {
 		select {
