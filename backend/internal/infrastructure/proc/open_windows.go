@@ -6,5 +6,12 @@ func openCmd(target string) (string, []string) {
 	return "rundll32.exe", []string{"url.dll,FileProtocolHandler", target}
 }
 
-// revealCmd: Explorer with the file selected; /select runs nothing.
-func revealCmd(path string) (string, []string) { return "explorer.exe", []string{"/select," + path} }
+// revealCmd: Explorer with the file selected; /select runs nothing. Only a
+// local drive path passes (windowsSelect).
+func revealCmd(path string, lstat lstatFunc) (string, []string, error) {
+	arg, err := windowsSelect(path, lstat)
+	if err != nil {
+		return "", nil, err
+	}
+	return "explorer.exe", []string{arg}, nil
+}

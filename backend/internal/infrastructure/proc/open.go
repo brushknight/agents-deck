@@ -2,7 +2,9 @@ package proc
 
 import (
 	"errors"
+	"io/fs"
 	"net/url"
+	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
@@ -42,6 +44,60 @@ func Reveal(path string) error {
 	if !filepath.IsAbs(path) {
 		return errors.New("only an absolute path can be shown")
 	}
-	name, args := revealCmd(filepath.Clean(path))
+	name, args, err := revealCmd(filepath.Clean(path), os.Lstat)
+	if err != nil {
+		return err
+	}
 	return runOpener(name, args...)
+}
+
+// lstatFunc is os.Lstat; tests pass their own.
+type lstatFunc func(string) (fs.FileInfo, error)
+
+// realFolder is nil when dir is a folder on disk: not a file, not a symlink
+// (to a file or a folder), not a missing path.
+func realFolder(dir string, lstat lstatFunc) error {
+	fi, err := lstat(dir)
+	if err != nil {
+		return err
+	}
+	if fi.Mode().Type() != fs.ModeDir {
+		return errors.New("not a folder: " + dir)
+	}
+	return nil
+}
+
+// folderOf is the folder a file is shown in: on Linux the file manager
+// opens that folder, and only when it is a real folder, so a link one level
+// below a program (file:///repo/tool.jar/x) never hands the program over.
+func folderOf(path string, lstat lstatFunc) (string, error) {
+	dir := filepath.Dir(path)
+	if err := realFolder(dir, lstat); err != nil {
+		return "", err
+	}
+	return dir, nil
+}
+
+// windowsSelect checks a path for `explorer /select,<path>` (written with
+// backslashes; checked by hand so it can be tested on any computer): a
+// drive-letter path on this computer, never a share (\\host\share, which
+// would make Windows sign in to that host and give it a password hash), no
+// quote or comma (Explorer splits its own command line at those), and its
+// folder must be a real, local folder.
+func windowsSelect(path string, lstat lstatFunc) (string, error) {
+	if len(path) < 4 || path[1] != ':' || path[2] != '\\' ||
+		!(path[0] >= 'A' && path[0] <= 'Z' || path[0] >= 'a' && path[0] <= 'z') {
+		return "", errors.New("only a path on a drive of this computer can be shown")
+	}
+	if strings.ContainsAny(path, "\",\x00") || strings.Contains(path, "/") || strings.Contains(path[2:], ":") {
+		return "", errors.New("this path can't be shown")
+	}
+	dir := path[:strings.LastIndexByte(path, '\\')]
+	if len(dir) == 2 {
+		dir += `\` // the drive's root
+	}
+	if err := realFolder(dir, lstat); err != nil {
+		return "", err
+	}
+	return "/select," + path, nil
 }
