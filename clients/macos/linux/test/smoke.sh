@@ -32,6 +32,10 @@ check() {
   if eval "$2"; then echo "ok   $1"; else echo "FAIL $1"; fail=1; fi
 }
 visible() { xdotool search --onlyvisible --name '^agents deck$' >/dev/null 2>&1; }
+# The deck window exists, shown or not: the app has built it and started its
+# 3 second wait for a tray. A cold start on a CI runner can take several
+# seconds before that, so the checks below count from here, not from launch.
+built() { xdotool search --name '^agents deck$' >/dev/null 2>&1; }
 # Waits up to $1 seconds for the condition in $2.
 wait_for() {
   local i
@@ -42,15 +46,19 @@ wait_for() {
 echo "-- without a tray, the deck opens by itself"
 "$app" >"$tmp/app1.log" 2>&1 &
 p=$!
-sleep 1.5
+t0=$SECONDS
+check "the deck window is built" "wait_for 30 built"
+echo "     (built after about $((SECONDS - t0))s)"
 check "hidden at first" "! visible"
-check "shown when no tray turns up" "wait_for 6 visible"
-check "says why" "grep -q 'no system tray' '$tmp/app1.log'"
+check "says why" "wait_for 15 \"grep -q 'no system tray' '$tmp/app1.log'\""
+check "shown when no tray turns up" "wait_for 5 visible"
 kill $p; wait $p 2>/dev/null
 
 echo "-- started at login (--background), it waits for the tray"
 "$app" --background >"$tmp/app0.log" 2>&1 &
 p=$!
+check "the deck window is built" "wait_for 30 built"
+# Past the 3 seconds a normal start waits for the tray.
 sleep 4.5
 check "still hidden" "! visible"
 kill $p; wait $p 2>/dev/null
@@ -125,7 +133,9 @@ wait $p
 check "cleanly" "[ $? = 0 ]"
 
 if [ "$fail" != 0 ]; then
-  echo "-- app log"
-  cat "$tmp/app2.log"
+  for n in 1 0 2; do
+    echo "-- app log $n"
+    cat "$tmp/app$n.log"
+  done
 fi
 exit $fail
