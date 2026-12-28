@@ -1519,4 +1519,4 @@ button.tgslot:hover { border-color: var(--edge); color: var(--ink); }
 .pjelm { display: inline-flex; align-items: center; gap: 2px; }
 /* on this machine's row once another machine removed it: who and when, in red */
 .mnnote.gone { border-left-color: var(--bad); }
-.mnnote .mngone { color: var(--bad); font-weight: 600; }
+.mnnote .mnremovedttl { color: var(--bad); font-weight: 600; }
