@@ -92,3 +92,20 @@ func TestDoctorWorkspaceProblems(t *testing.T) {
 		t.Errorf("the service isn't running, yet:\n%s", got)
 	}
 }
+
+// Doctor's workspace lines carry other machines' versions and errors: no
+// control characters in them.
+func TestWorkspaceProblemsHaveNoControlCharacters(t *testing.T) {
+	now := time.Now()
+	f := deckfacts.WorkspaceFacts{Now: now, Version: "0.8.0", Peers: []deckfacts.PeerWorkspace{{
+		Machine: "attic", Version: "0.8.0\x1b]0;owned\x07", FeedRefused: now.Add(-time.Hour)}}}
+	ps := WorkspaceProblemsOf(f)
+	if len(ps) == 0 {
+		t.Fatal("no problem")
+	}
+	for _, p := range ps {
+		if strings.ContainsAny(p.Detail+p.Fix, "\x1b\x07") {
+			t.Fatalf("control characters: %q / %q", p.Detail, p.Fix)
+		}
+	}
+}

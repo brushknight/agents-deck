@@ -164,6 +164,9 @@ func doctor(args []string) error {
 			if callTimeout("GET", "/admin/v1/system", nil, &r, 3*time.Second) != nil {
 				return nil
 			}
+			for i, p := range r.WorkspaceProblems { // they name other machines and their versions
+				r.WorkspaceProblems[i] = hostcheck.Problem{Detail: printable(p.Detail), Fix: printable(p.Fix)}
+			}
 			return r.WorkspaceProblems
 		},
 		herdrMachines: func() []hostcheck.HerdrMachine {

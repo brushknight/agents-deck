@@ -781,13 +781,14 @@ func reopen() error {
 	script.WriteString("tell application \"iTerm2\"\n  activate\n  if (count of windows) = 0 then create window with default profile\n  tell current window\n")
 	n := 0
 	for _, a := range s.Agents {
-		if a.Attached || a.External || a.Status == model.Exited {
-			continue
+		if a.Attached || a.External || a.Status == model.Exited || !model.ValidID(a.ID) {
+			continue // an id that isn't a deck id never goes into a command
 		}
+		title := printable(oneLine(a.Title))
 		cmd := fmt.Sprintf("'%s' attach %s", strings.ReplaceAll(self, "'", ""), a.ID)
 		fmt.Fprintf(&script, "    set t to (create tab with default profile command \"%s\")\n", esc(cmd))
-		fmt.Fprintf(&script, "    set name of current session of t to \"%s\"\n", esc(a.Title))
-		fmt.Printf("%s  %s\n", a.ID, a.Title)
+		fmt.Fprintf(&script, "    set name of current session of t to \"%s\"\n", esc(title))
+		fmt.Printf("%s  %s\n", a.ID, title)
 		n++
 	}
 	if n == 0 {
@@ -896,6 +897,9 @@ func list(args []string) error {
 				w = clip(oneLine(a.Waiting.Title), 60)
 			}
 			row = append(row, w)
+		}
+		for i := range row {
+			row[i] = printable(row[i]) // ids, folders, machines and accounts can come from another machine
 		}
 		fmt.Fprintln(tw, strings.Join(row, "\t"))
 	}
@@ -1023,6 +1027,27 @@ func printable(s string) string {
 		}
 		return r
 	}, s)
+}
+
+// printableWriter writes through w without control characters other than
+// newline and tab (see printable): for output that carries what other
+// machines say.
+type printableWriter struct{ w io.Writer }
+
+func (p printableWriter) Write(b []byte) (int, error) {
+	s := strings.Map(func(r rune) rune {
+		if r == '\n' || r == '\t' {
+			return r
+		}
+		if r < 0x20 || r == 0x7f || r >= 0x80 && r <= 0x9f || r == utf8.RuneError {
+			return -1
+		}
+		return r
+	}, string(b))
+	if _, err := io.WriteString(p.w, s); err != nil {
+		return 0, err
+	}
+	return len(b), nil
 }
 
 // oneLine joins a text's lines and runs of spaces.

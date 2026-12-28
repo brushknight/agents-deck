@@ -312,6 +312,7 @@ func agentsPerMachine(agents []model.Agent, self string) map[string]int {
 // isn't this machine's), waiting calls and address, then the members not
 // linked yet, the notes, and the decks seen on the LAN.
 func printMachines(w io.Writer, r machinesReply, agents map[string]int, now time.Time) error {
+	w = printableWriter{w} // names, versions and addresses come from other machines
 	if r.Fingerprint != "" {
 		fmt.Fprintf(w, "%s · %s · CA %s\n", r.Name, r.Version, r.Fingerprint)
 	}

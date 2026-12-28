@@ -35,6 +35,7 @@ import (
 	"github.com/brushknight/agents-deck/backend/internal/application/devices"
 	"github.com/brushknight/agents-deck/backend/internal/domain/model"
 	"github.com/brushknight/agents-deck/backend/internal/domain/results"
+	"github.com/brushknight/agents-deck/backend/internal/domain/throttle"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/filestore"
 )
 
@@ -53,6 +54,7 @@ type indexState struct {
 	Received atomic.Int64
 	xmu      sync.Mutex
 	remote   map[string]*remoteSet // machine → its agents, as received
+	capNoted throttle.Every        // machine → when a push past MaxRemoteAgents was last logged
 	// Changed is told when a received index changed what screens show.
 	Changed func()
 }
@@ -218,17 +220,43 @@ func (m *Manager) ServeIndex(w http.ResponseWriter, r *http.Request, from device
 	if p.Full {
 		set.Agents = map[string]model.Agent{}
 	}
+	left := 0
+	weight := 0
+	for _, a := range set.Agents {
+		weight += agentBytes(&a)
+	}
 	for _, raw := range p.Agents {
 		var a model.Agent
-		if json.Unmarshal(raw, &a) != nil || a.ID == "" {
-			continue
+		if json.Unmarshal(raw, &a) != nil || !model.ValidID(a.ID) {
+			continue // not a deck id: never shown, never typed into a command
 		}
 		if local[a.ID] {
 			log.Printf("node: %s sent a record for %s, an agent of this machine: ignored", from.Name, a.ID)
 			continue
 		}
+		old, had := set.Agents[a.ID]
+		if !had && len(set.Agents) >= MaxRemoteAgents {
+			left++
+			continue
+		}
+		cleanAgent(&a)                   // its texts reach terminals and screens: no control characters
 		a.Results = keptLinks(a.Results) // a screen opens them: links only
+		w, was := agentBytes(&a), 0
+		if had {
+			was = agentBytes(&old)
+		}
+		if weight-was+w > MaxRemoteBytes {
+			left++ // past the machine's budget: what was kept stays
+			continue
+		}
+		weight += w - was
 		set.Agents[a.ID] = a
+	}
+	if left > 0 {
+		m.capNoted.Period, m.capNoted.Max = time.Hour, 1024
+		if m.capNoted.Allow(from.Name, m.clock()) {
+			log.Printf("node: %s sent more than is kept for a machine (%d agents, %d MiB of text): %d records left out (said once an hour)", from.Name, MaxRemoteAgents, MaxRemoteBytes>>20, left)
+		}
 	}
 	for _, id := range p.Removed {
 		delete(set.Agents, id)
