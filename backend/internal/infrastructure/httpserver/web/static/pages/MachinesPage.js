@@ -169,17 +169,22 @@ export function MachinesPage({ el }) {
 
   // ---- Let other machines view this one ----
 
-  // sendPassword: set, change, reset or clear the view password. What the
-  // service refuses (too short, a wrong current one, a password file it
-  // can't read) is said under the fields, which stay open.
+  // sendPassword: set, change, reset or clear the view password. It is done
+  // only when the service said so. Whatever went wrong (too short, a wrong
+  // current one, a password file it can't read or write, no answer) is said
+  // under the fields, which stay open. A session that ended (401) has its
+  // own screen: the fields stay as they are.
   async function sendPassword(button, send, done) {
     const form = vp.form;
+    let ok = false;
     let failed = '';
     await p.busy(button, async () => {
-      try { await send(); } catch (e) { if ([400, 403, 409].includes(e.status)) { failed = e.message; return; } throw e; }
+      try { await send(); ok = true; } catch (e) {
+        if (e?.status === 401) throw e;
+        failed = String(e?.message || 'It didn\'t work. Try again.');
+      }
     });
-    vp = failed ? { form, problem: failed } : { form: '', problem: '' };
-    if (!failed) p.toast(done);
+    if (ok) { vp = { form: '', problem: '' }; p.toast(done); } else { vp = { form, problem: failed }; }
     await p.viewsChanged();
     p.redraw(true);
   }
