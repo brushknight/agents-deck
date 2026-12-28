@@ -354,7 +354,7 @@ That downloads the latest release, checks it against the release's `SHA256SUMS`,
 to `~/.local/bin`, and starts the service at login. On Linux, `--autostart` starts the tray app at
 login too.
 
-**From a clone** (Go 1.24+; Flutter 3.44+ for `--app`), for the newest code before it's in a
+**From a clone** (Go 1.27+; Flutter 3.44+ for `--app`), for the newest code before it's in a
 release. A build from source never updates itself:
 
 ```bash

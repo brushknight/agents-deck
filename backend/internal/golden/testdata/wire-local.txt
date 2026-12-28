@@ -626,12 +626,12 @@ local GET /local/nothing
   X-Content-Type-Options: nosniff
   body: 404 page not found
 local GET /local//devices
-  -> 301
+  -> 307
   Agents-Deck-Version: 0.0.0-golden
   Content-Length: the body's
   Content-Type: text/html; charset=utf-8
   Location: /local/devices
-  body: <a href="/local/devices">Moved Permanently</a>.
+  body: <a href="/local/devices">Temporary Redirect</a>.
 local GET /local/devices/
   -> 404
   Agents-Deck-Version: 0.0.0-golden
@@ -653,12 +653,12 @@ local GET /local/devices?x=1
   Content-Type: application/json
   body: 476 bytes, sha256 3360f6d8931a7f8bdbce5e7a148b674e45be3fad6760219fd8832365818a82cd
 local GET /local/../v1/state
-  -> 301
+  -> 307
   Agents-Deck-Version: 0.0.0-golden
   Content-Length: the body's
   Content-Type: text/html; charset=utf-8
   Location: /v1/state
-  body: <a href="/v1/state">Moved Permanently</a>.
+  body: <a href="/v1/state">Temporary Redirect</a>.
 local GET /local/%64evices
   -> 200
   Agents-Deck-Version: 0.0.0-golden
@@ -666,12 +666,12 @@ local GET /local/%64evices
   Content-Type: application/json
   body: 476 bytes, sha256 3360f6d8931a7f8bdbce5e7a148b674e45be3fad6760219fd8832365818a82cd
 local GET /local/./devices
-  -> 301
+  -> 307
   Agents-Deck-Version: 0.0.0-golden
   Content-Length: the body's
   Content-Type: text/html; charset=utf-8
   Location: /local/devices
-  body: <a href="/local/devices">Moved Permanently</a>.
+  body: <a href="/local/devices">Temporary Redirect</a>.
 local GET /local/machines/
   -> 404
   Agents-Deck-Version: 0.0.0-golden
@@ -687,7 +687,7 @@ local GET /local/link/
   X-Content-Type-Options: nosniff
   body: 404 page not found
 local POST /local/devices//revoke
-  -> 301
+  -> 307
   Agents-Deck-Version: 0.0.0-golden
   Content-Length: the body's
   Location: /local/devices/revoke
@@ -1377,12 +1377,12 @@ local+ GET /local/nothing
   X-Content-Type-Options: nosniff
   body: 404 page not found
 local+ GET /local//devices
-  -> 301
+  -> 307
   Agents-Deck-Version: 0.0.0-golden
   Content-Length: the body's
   Content-Type: text/html; charset=utf-8
   Location: /local/devices
-  body: <a href="/local/devices">Moved Permanently</a>.
+  body: <a href="/local/devices">Temporary Redirect</a>.
 local+ GET /local/devices/
   -> 404
   Agents-Deck-Version: 0.0.0-golden
@@ -1404,12 +1404,12 @@ local+ GET /local/devices?x=1
   Content-Type: application/json
   body: 505 bytes, sha256 05f2738ed8c5ca189597d732ccdba73104a0dd22091fb9d69f2fe11e28d256d5
 local+ GET /local/../v1/state
-  -> 301
+  -> 307
   Agents-Deck-Version: 0.0.0-golden
   Content-Length: the body's
   Content-Type: text/html; charset=utf-8
   Location: /v1/state
-  body: <a href="/v1/state">Moved Permanently</a>.
+  body: <a href="/v1/state">Temporary Redirect</a>.
 local+ GET /local/%64evices
   -> 200
   Agents-Deck-Version: 0.0.0-golden
@@ -1417,12 +1417,12 @@ local+ GET /local/%64evices
   Content-Type: application/json
   body: 505 bytes, sha256 05f2738ed8c5ca189597d732ccdba73104a0dd22091fb9d69f2fe11e28d256d5
 local+ GET /local/./devices
-  -> 301
+  -> 307
   Agents-Deck-Version: 0.0.0-golden
   Content-Length: the body's
   Content-Type: text/html; charset=utf-8
   Location: /local/devices
-  body: <a href="/local/devices">Moved Permanently</a>.
+  body: <a href="/local/devices">Temporary Redirect</a>.
 local+ GET /local/machines/
   -> 404
   Agents-Deck-Version: 0.0.0-golden
@@ -1438,7 +1438,7 @@ local+ GET /local/link/
   X-Content-Type-Options: nosniff
   body: 404 page not found
 local+ POST /local/devices//revoke
-  -> 301
+  -> 307
   Agents-Deck-Version: 0.0.0-golden
   Content-Length: the body's
   Location: /local/devices/revoke

@@ -200,7 +200,7 @@ func TestBodies(t *testing.T) {
 		if err := json.Unmarshal(w.Body.Bytes(), &st); err != nil {
 			t.Fatalf("GET /v1/state: %d %s", w.Code, w.Body)
 		}
-		fmt.Fprintf(&b, "%s: %s\n", deviceOf[sc], st.Magic)
+		fmt.Fprintf(&b, "%s: %s\n", deviceOf[sc], string(st.Magic)) // string: Go 1.27 prints a nil RawMessage as null
 	}
 	check(t, "bodies-http.txt", tidy(b.String()))
 }
