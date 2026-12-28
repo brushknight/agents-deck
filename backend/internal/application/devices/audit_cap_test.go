@@ -1,6 +1,9 @@
 package devices
 
 import (
+	"bytes"
+	"errors"
+	"log"
 	"os"
 	"path/filepath"
 	"strings"
@@ -46,5 +49,32 @@ func TestAuditLogDefaultCap(t *testing.T) {
 	a.Log(AuditEntry{Device: "local", Action: "x"})
 	if _, err := os.Stat(a.Path + ".1"); !os.IsNotExist(err) {
 		t.Fatalf("moved without Rotate: %v", err)
+	}
+}
+
+// A move aside that fails is said once in the service log, not at every
+// line, and that it works again is said once too.
+func TestAuditRotateFailureIsSaidOnce(t *testing.T) {
+	var buf bytes.Buffer
+	log.SetOutput(&buf)
+	defer log.SetOutput(os.Stderr)
+	fail := true
+	a := &Audit{Path: filepath.Join(t.TempDir(), "audit.log"), MaxBytes: 10, Rotate: func(from, to string) error {
+		if fail {
+			return errors.New("made-up failure")
+		}
+		return rename(from, to)
+	}}
+	for i := 0; i < 20; i++ {
+		a.Log(AuditEntry{Device: "local", Action: "x"})
+	}
+	if n := strings.Count(buf.String(), "not moved aside"); n != 1 {
+		t.Fatalf("said %d times:\n%s", n, buf.String())
+	}
+	fail = false
+	a.Log(AuditEntry{Device: "local", Action: "x"})
+	a.Log(AuditEntry{Device: "local", Action: "x"})
+	if n := strings.Count(buf.String(), "moved aside again"); n != 1 {
+		t.Fatalf("recovery said %d times:\n%s", n, buf.String())
 	}
 }

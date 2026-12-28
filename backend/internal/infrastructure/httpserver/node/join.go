@@ -103,8 +103,8 @@ func (m *Manager) ServeJoin(w http.ResponseWriter, r *http.Request) {
 	// Until the code or token checks out, nothing the caller sent is
 	// trusted: its tries are limited by address, and what fails is audited
 	// by address, counted, without its name (joinguard.go).
-	src := joinSource(r)
-	if !m.joinTry(src) {
+	src, ok := m.joinTry(joinSource(r))
+	if !ok {
 		m.joinRefused(src)
 		w.Header().Set("Retry-After", m.joinWait(src))
 		writeErr(w, http.StatusTooManyRequests, "too many joins from this address that didn't work: wait a minute and try again with a new code (agentctl machines invite)")

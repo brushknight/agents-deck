@@ -28,6 +28,8 @@ type Audit struct {
 	Rotate func(from, to string) error
 	mu     sync.Mutex
 	failed bool // the last line couldn't be written: said once, until one is
+	// stuck: the last move aside failed: said once, until one works
+	stuck bool
 }
 
 // DefaultAuditMax is the audit log's cap when Audit.MaxBytes is 0: about
@@ -87,8 +89,13 @@ func (a *Audit) Log(e AuditEntry) {
 		}
 	}
 	if full && a.Rotate != nil {
-		if rerr := a.Rotate(a.Path, a.Path+".1"); rerr != nil {
-			log.Printf("audit log: full, and not moved aside: %v", briefErr(rerr))
+		switch rerr := a.Rotate(a.Path, a.Path+".1"); {
+		case rerr != nil && !a.stuck:
+			a.stuck = true
+			log.Printf("audit log: full, and not moved aside (tried again at each line, said once): %v", briefErr(rerr))
+		case rerr == nil && a.stuck:
+			a.stuck = false
+			log.Printf("audit log: moved aside again")
 		}
 	}
 	switch {
