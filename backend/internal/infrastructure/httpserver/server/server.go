@@ -28,6 +28,7 @@ import (
 	"github.com/brushknight/agents-deck/backend/internal/domain/links"
 	"github.com/brushknight/agents-deck/backend/internal/domain/traffic"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/hats"
+	"github.com/brushknight/agents-deck/backend/internal/infrastructure/httpserver"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/httpserver/httpapi"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/httpserver/node"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/pki"
@@ -38,11 +39,12 @@ type Server struct {
 	// Deck is the deck's read model: the state every screen and transport
 	// reads, as each caller may see it (readmodel/deck). nil: one on Store,
 	// with no other source, built when first read (tests).
-	Deck       *readdeck.Model
-	Ctl        controller.Controller
-	Static     fs.FS
-	WebSession string
-	LocalAddr  string // e.g. 127.0.0.1:7340
+	Deck   *readdeck.Model
+	Ctl    controller.Controller
+	Static fs.FS
+	// WebSessions are the dashboard's sessions (nil: nobody can log in).
+	WebSessions *httpserver.Sessions
+	LocalAddr   string // e.g. 127.0.0.1:7340
 	// Hats holds the per-folder hat overrides (nil: hats can't be changed).
 	Hats *hats.Book
 	// Pets hatches the agents' eggs that are ready (nil: Agent pets isn't

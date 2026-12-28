@@ -109,9 +109,10 @@ func Projects() string        { return filepath.Join(Data(), "projects.json") } 
 func FeedImport() string      { return filepath.Join(Data(), "feed-import.json") }     // when the files above went onto the shared feed
 func MachineName() string     { return filepath.Join(Data(), "machine.json") }         // this machine's name, kept from the first start with the shared feed
 func PlacementTrust() string  { return filepath.Join(Data(), "placement-trust.json") } // the placement rules this machine trusts (never on the feed)
-func WebToken() string        { return filepath.Join(Data(), "web-session") }
-func CACert() string          { return filepath.Join(Data(), "ca.pem") }          // the deck's CA (public)
-func ServerCert() string      { return filepath.Join(Data(), "server-cert.pem") } // network listener, signed by the CA
+func WebToken() string        { return filepath.Join(Data(), "web-session") }          // the one shared dashboard secret of older versions: removed at start
+func WebSessions() string     { return filepath.Join(Data(), "web-sessions.json") }    // the dashboard's sessions, as hashes
+func CACert() string          { return filepath.Join(Data(), "ca.pem") }               // the deck's CA (public)
+func ServerCert() string      { return filepath.Join(Data(), "server-cert.pem") }      // network listener, signed by the CA
 func ServerKey() string       { return filepath.Join(Data(), "server-key.pem") }
 func Devices() string         { return filepath.Join(Data(), "devices.json") }      // paired devices
 func MCPTokens() string       { return filepath.Join(Data(), "mcp-tokens.json") }   // MCP tokens (hashes only)

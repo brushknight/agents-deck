@@ -81,6 +81,15 @@ const browser = {
   dropSearch: () => history.replaceState(null, '', location.pathname + location.hash),
   openDashboard: () => { location.href = '/'; },
   panelAsked: () => new URLSearchParams(location.search).has('panel'),
+  // A login link (/login?code=...&next=...): its one-time code and where it
+  // leads, or null on any other address. arrive(path) goes on from it, with
+  // the address's own #page, and leaves the link out of the tab's history.
+  loginLink: () => {
+    if (location.pathname !== '/login') return null;
+    const q = new URLSearchParams(location.search);
+    return { code: q.get('code') || '', next: q.get('next') || '' };
+  },
+  arrive: (path) => { location.replace(path + location.hash); },
   read: (key) => { try { return localStorage.getItem(key); } catch (e) { return null; /* private window */ } },
   write: (key, value) => { try { localStorage.setItem(key, value); } catch (e) { /* private window */ } },
   copy: copyText,

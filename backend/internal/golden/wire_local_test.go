@@ -388,7 +388,8 @@ func (d *wireDeck) openEvents(t *testing.T, via, method, query string) (head str
 		r.Header.Set("X-Golden-Device", strings.TrimPrefix(via, "net:"))
 	case via == "web":
 		r.Host = "127.0.0.1:7340"
-		r.Header.Set("Cookie", "agentsterm_session=golden-session")
+		r.Header.Set("Cookie", "agentsterm_session_7340=golden-session")
+		r.Header.Set("X-Deck-Key", "golden-key")
 		r.Header.Set("Origin", "http://127.0.0.1:7340")
 	}
 	tr := &http.Transport{}

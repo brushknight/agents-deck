@@ -6,6 +6,7 @@ import (
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/resultsfs"
 	"log"
 	"net/http"
+	"os"
 
 	"github.com/brushknight/agents-deck/backend/internal/app/listeners"
 	"github.com/brushknight/agents-deck/backend/internal/application/devices"
@@ -22,9 +23,12 @@ import (
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/pets"
 )
 
-// loadWebSession loads the dashboard's session secret, or makes one.
-func loadWebSession() (string, error) {
-	return server.LoadOrCreateSecret(paths.WebToken())
+// loadWebSessions is the dashboard's sessions, kept across restarts (as
+// hashes). The one secret every browser shared before sessions were made
+// per login goes: it opens nothing any more.
+func loadWebSessions() *httpserver.Sessions {
+	_ = os.Remove(paths.WebToken())
+	return &httpserver.Sessions{Path: paths.WebSessions()}
 }
 
 // WebDeps is what the server and its listeners need.
@@ -32,7 +36,7 @@ type WebDeps struct {
 	Store      *store.Store
 	Deck       *deck.Model
 	Ctl        controller.Controller
-	Session    string // the dashboard's session secret (loadWebSession)
+	Sessions   *httpserver.Sessions // the dashboard's sessions (loadWebSessions)
 	LocalAddr  string
 	Hats       *hats.Book
 	Pets       *pets.Book
@@ -50,7 +54,7 @@ type WebModule struct {
 // listeners start last (listen).
 func NewWebModule(d WebDeps) *WebModule {
 	srv := &server.Server{Store: d.Store, Deck: d.Deck, Ctl: d.Ctl, Static: web.Static(),
-		WebSession: d.Session, LocalAddr: d.LocalAddr, Hats: d.Hats, Pets: d.Pets,
+		WebSessions: d.Sessions, LocalAddr: d.LocalAddr, Hats: d.Hats, Pets: d.Pets,
 		Devices: &devices.Registry{Path: paths.Devices(), Files: filestore.JSON{}}, Audit: &devices.Audit{Path: paths.Audit(), Rotate: filestore.Rename},
 		Tokens:     &devices.Tokens{Path: paths.MCPTokens(), Files: filestore.JSON{}},
 		AgentCalls: httpserver.AgentCalls}
@@ -58,8 +62,8 @@ func NewWebModule(d WebDeps) *WebModule {
 	return &WebModule{Server: srv, Handlers: &listeners.Handlers{Server: srv, EditConfig: d.EditConfig}}
 }
 
-func (a *App) wireWeb(session string) {
-	a.web = NewWebModule(WebDeps{Store: a.agents.Store, Deck: a.agents.Deck, Ctl: a.agents.Ctl, Session: session,
+func (a *App) wireWeb(sessions *httpserver.Sessions) {
+	a.web = NewWebModule(WebDeps{Store: a.agents.Store, Deck: a.agents.Deck, Ctl: a.agents.Ctl, Sessions: sessions,
 		LocalAddr: a.cfg.LocalAddr, Hats: a.hats.Book, Pets: a.hats.Pets, EditConfig: a.cfg.EditConfig})
 	if !a.cfg.Demo {
 		a.web.Server.ResultsFolder = resultsfs.Reader{} // a demo deck's agents' folders aren't theirs

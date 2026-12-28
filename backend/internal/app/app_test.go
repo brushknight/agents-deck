@@ -8,6 +8,7 @@ import (
 	"crypto/x509"
 	"encoding/json"
 	"errors"
+	"github.com/brushknight/agents-deck/backend/internal/infrastructure/httpserver"
 	"io"
 	"log"
 	"net"
@@ -228,13 +229,38 @@ func startAndStop(t *testing.T, demo bool) {
 	if err != nil || lc.Code == "" {
 		t.Fatalf("POST /local/login-code: %v %q", err, lc.Code)
 	}
+	// The login link's page trades the code for a session: a cookie, and a
+	// page key that goes with every request. The cookie alone opens nothing.
 	jar, _ := cookiejar.New(nil)
 	signedIn := &http.Client{Timeout: 3 * time.Second, Jar: jar, Transport: &http.Transport{DisableKeepAlives: true}}
 	if code, _ := get(t, signedIn, "http://"+cfg.LocalAddr+"/login?code="+lc.Code); code != http.StatusOK {
 		t.Errorf("dashboard GET /login with the socket's code: %d", code)
 	}
-	if code, body := get(t, signedIn, "http://"+cfg.LocalAddr+"/v1/state"); code != http.StatusOK || !strings.Contains(body, `"agents"`) {
-		t.Errorf("dashboard GET /v1/state signed in: %d %.200s", code, body)
+	login, _ := http.NewRequest("POST", "http://"+cfg.LocalAddr+"/session", strings.NewReader(`{"code":"`+lc.Code+`"}`))
+	login.Header.Set("Origin", "http://"+cfg.LocalAddr)
+	resp, err = signedIn.Do(login)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var session struct{ Key string }
+	err = json.NewDecoder(resp.Body).Decode(&session)
+	resp.Body.Close()
+	if err != nil || resp.StatusCode != http.StatusOK || session.Key == "" {
+		t.Fatalf("dashboard POST /session with the socket's code: %d %v", resp.StatusCode, err)
+	}
+	if code, _ := get(t, signedIn, "http://"+cfg.LocalAddr+"/v1/state"); code != http.StatusUnauthorized {
+		t.Errorf("dashboard GET /v1/state with the cookie alone: %d", code)
+	}
+	state, _ := http.NewRequest("GET", "http://"+cfg.LocalAddr+"/v1/state", nil)
+	state.Header.Set(httpserver.KeyHeader, session.Key)
+	resp, err = signedIn.Do(state)
+	if err != nil {
+		t.Fatal(err)
+	}
+	body, _ := io.ReadAll(resp.Body)
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusOK || !strings.Contains(string(body), `"agents"`) {
+		t.Errorf("dashboard GET /v1/state signed in: %d %.200s", resp.StatusCode, body)
 	}
 	roots := x509.NewCertPool()
 	roots.AppendCertsFromPEM(a.web.Server.CA.PEM)

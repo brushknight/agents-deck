@@ -222,7 +222,8 @@ func (d *wireDeck) send(t *testing.T, via string, q wireReq, n *ids) string {
 		r.Header.Set("X-Golden-Device", strings.TrimPrefix(via, "net:"))
 	case via == "web":
 		r.Host = "127.0.0.1:7340"
-		r.Header.Set("Cookie", "agentsterm_session=golden-session")
+		r.Header.Set("Cookie", "agentsterm_session_7340=golden-session")
+		r.Header.Set("X-Deck-Key", "golden-key")
 		r.Header.Set("Origin", "http://127.0.0.1:7340")
 	}
 	res, err := noRedirect.Do(r)

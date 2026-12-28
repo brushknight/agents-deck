@@ -206,11 +206,12 @@ func TestGiveBackOnlyReceiverOrThisComputer(t *testing.T) {
 	}
 	// The dashboard on loopback, signed in: it was never this computer for
 	// the give-back (its caller was web), and it isn't now.
-	s.Static, s.LocalAddr, s.WebSession = fstest.MapFS{}, "127.0.0.1:7777", "websession"
+	s.Static, s.LocalAddr, s.WebSessions = fstest.MapFS{}, "127.0.0.1:7777", httpserver.SessionsWith("websession", webKey)
 	take()
 	dash := httptest.NewRequest(http.MethodPost, "http://127.0.0.1:7777/v1/stash", strings.NewReader(`{"ids": []}`))
 	dash.Header.Set("Origin", "http://127.0.0.1:7777")
-	dash.Header.Set("Cookie", httpserver.SessionCookie+"=websession")
+	dash.Header.Set("Cookie", httpserver.SessionCookie("127.0.0.1:7777")+"=websession")
+	dash.Header.Set(httpserver.KeyHeader, webKey)
 	w := httptest.NewRecorder()
 	s.LocalHandler().ServeHTTP(w, dash)
 	if w.Code != http.StatusNoContent || !taken() {
