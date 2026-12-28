@@ -82,6 +82,7 @@ type Manager struct {
 	lanState       // lan.go
 	attachState    // attach.go
 	viewState      // view.go
+	viewerState    // viewer.go
 
 	mu      sync.Mutex
 	codes   map[string]time.Time  // join code secret → expiry

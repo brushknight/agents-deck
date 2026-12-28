@@ -70,7 +70,8 @@ type peer struct {
 	lastOK, heard, awaySince time.Time
 	rtt                      time.Duration
 	version                  string
-	started                  int64 // its hello's Started (0: not said)
+	started                  int64  // its hello's Started (0: not said)
+	view                     string // whether it can be viewed, from its hello (viewer.go: CanView)
 	reachable, asked         bool
 	wake                     chan struct{}
 	client                   *http.Client
@@ -459,6 +460,7 @@ func (m *Manager) beat(ctx context.Context, name string) error {
 		p.feedHoldUntil, p.feedNoneWait, p.feedChecked = time.Time{}, 0, false
 	}
 	p.lastOK, p.rtt, p.version, p.started = a.received, a.rtt, a.hello.Version, a.hello.Started
+	p.view = viewWord(a.hello.View)
 	m.lmu.Unlock()
 	if upgraded && m.Feed != nil {
 		// Another version may merge by other rules (replica.Rules): it is

@@ -74,6 +74,12 @@ func NewAdminModule(d AdminDeps) *AdminModule {
 			}
 			return srv.Node.WorkspaceFacts()
 		}
+		adm.Views = func() admin.Viewer { // this machine's views of other machines, for its dashboard
+			if srv.Node == nil {
+				return nil
+			}
+			return srv.Node
+		}
 		adm.Machines = func() []string { // a placement rule names one of them
 			if srv.Node == nil {
 				return nil
