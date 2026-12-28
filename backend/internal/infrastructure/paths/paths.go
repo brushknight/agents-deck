@@ -103,15 +103,17 @@ func WebToken() string        { return filepath.Join(Data(), "web-session") }
 func CACert() string          { return filepath.Join(Data(), "ca.pem") }          // the deck's CA (public)
 func ServerCert() string      { return filepath.Join(Data(), "server-cert.pem") } // network listener, signed by the CA
 func ServerKey() string       { return filepath.Join(Data(), "server-key.pem") }
-func Devices() string         { return filepath.Join(Data(), "devices.json") }      // paired devices
-func MCPTokens() string       { return filepath.Join(Data(), "mcp-tokens.json") }   // MCP tokens (hashes only)
-func Machines() string        { return filepath.Join(Data(), "machines.json") }     // other machines of the workspace (multi-node), 0600
-func Audit() string           { return filepath.Join(Data(), "audit.log") }         // one line per action, by device
-func Pets() string            { return filepath.Join(Data(), "pets.json") }         // agent pets (Settings > General)
-func PromptQueue() string     { return filepath.Join(Data(), "prompt-queue.json") } // prompts waiting for a busy agent
-func Slowed() string          { return filepath.Join(Data(), "slowed.json") }       // processes the CPU guard put in background mode
-func Limits() string          { return filepath.Join(Data(), "limits.json") }       // usage limits, as last reported
-func StatusLineSaved() string { return filepath.Join(Data(), "statusline-saved") }  // status lines the deck's replaced in accounts' settings
+func Devices() string         { return filepath.Join(Data(), "devices.json") }       // paired devices
+func MCPTokens() string       { return filepath.Join(Data(), "mcp-tokens.json") }    // MCP tokens (hashes only)
+func Machines() string        { return filepath.Join(Data(), "machines.json") }      // other machines of the workspace (multi-node), 0600
+func ViewPassword() string    { return filepath.Join(Data(), "view-password.json") } // the verifier of this machine's view password (never the password), 0600
+func ViewAttempts() string    { return filepath.Join(Data(), "view-attempts.json") } // wrong view passwords, by viewing machine
+func Audit() string           { return filepath.Join(Data(), "audit.log") }          // one line per action, by device
+func Pets() string            { return filepath.Join(Data(), "pets.json") }          // agent pets (Settings > General)
+func PromptQueue() string     { return filepath.Join(Data(), "prompt-queue.json") }  // prompts waiting for a busy agent
+func Slowed() string          { return filepath.Join(Data(), "slowed.json") }        // processes the CPU guard put in background mode
+func Limits() string          { return filepath.Join(Data(), "limits.json") }        // usage limits, as last reported
+func StatusLineSaved() string { return filepath.Join(Data(), "statusline-saved") }   // status lines the deck's replaced in accounts' settings
 func HooksFile() string       { return filepath.Join(Data(), "claude-hooks.json") }
 func Log() string             { return filepath.Join(Data(), "agentd.log") }
 func PID() string             { return filepath.Join(Data(), "agentd.pid") } // the running service's process id
