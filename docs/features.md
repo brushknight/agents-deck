@@ -579,6 +579,12 @@ the other machine can't be reached, the check says why from your side ("nothing 
 attic.lan:7341: is agents deck running there, and is port 7341 open?"). Under a machine's row the page
 shows what this machine saw about its CA: it came back with another CA, it was offered with two CAs, or
 a record naming another CA was refused, each with the command that settles it.
+Every other machine's row offers **Remove**, like `agentctl machines remove`. The first press says under
+the row what happens: the machine is cut off at once, its agents leave this deck (they keep running
+there), every other machine is told, and it can come back only with a new join code. A second press
+within 10 seconds removes it. A machine out of reach can be removed too: it learns it was removed when
+it is next seen. Remove goes once ("Removing…"); when it can't, the row says why (only an admin can, or
+another machine removed it first).
 
 ## Settings
 
