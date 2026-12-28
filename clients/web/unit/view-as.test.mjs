@@ -182,7 +182,7 @@ test('what a view that ended says, how long one has left, and a new password\'s 
   const every = rules.viewersOf({ views: [], locked: [], all: { lockedUntil: new Date(NOW + 36e5).toISOString(), wrong: 20 } }, 'Mac', NOW);
   assert.equal(every[0].kind, 'all');
   assert.match(every[0].title, /^Viewing is locked for every machine until \d\d:\d\d$/);
-  assert.equal(every[0].sub, '20 wrong passwords in the last hour. Only time lifts the lock.');
+  assert.equal(every[0].sub, 'Wrong passwords: 20 in the last hour. Only time lifts the lock.');
   assert.deepEqual(rules.viewersOf({ all: { lockedUntil: new Date(NOW - 1).toISOString(), wrong: 3 } }, 'Mac', NOW), [], 'a lock that ran out');
   assert.deepEqual(rules.viewersOf({ all: { wrong: 3 } }, 'Mac', NOW), []);
   const broken = rules.viewersOf({ all: { unreadable: 'view-attempts.json is not what this version wrote' } }, 'Mac', NOW);
@@ -195,8 +195,16 @@ test('what a view that ended says, how long one has left, and a new password\'s 
   assert.equal(rules.passwordFormProblem('off', {}), 'Enter the current password.');
   assert.equal(rules.passwordFormProblem('off', { current: 'x' }), '');
   assert.equal(rules.passwordFormProblem('reset', { first: PASSWORD, again: `${PASSWORD}!` }), 'The two don\'t match.');
-  assert.equal(rules.resetText({ set: true }), '');
-  assert.equal(rules.resetText({ set: true, reset: '2026-12-27T09:00:00Z', resetBy: 'web' }), 'It was reset without the old one on 27 Dec (web).');
+  assert.equal(rules.marksText({ set: true }), '');
+  assert.equal(rules.marksText(null), '');
+  assert.equal(rules.marksText({ set: true, reset: '2026-12-27T09:00:00Z', resetBy: 'web' }), 'It was reset without the old one on 27 Dec (web).');
+  assert.equal(rules.marksText({ set: true, first: '2026-12-27T09:00:00Z', firstBy: 'local' }), 'A first password turned viewing on on 27 Dec (local).');
+  // Both, and with viewing off again since: the marks don't depend on "set".
+  assert.equal(rules.marksText({ set: false, first: '2026-12-26T09:00:00Z', reset: '2026-12-27T09:00:00Z' }), 'A first password turned viewing on on 26 Dec. It was reset without the old one on 27 Dec.');
+  // The day's count is said next to the hour's.
+  assert.equal(rules.viewersOf({ all: { lockedUntil: new Date(NOW + 36e5).toISOString(), wrong: 2, wrongDay: 50 } }, 'Mac', NOW)[0].sub, 'Wrong passwords: 2 in the last hour, 50 in the last day. Only time lifts the lock.');
+  assert.equal(rules.viewersOf({ all: { lockedUntil: new Date(NOW + 36e5).toISOString(), wrong: 0, wrongDay: 50 } }, 'Mac', NOW)[0].sub, 'Wrong passwords: 50 in the last day. Only time lifts the lock.');
+  assert.equal(rules.viewersOf({ all: { lockedUntil: new Date(NOW + 36e5).toISOString() } }, 'Mac', NOW)[0].sub, 'Only time lifts the lock.');
 });
 
 // ---- the data layer
@@ -405,6 +413,10 @@ test('ViewPasswordCard: on; changing and turning off ask for the current passwor
   // For a day after a reset the card says so.
   assert.match(text(card({ status: { set: true, since: '2026-12-27T09:00:00Z', reset: '2026-12-27T09:00:00Z', resetBy: 'web' } }).el), /On since 27 Dec\. It was reset without the old one on 27 Dec \(web\)\. Other machines/);
 
+  // A first password is said for a day too, and both marks stay when viewing is off again.
+  assert.match(text(card({ status: { set: true, since: '2026-12-27T09:00:00Z', first: '2026-12-27T09:00:00Z', firstBy: 'local' } }).el), /On since 27 Dec\. A first password turned viewing on on 27 Dec \(local\)\. Other machines/);
+  assert.match(text(card({ status: { set: false, first: '2026-12-26T09:00:00Z', reset: '2026-12-27T09:00:00Z', resetBy: 'web' } }).el), /Viewing is off A first password turned viewing on on 26 Dec\. It was reset without the old one on 27 Dec \(web\)\. No other machine can view this one\./);
+
   // Change: the current one, then the new one twice.
   let set = null;
   const change = card({ status: { set: true }, form: 'change', onSet: (pw, b, current) => { set = { pw, current }; }, onForm: (f) => { form = f; } });
@@ -457,7 +469,7 @@ test('ViewPasswordCard: who views, who is locked out, and viewing locked for eve
     all: { lockedUntil: new Date(NOW + 36e5).toISOString(), wrong: 20 },
   }, 'Mac', NOW);
   const isOn = card({ status: { set: true }, viewers, onEnd: (name) => { ended = name; } });
-  assert.match(text(isOn.el), /Viewing is locked for every machine until \d\d:\d\d 20 wrong passwords in the last hour\. Only time lifts the lock\. Locked/);
+  assert.match(text(isOn.el), /Viewing is locked for every machine until \d\d:\d\d Wrong passwords: 20 in the last hour\. Only time lifts the lock\. Locked/);
   assert.match(text(isOn.el), /garage is viewing this Mac since \d\d:\d\d · read-only · it ends by itself after 15 min without use End/);
   assert.match(text(isOn.el), /studio is locked out until \d\d:\d\d Wrong passwords from studio\. Only time lifts the lock\. Locked out/);
   const endBtn = byKey(isOn.el, 'vp-end:garage');
@@ -484,7 +496,7 @@ test('names and words from another machine go in as text, never as markup', () =
     ViewBanner({ kind: 'viewing', machine: { name: EVIL, color: 2 }, left: EVIL, onLeave() {} }).el,
     ViewBanner({ kind: 'away', machine: { name: EVIL, color: 2 }, word: EVIL, since: EVIL, onLeave() {} }).el,
     ViewBanner({ kind: 'viewed', machine: { name: EVIL, color: 2 }, since: EVIL, onEnd() {} }).el,
-    card({ status: { set: true, since: EVIL, reset: '2026-12-27T09:00:00Z', resetBy: EVIL }, viewers: rules.viewersOf({ views: [{ viewer: EVIL, opened: EVIL }], locked: [{ viewer: EVIL, until: EVIL }], all: { unreadable: EVIL } }) }).el,
+    card({ status: { set: true, since: EVIL, reset: '2026-12-27T09:00:00Z', resetBy: EVIL, first: '2026-12-27T09:00:00Z', firstBy: EVIL }, viewers: rules.viewersOf({ views: [{ viewer: EVIL, opened: EVIL }], locked: [{ viewer: EVIL, until: EVIL }], all: { unreadable: EVIL } }) }).el,
     card({ status: { set: true }, form: 'change', problem: EVIL }).el,
   ];
   for (const el of parts) {

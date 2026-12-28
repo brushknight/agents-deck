@@ -11,7 +11,7 @@
 // Every field is read once, when the button is pressed, and emptied.
 //
 // props:
-//   status    { set, since, reset, resetBy } (GET /admin/v1/machines
+//   status    { set, since, first, firstBy, reset, resetBy } (GET /admin/v1/machines
 //             viewPassword); null: this machine keeps no view password, and
 //             the card isn't drawn
 //   viewers   rules/view.js viewersOf rows
@@ -32,7 +32,7 @@ import { MachineLetter } from '../atoms/MachineLetter.js';
 import { Section } from '../molecules/Section.js';
 import { Block } from '../molecules/Block.js';
 import { SettingRow } from '../molecules/SettingRow.js';
-import { sinceDay, resetText, PASSWORD_NOTES } from '../rules/view.js';
+import { sinceDay, marksText, PASSWORD_NOTES } from '../rules/view.js';
 
 const GO = { set: 'Turn on', change: 'Change', reset: 'Reset password', off: 'Turn off' };
 
@@ -45,6 +45,7 @@ export function ViewPasswordCard({ status, viewers = [], colorOf, awayOf, here =
   };
   const row = (title, meta, right, pic) => SettingRow({ title, meta, right, pic, cls: 'fixr' }).el;
   const rows = [];
+  const marks = marksText(status);
   if (form) {
     const note = h('span', { class: `txt dim${problem ? ' err' : ''}`, role: problem ? 'alert' : null }, problem || PASSWORD_NOTES[form]);
     const asks = { current: form === 'change' || form === 'off', fresh: form !== 'off' };
@@ -71,11 +72,11 @@ export function ViewPasswordCard({ status, viewers = [], colorOf, awayOf, here =
           btn('Cancel', 'vp-cancel', () => onForm('')), go)));
   } else if (status.set) {
     const since = sinceDay(status.since);
-    const reset = resetText(status);
-    rows.push(row('Viewing is on', `${since ? `On since ${since}. ` : ''}${reset ? `${reset} ` : ''}Other machines enter this password every time and see this ${here} read-only.`,
+
+    rows.push(row('Viewing is on', `${since ? `On since ${since}. ` : ''}${marks ? `${marks} ` : ''}Other machines enter this password every time and see this ${here} read-only.`,
       [btn('Change password', 'vp-change', () => onForm('change')), btn('Turn off', 'vp-off', () => onForm('off'))]));
   } else {
-    rows.push(row('Viewing is off', 'No other machine can view this one. Set a view password to turn it on, here or with agentctl machines view-password set.',
+    rows.push(row('Viewing is off', `${marks ? `${marks} ` : ''}No other machine can view this one. Set a view password to turn it on, here or with agentctl machines view-password set.`,
       btn('Set a password', 'vp-set', () => onForm('set'))));
   }
   if (!form) {

@@ -152,12 +152,19 @@ export function passwordFormProblem(mode, { current = '', first = '', again = ''
   return mode === 'off' ? '' : passwordProblem(first, again);
 }
 
-// resetText: said for a day after the password was reset without the old
-// one (viewPassword.reset, resetBy); '' when it wasn't.
-export function resetText(status) {
-  const day = status?.reset ? sinceDay(status.reset) : '';
-  if (!day) return '';
-  return `It was reset without the old one on ${day}${status.resetBy ? ` (${status.resetBy})` : ''}.`;
+// marksText: what the card says for a day after the password changed in
+// a way its owner should know of: a first password turned viewing on
+// (viewPassword.first, firstBy), or it was reset without the old one
+// (reset, resetBy). '' when neither. The marks stay when viewing was
+// turned off again since, so they don't depend on "set".
+export function marksText(status) {
+  const by = (who) => (who ? ` (${who})` : '');
+  const out = [];
+  const first = status?.first ? sinceDay(status.first) : '';
+  if (first) out.push(`A first password turned viewing on on ${first}${by(status.firstBy)}.`);
+  const reset = status?.reset ? sinceDay(status.reset) : '';
+  if (reset) out.push(`It was reset without the old one on ${reset}${by(status.resetBy)}.`);
+  return out.join(' ');
 }
 
 // viewersOf: who views this machine now and who is locked out, from GET
@@ -172,7 +179,10 @@ export function viewersOf(views, here = 'machine', now = Date.now()) {
   if (all.unreadable) {
     rows.push({ kind: 'all', name: '', title: 'No machine can view this one', sub: `The count of wrong passwords can't be read: ${all.unreadable}` });
   } else if (Number.isFinite(until) && until > now) {
-    const n = Number.isInteger(all.wrong) && all.wrong > 0 ? `${all.wrong} wrong ${all.wrong === 1 ? 'password' : 'passwords'} in the last hour. ` : '';
+    // 20 wrong passwords in an hour lock viewing for every machine, and so do 50 in a day.
+    const count = (k, span) => (Number.isInteger(all[k]) && all[k] > 0 ? `${all[k]} in the last ${span}` : '');
+    const counts = [count('wrong', 'hour'), count('wrongDay', 'day')].filter(Boolean).join(', ');
+    const n = counts ? `Wrong passwords: ${counts}. ` : '';
     rows.push({ kind: 'all', name: '', title: `Viewing is locked for every machine until ${hhmm(new Date(until))}`, sub: `${n}Only time lifts the lock.` });
   }
   for (const v of views?.views || []) {
