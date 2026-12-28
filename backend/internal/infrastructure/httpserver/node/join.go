@@ -377,6 +377,9 @@ func (m *Manager) forgetWith(name, why string, keepIntros bool) error {
 	if m.Views != nil {
 		m.Views.Drop(name, viewpass.EndedRemoved) // its view of this machine ends with its certificate
 	}
+	m.vmu.Lock()
+	delete(m.viewing, name) // and this machine's view of it
+	m.vmu.Unlock()
 	if err := m.drop(name); err != nil {
 		m.audit(name, "remove", http.StatusInternalServerError, why+"; still in machines.json: "+err.Error())
 		log.Printf("node: %s %s, but it is still in machines.json: %v", name, why, briefErr(err))

@@ -25,6 +25,13 @@ type MachineRow struct {
 	// CAFingerprint: the CA this machine is linked with it under, so a
 	// dispute (a code join is allowed while one lasts) shows both CAs.
 	CAFingerprint string `json:"caFingerprint,omitempty"`
+	// View: whether it can be viewed from here: "on" (it has a view
+	// password), "off" (it has none), "old" (its version is from before
+	// viewing); absent until it answered a hello. Viewing: this machine's
+	// open view of it, if any. Both are here and not in machines.State,
+	// which the web API and Deck Link share.
+	View    string         `json:"view,omitempty"`
+	Viewing *node.ViewOpen `json:"viewing,omitempty"`
 	node.MemberNote
 }
 
@@ -91,6 +98,10 @@ func MachinesRoutes(mux *http.ServeMux, deps func() Deps, prefix string) {
 		for _, x := range d.Node.List() {
 			row := MachineRow{State: states[x.Name], Address: x.Address, Joined: x.Joined, LastSeen: d.Node.LastSeen(x.Name), MemberNote: notes[x.Name]}
 			row.Name, row.CAFingerprint = x.Name, x.CAFingerprint
+			row.View = d.Node.CanView(x.Name)
+			if v, ok := d.Node.Viewing(x.Name); ok {
+				row.Viewing = &v
+			}
 			if dev, ok := d.Devices.Get(x.Name); ok {
 				row.Scope = string(dev.Scope)
 			}

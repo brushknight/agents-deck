@@ -118,6 +118,11 @@ again. Five wrong passwords lock that machine out for 15 minutes, and longer eac
 - `agentctl machines views end <name>` ends that machine's view. Without a name it ends every view.
 - A new password ends every view and lifts every lock.
 
+To view another machine, this machine's dashboard asks for that machine's view password. It is typed
+once, used for one check, and kept nowhere. The view is open in the browser only: `agentctl` and agents
+on this machine can't read through it. Five wrong passwords lock this machine out of that one for 15
+minutes, and longer each time after.
+
 You set it on the machine itself: no other machine can set or change it. The machine keeps a slow hash
 of the password, not the password. Use a different one on each machine.
 

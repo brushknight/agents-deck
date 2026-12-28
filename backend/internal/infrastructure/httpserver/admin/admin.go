@@ -144,6 +144,11 @@ type Admin struct {
 	// Moves hands agents over between machines (server.Moves); nil: none.
 	Moves func() *agentsvc.Moves
 
+	// Views opens and reads this machine's views of other machines of the
+	// workspace (view.go; the node manager). nil, or a nil answer: no
+	// workspace.
+	Views func() Viewer
+
 	// Telegram is the Telegram bridges behind /admin/v1/telegram (the same
 	// calls as /local/telegram on the unix socket; telegram.Service). nil:
 	// no bridges (a demo).
@@ -271,6 +276,10 @@ func (a *Admin) Handler() http.Handler {
 	mux.HandleFunc("GET /admin/v1/mcp", a.mcpInfo)
 	mux.HandleFunc("POST /admin/v1/mcp/tokens", a.mcpCreate)
 	mux.HandleFunc("POST /admin/v1/mcp/tokens/{name}/{action}", a.mcpAction)
+
+	mux.HandleFunc("POST /admin/v1/machines/{name}/view", a.viewOpen)
+	mux.HandleFunc("GET /admin/v1/machines/{name}/view/{what}", a.viewRead)
+	mux.HandleFunc("POST /admin/v1/machines/{name}/view/leave", a.viewLeave)
 
 	mux.HandleFunc("GET /admin/v1/diagnostics", a.diagnostics)
 	mux.HandleFunc("GET /admin/v1/cpu", a.cpu)
