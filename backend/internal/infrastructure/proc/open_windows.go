@@ -1,10 +1,17 @@
 package proc
 
-import "os/exec"
+// openCmd: rundll32 hands the target to the shell without going through
+// cmd.exe, so "&" and other characters in a URL stay as they are.
+func openCmd(target string) (string, []string) {
+	return "rundll32.exe", []string{"url.dll,FileProtocolHandler", target}
+}
 
-// Open opens a link (https:, file:, an app's own scheme) with the program
-// the user chose for it. rundll32 hands it to the shell without going
-// through cmd.exe, so "&" and other characters in a URL stay as they are.
-func Open(target string) error {
-	return exec.Command("rundll32.exe", "url.dll,FileProtocolHandler", target).Run()
+// revealCmd: Explorer with the file selected; /select runs nothing. Only a
+// local drive path passes (windowsSelect).
+func revealCmd(path string, lstat lstatFunc) (string, []string, error) {
+	arg, err := windowsSelect(path, lstat)
+	if err != nil {
+		return "", nil, err
+	}
+	return "explorer.exe", []string{arg}, nil
 }

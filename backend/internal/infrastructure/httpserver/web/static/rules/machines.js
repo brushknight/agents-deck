@@ -50,6 +50,18 @@ export const leftToast = (res) => {
   return 'This machine isn\'t in a workspace';
 };
 
+// removedNote: on this machine's row, who removed it from its workspace and
+// when ({ title, text }), from the removal record it took (GET
+// /admin/v1/machines "removed"); null when it wasn't removed, or is in a
+// workspace again.
+export function removedNote(ms, when = (iso) => iso) {
+  const r = ms?.removed;
+  if (!r?.by || (ms?.machines || []).length) return null;
+  const at = r.at ? ` at ${when(r.at)}` : '';
+  return { title: 'Removed from the workspace',
+    text: `${r.by} removed this machine${at}. Its agents here keep running. To come back, ask a machine in the workspace for a new join code.` };
+}
+
 // rttText: a machine's round trip as the list says it ("38 ms"), or ""
 // when the service sent no rttMs: it sends none before a heartbeat
 // measured it, nor for 0 ms, so the list claims no time it doesn't know.
@@ -62,6 +74,9 @@ export const rttText = (m) => (m?.rttMs > 0 ? `${m.rttMs} ms` : '');
 export function memberNotes(row, when = (iso) => iso) {
   const out = [];
   const name = row?.name || '';
+  if (row?.held) {
+    out.push({ text: `${name} is cut off here (${when(row.held.since)}): ${row.held.because} introduced it and was removed, so it may be ${row.held.because}'s own way back in. If ${name} is yours, let it back; if not, remove it.`, cmd: `agentctl machines confirm ${name}` });
+  }
   for (const r of row?.returned || []) {
     out.push({ text: `${name} came back with another CA, introduced by ${r.by} (${when(r.at)}). If you didn't set it up again, take it out:`, cmd: `agentctl machines remove ${name}` });
   }
@@ -145,4 +160,43 @@ export function awayFor(iso, nowMs = Date.now()) {
   if (m < 60) return `${m} min`;
   if (m < 48 * 60) return `${Math.floor(m / 60)} h${m % 60 ? ` ${m % 60} min` : ''}`;
   return `${Math.floor(m / 1440)} days`;
+}
+
+// removeWhat: what removing machine m does, in plain words, for the second
+// press of Remove on its row. m: a row of machineList (not this machine);
+// agents: how many of the deck's agents run on it; others: the names of the
+// other machines in the workspace (not this one, not m); away: the word for
+// a machine that can't be reached.
+export function removeWhat(m, agents, others, away = 'out of reach') {
+  const leave = agents === 0 ? 'None of its agents are on this deck.'
+    : agents === 1 ? `Its 1 agent leaves this deck. It keeps running on ${m.name} itself.`
+      : `Its ${agents} agents leave this deck. They keep running on ${m.name} itself.`;
+  const told = others.length ? `${others.join(', ')} ${others.length === 1 ? 'is' : 'are'} told` : '';
+  if (m.reachable) {
+    return [
+      `${m.name} is cut off at once: it can no longer reach this workspace.`,
+      leave,
+      told ? `Every other machine here (${others.join(', ')}) is told.` : '',
+      `${m.name} can come back only with a new join code.`,
+    ].filter(Boolean);
+  }
+  return [
+    `${m.name} is ${away}. Removing it still works now.`,
+    `It is cut off here at once. ${leave}`,
+    `${told ? `${told} now. ` : ''}${m.name} learns it was removed when it is next seen, by any machine here.`,
+    `${m.name} can come back only with a new join code.`,
+  ];
+}
+
+// removeDone: the toast after a removal; told: the machine itself heard.
+export const removeDone = (name, told) => (told
+  ? `Removed ${name}. It heard, and every other machine here is told.`
+  : `Removed ${name}. It couldn't be reached: it learns it was removed when it is next seen.`);
+
+// removeError: why Remove didn't remove name, from the error the service
+// answered (status, message).
+export function removeError(name, e) {
+  if (e?.status === 403) return `Only an admin can remove a machine. Run agentctl machines remove ${name} on this machine.`;
+  if (e?.status === 404 && /no machine called/.test(e.message || '')) return `${name} is already gone: another machine removed it, or it left. The list is up to date now.`;
+  return e?.message || 'the service didn\'t answer';
 }

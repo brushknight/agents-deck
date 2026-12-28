@@ -1504,6 +1504,11 @@ button.tgslot:hover { border-color: var(--edge); color: var(--ink); }
 /* a note under a machine's row (its CA came back changed, two CAs offered, a refused record): the words, then the command that settles it */
 .mnnote { display: flex; flex-direction: column; gap: 6px; margin-top: 6px; padding-left: 10px; border-left: 3px solid var(--orange); }
 .mnnote .term.inl { white-space: normal; overflow-wrap: anywhere; }
+/* Remove's note under a row: red while it waits for the second press or says why it didn't remove. */
+.mnnote.bad { border-left-color: var(--bad); }
+.mnnote .mnttl { color: var(--ink); font-weight: 600; }
+.mnnote.bad .mnttl { color: var(--bad); }
+.mnwhat { margin: 0; padding-left: 18px; color: var(--text); }
 .mnban .mono.sub { font-size: 12px; line-height: 17px; color: var(--soft); }
 .mnico { background: var(--ground); }
 .mncode { display: block; font-size: 20px; line-height: 28px; letter-spacing: 0.08em; color: var(--ink); margin: 6px 0 2px; overflow-wrap: anywhere; }
@@ -1560,3 +1565,6 @@ button.tgslot:hover { border-color: var(--edge); color: var(--ink); }
 .verr { font: 500 12px/1.5 var(--f-mono); color: var(--bad); }
 .vdlg .actions .btn.vb { width: 120px; height: 40px; }
 .row.fixr .txt.err { color: var(--bad); }
+/* on this machine's row once another machine removed it: who and when, in red */
+.mnnote.gone { border-left-color: var(--bad); }
+.mnnote .mnremovedttl { color: var(--bad); font-weight: 600; }
