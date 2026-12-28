@@ -85,14 +85,20 @@ export function Shell({ store: S, inApp, remember, page, readFailed, viewed }) {
 
   // load reads one thing (data/queries.js read) into the state; an error
   // stays in store.errors until the next good read.
+  // A read answered after the deck on screen changed (a view opened, left or
+  // ended) is the other machine's: neither its answer nor its error is kept.
   async function load(what) {
+    const at = queries.viewEpoch();
+    const moved = () => at !== queries.viewEpoch() && !['machines', 'views'].includes(what);
     try {
       const r = await queries.read(what);
+      if (moved()) return S[what];
       S[what] = what === 'accounts' ? (r?.accounts || []) : r;
       if (what === 'system' || what === 'settings') showConfigProblem(r?.configProblem);
       if (what === 'state' && r?.server?.time) setSkew(Date.parse(r.server.time) - Date.now());
       delete S.errors[what];
     } catch (e) {
+      if (e?.status === queries.STALE_VIEW || moved()) return S[what];
       if (!readFailed?.(e)) S.errors[what] = e;
     }
     return S[what];

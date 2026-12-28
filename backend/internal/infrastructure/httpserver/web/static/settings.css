@@ -1560,3 +1560,5 @@ button.tgslot:hover { border-color: var(--edge); color: var(--ink); }
 .verr { font: 500 12px/1.5 var(--f-mono); color: var(--bad); }
 .vdlg .actions .btn.vb { width: 120px; height: 40px; }
 .row.fixr .txt.err { color: var(--bad); }
+/* the view password's rows: every button and tag is one size, wide enough for "Really turn off?" */
+[data-sec="view password"] .row.fixr > .r > .btn, [data-sec="view password"] .row.fixr > .r > .chip { width: 184px; white-space: nowrap; }

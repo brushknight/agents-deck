@@ -80,7 +80,7 @@ export function AgentPage(ctx) {
     queues.set(a.id, q);
     if (a.queued) {
       queries.agentQueue(a.id).then((r) => { if (queues.get(a.id) === q) { q.items = r?.queue || []; redrawAgent(); } },
-        (ex) => { if (ex.status !== 401 && queues.get(a.id) === q) { q.error = `Queued prompts: ${ex.message}`; redrawAgent(); } });
+        (ex) => { if (ex.status !== 401 && ex.status !== queries.STALE_VIEW && queues.get(a.id) === q) { q.error = `Queued prompts: ${ex.message}`; redrawAgent(); } });
     }
     return q;
   }

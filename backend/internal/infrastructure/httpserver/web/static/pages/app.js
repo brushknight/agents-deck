@@ -537,7 +537,8 @@ export function App(browser) {
     store: S, router, frame,
     hash: () => browser.hash(),
     load, loadAll, showSystem, drawTop: () => shell.drawTop(),
-    job: (id) => queries.job(id),
+    // A job read across a change of view is the other machine's: no job, no error.
+    job: (id) => queries.job(id).catch((e) => { if (e.status === queries.STALE_VIEW) return undefined; throw e; }),
     render: (id, build, force) => swap(document.getElementById(id), build, force),
     errorBox: (message, onRetry) => ErrorBox({ message, onRetry }).el,
     views: { home, map: mapPage, agent: agentPage, agents: agentsPage, network: networkPage, start: startPage, machines: machinesPage, agentBar },
