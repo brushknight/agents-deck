@@ -247,7 +247,7 @@ func TestIntroductionTokenRefusedWhenForgedOrReplayed(t *testing.T) {
 	if code, msg := postJoin(t, a, joinBody(t, token, "garage", csr, c.s.CA, realProof)); code != http.StatusUnauthorized || !strings.Contains(msg, "used already") {
 		t.Fatalf("the real request again: %d %s", code, msg)
 	}
-	if log, _ := os.ReadFile(a.s.Audit.Path); !strings.Contains(string(log), "introduction token refused") {
+	if log, _ := os.ReadFile(a.s.Audit.Path); !strings.Contains(string(log), `"action":"join","status":401,"detail":"`) {
 		t.Errorf("studio's audit log lacks the refusals: %s", log)
 	}
 }

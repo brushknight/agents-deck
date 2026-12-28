@@ -72,6 +72,14 @@ test('notes on a machine\'s CA, each with what to run', () => {
   assert.equal(ns[2].cmd, '');
 });
 
+test('a held machine says who brought it in, with the command that lets it back', () => {
+  const ns = m.memberNotes({ name: 'build-2', held: { because: 'attic', since: 'T1', scope: 'admin' } }, (iso) => `at ${iso}`);
+  assert.equal(ns.length, 1);
+  assert.match(ns[0].text, /^build-2 is cut off here \(at T1\): attic introduced it and was removed/);
+  assert.match(ns[0].text, /If build-2 is yours, let it back; if not, remove it\.$/);
+  assert.equal(ns[0].cmd, 'agentctl machines confirm build-2');
+});
+
 test('a machine is its letter, and the service says the away word', () => {
   assert.equal(m.letterOf('home-1'), 'H');
   assert.equal(m.letterOf(''), '?');

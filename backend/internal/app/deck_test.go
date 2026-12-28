@@ -35,12 +35,8 @@ func wireDeck(t *testing.T, demo bool) *App {
 		t.Fatal(err)
 	}
 	t.Cleanup(a.agents.Store.Close)
-	session, err := loadWebSession()
-	if err != nil {
-		t.Fatal(err)
-	}
 	a.wireHats()
-	a.wireWeb(session)
+	a.wireWeb(loadWebSessions())
 	a.wireQueue()
 	a.wireWifi()
 	a.wireAdmin()

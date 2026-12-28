@@ -32,7 +32,17 @@ type MachineRow struct {
 	// which the web API and Deck Link share.
 	View    string         `json:"view,omitempty"`
 	Viewing *node.ViewOpen `json:"viewing,omitempty"`
+	// Held: it is cut off here because the machine that introduced it was
+	// removed, until an admin here confirms it (absent: it isn't).
+	Held *node.Held `json:"held,omitempty"`
 	node.MemberNote
+}
+
+// Removed is who removed this machine from its workspace, and when (GET
+// /local/machines "removed").
+type Removed struct {
+	By string    `json:"by"`
+	At time.Time `json:"at,omitzero"`
 }
 
 // MemberRow is a member of the workspace this machine isn't linked with
@@ -97,7 +107,7 @@ func MachinesRoutes(mux *http.ServeMux, deps func() Deps, prefix string) {
 		notes := shownNotes(d.Node)
 		for _, x := range d.Node.List() {
 			row := MachineRow{State: states[x.Name], Address: x.Address, Joined: x.Joined, LastSeen: d.Node.LastSeen(x.Name), MemberNote: notes[x.Name]}
-			row.Name, row.CAFingerprint = x.Name, x.CAFingerprint
+			row.Name, row.CAFingerprint, row.Held = x.Name, x.CAFingerprint, x.Held
 			row.View = d.Node.CanView(x.Name)
 			if v, ok := d.Node.Viewing(x.Name); ok {
 				row.Viewing = &v
@@ -115,11 +125,17 @@ func MachinesRoutes(mux *http.ServeMux, deps func() Deps, prefix string) {
 		// and with what another machine pinned for it.
 		// viewPassword: whether the other machines can view this one (a
 		// view password is set here), and since when.
+		// removed: who removed this machine from its workspace and when,
+		// from the removal record it took; absent when it wasn't, or joined
+		// a workspace since.
 		out := map[string]any{"enabled": true, "name": d.Node.Name, "color": d.Node.Color(), "machines": rows,
 			"version": d.Node.Version, "fingerprint": d.CA.Fingerprint(),
 			"members": memberRows(d.Node), "seen": d.Node.SeenOnLAN(), "words": map[string]string{"away": node.AwayWord}}
 		if d.Node.Views != nil {
 			out["viewPassword"] = d.Node.Views.Status()
+		}
+		if by, at := d.Node.RemovedBy(); by != "" {
+			out["removed"] = Removed{By: by, At: at}
 		}
 		httpapi.WriteJSON(w, http.StatusOK, out)
 	})
@@ -194,7 +210,35 @@ func MachinesRoutes(mux *http.ServeMux, deps func() Deps, prefix string) {
 			httpapi.WriteError(w, http.StatusNotFound, err.Error())
 			return
 		}
-		httpapi.WriteJSON(w, http.StatusOK, map[string]any{"name": b.Name, "told": told})
+		// held: the machines it introduced here, cut off now until an
+		// admin here confirms them (node/held.go).
+		held := []string{}
+		for name, h := range d.Node.HeldMachines() {
+			if h.Because == b.Name {
+				held = append(held, name)
+			}
+		}
+		sort.Strings(held)
+		httpapi.WriteJSON(w, http.StatusOK, map[string]any{"name": b.Name, "told": told, "held": held})
+	})
+	mux.HandleFunc("POST "+prefix+"/machines/confirm", func(w http.ResponseWriter, r *http.Request) {
+		d, ok := need(w)
+		if !ok {
+			return
+		}
+		var b struct{ Name string }
+		if err := json.NewDecoder(io.LimitReader(r.Body, 4096)).Decode(&b); err != nil || b.Name == "" {
+			httpapi.WriteError(w, http.StatusBadRequest, `body must be {"name": "…"}`)
+			return
+		}
+		// revoked: it was revoked here by hand before it was held, and
+		// the confirm leaves that as it is.
+		revoked, err := d.Node.Confirm(b.Name)
+		if err != nil {
+			httpapi.WriteError(w, http.StatusConflict, err.Error())
+			return
+		}
+		httpapi.WriteJSON(w, http.StatusOK, map[string]any{"name": b.Name, "revoked": revoked})
 	})
 	mux.HandleFunc("POST "+prefix+"/machines/resolve", func(w http.ResponseWriter, r *http.Request) {
 		d, ok := need(w)

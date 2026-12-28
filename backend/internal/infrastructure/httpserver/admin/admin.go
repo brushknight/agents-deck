@@ -125,6 +125,9 @@ type Admin struct {
 	// TmuxQuiet: how long tmux hasn't answered the deck (the daemon's
 	// TmuxQuiet), in GET /admin/v1/system. nil: not watched (a demo).
 	TmuxQuiet func() time.Duration
+	// HerdrMachines: the herdr machines the daemon reads, for
+	// herdrMachines in GET /admin/v1/system. nil: none (a demo).
+	HerdrMachines func() []deckfacts.HerdrMachine
 	// Clocks: the other machines' clocks against this one's (the node
 	// manager's ClockSkews), for clockProblem in GET /admin/v1/system.
 	// nil: no workspace (a demo).

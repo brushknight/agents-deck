@@ -7,13 +7,49 @@ export class ApiError extends Error {
 }
 
 // What the page does when the service stops or starts answering, and when
-// the session ends (401). Until the page sets them, nothing.
-const hooks = { connection: () => {}, expired: () => {} };
+// the session ends (401); and where the page key is kept. Until the page
+// sets them, nothing, and no key.
+const hooks = { connection: () => {}, expired: () => {}, key: () => '', keep: () => {} };
 
-// onClient: the page's handlers: connection(ok) and expired().
-export function onClient({ connection, expired }) {
+// onClient: the page's handlers: connection(ok) and expired(); key() and
+// keep(key), which read and keep the page key in what this browser
+// remembers for this address.
+export function onClient({ connection, expired, key, keep }) {
   if (connection) hooks.connection = connection;
   if (expired) hooks.expired = expired;
+  if (key) hooks.key = key;
+  if (keep) hooks.keep = keep;
+}
+
+// The page key: the half of the session only this address can read. The
+// browser sends the session cookie to every port of 127.0.0.1, so the cookie
+// alone opens nothing; each request also carries this key, which the browser
+// keeps for the dashboard's own address, port included.
+const withKey = (headers) => ({ ...headers, 'X-Deck-Key': hooks.key() || '' });
+
+// A login under way: every other request waits for it, so none goes out
+// without the key it is about to get.
+let signing = null;
+
+// login trades the one-time code of a login link for a session: the cookie
+// comes in the answer's headers, the page key in its body. It resolves to
+// where the page goes next, always a path on this dashboard; with a code
+// that no longer works that is the same place, which opens while an
+// earlier session does.
+export function login(code, next) {
+  signing = (async () => {
+    let d = {};
+    try {
+      const r = await fetch('/session', {
+        method: 'POST', credentials: 'same-origin', cache: 'no-store',
+        headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ code, next }),
+      });
+      d = await r.json().catch(() => ({}));
+      if (r.ok && typeof d.key === 'string' && d.key) hooks.keep(d.key);
+    } catch (e) { /* the service isn't answering: the page says so itself */ }
+    return typeof d.next === 'string' && d.next.startsWith('/') && !d.next.startsWith('//') ? d.next : '/';
+  })();
+  return signing;
 }
 
 // While the page shows another machine (a view), it changes nothing: every
@@ -32,11 +68,12 @@ const refused = () => new ApiError(VIEW_ONLY, 'Read-only: leave the view to act.
 // service's own error message otherwise.
 export async function api(method, path, body) {
   if (viewOnly && method !== 'GET' && !VIEW_CALL.test(path)) throw refused();
+  if (signing) await signing;
   let r;
   try {
     r = await fetch(path, {
       method, credentials: 'same-origin', cache: 'no-store',
-      headers: body !== undefined ? { 'Content-Type': 'application/json' } : {},
+      headers: withKey(body !== undefined ? { 'Content-Type': 'application/json' } : {}),
       body: body !== undefined ? JSON.stringify(body) : undefined,
     });
   } catch (e) {
@@ -62,9 +99,10 @@ export async function api(method, path, body) {
 // message.
 export async function upload(path, file) {
   if (viewOnly) throw refused();
+  if (signing) await signing;
   const r = await fetch(path, {
     method: 'POST', credentials: 'same-origin', cache: 'no-store',
-    headers: { 'Content-Type': 'application/octet-stream', 'X-File-Name': encodeURIComponent(file.name) }, body: file,
+    headers: withKey({ 'Content-Type': 'application/octet-stream', 'X-File-Name': encodeURIComponent(file.name) }), body: file,
   });
   if (r.status === 401) { hooks.expired(); return undefined; }
   const data = await r.json().catch(() => ({}));

@@ -39,7 +39,23 @@ Each machine gets full control on the others: it can start, stop and move their 
 - `agentctl machines remove <name>`, on any member, takes that machine out of the whole workspace.
   Every member stops letting it in; members that are out of reach do so when they are back. If the
   removed machine can be reached, it is told and leaves. If not, it learns when it next tries to reach a
-  member.
+  member. Once it knows, it says who removed it and when, for example "attic removed this machine from
+  the workspace at 14:02": in `agentctl machines`, as an information line in `agentctl doctor` (not a
+  warning) and on its Machines page. The name comes only from a removal it checked (signed by a machine
+  with admin scope on it), never from a machine's word alone. The line goes once it joins a workspace
+  again, or when you run `agentctl machines leave` on it.
+- Machines the removed one brought in are held, not removed. Any machine can introduce another to
+  the workspace, so a machine you stop trusting could have brought in a second machine of its own
+  before you removed it. On each member, a machine that the removed one brought into the workspace is
+  cut off at once, also when another member passed it on to that member: it can't reach that member,
+  the member stops calling it, and it stays in the list. Removing
+  says so ("attic also brought in build-2: cut off here…"), and so do `agentctl machines`, a warning in
+  `agentctl doctor` and a note on its row on the Machines page. If it is yours,
+  `agentctl machines confirm build-2` lets it back with what it could do before. If it isn't,
+  `agentctl machines remove build-2` takes it out. A machine that joined a member with a code made
+  there is never held there. A machine you had cut off yourself before (`agentctl devices revoke`)
+  stays cut off after a confirm, and the confirm says so. Machines whose introducers were removed
+  before this change aren't held retroactively: check `agentctl machines` for any you don't know.
 - `agentctl machines leave`, on the machine itself, takes it out and tells every member. Projects, links
   and the map on it start empty again, since they belonged to the workspace. On a machine that isn't
   linked with another one yet, but has an introduction under way or members still listed (an
@@ -224,6 +240,7 @@ Only an admin on this machine can do either.
 | `agentctl machines join <address> <code>` | join the workspace of the machine at that address |
 | `agentctl machines remove <name> [--yes]` | take a machine out of the workspace (asks first) |
 | `agentctl machines leave [--yes]` | take this machine out of the workspace (asks first) |
+| `agentctl machines confirm <name>` | let back a machine held since the machine that introduced it was removed |
 | `agentctl machines resolve <name> --ca <fingerprint>` | settle a disputed name |
 | `agentctl machines waiting` | calls waiting for a machine out of reach |
 | `agentctl machines cancel <key>` | take back a waiting call |

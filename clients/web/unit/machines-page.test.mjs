@@ -271,3 +271,22 @@ test('the view password: a failure of any kind is never reported as done, with a
     assert.ok(byKey('vp1'));
   } finally { globalThis.fetch = fetchWas; }
 });
+
+test('a machine another one removed says who and when on its own row, until it is in a workspace again', () => {
+  const el = new El('div');
+  const page = MachinesPage({ el });
+  const at = new Date(); at.setHours(14, 2, 0, 0);
+  const machines = { enabled: true, name: 'garage', color: 2, machines: [], members: [], words: { away: 'out of reach' }, removed: { by: 'attic', at: at.toISOString() } };
+  const props = { arg: '', machines, settings: {}, system: {}, agents: [], busy: async (b, fn) => fn(), toast: () => {}, copy: () => {}, patch: () => {}, reload: async () => {}, go: () => {}, redraw: () => {} };
+  page.update({ ...props, force: true });
+  const note = find(el, (x) => x.attrs['data-k'] === 'mn-removed');
+  assert.ok(note, 'no note on this machine\'s row');
+  assert.match(texts(note), /Removed from the workspace/);
+  assert.match(texts(note), /attic removed this machine at 14:02\. Its agents here keep running\. To come back, ask a machine in the workspace for a new join code\./);
+  assert.ok(find(el, (x) => x.attrs['data-k'] === 'mn-join-link'), 'Join a workspace is still offered');
+
+  page.update({ ...props, machines: { ...machines, removed: undefined }, force: true });
+  assert.equal(find(el, (x) => x.attrs['data-k'] === 'mn-removed'), undefined, 'a note without a removal');
+  page.update({ ...props, machines: { ...machines, machines: [{ name: 'attic', color: 1, reachable: true }] }, force: true });
+  assert.equal(find(el, (x) => x.attrs['data-k'] === 'mn-removed'), undefined, 'a note once linked again');
+});

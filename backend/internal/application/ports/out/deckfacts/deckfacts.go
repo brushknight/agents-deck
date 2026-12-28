@@ -100,6 +100,17 @@ type Status struct {
 	// Workspace: what can keep the machines from seeing the same state
 	// (multi-node).
 	Workspace WorkspaceFacts
+	// HerdrMachines: the machines saved in herdr that the deck reads
+	// ("herdrMachines": true in config.json); nil while that is off.
+	HerdrMachines []HerdrMachine
+}
+
+// HerdrMachine is how the deck's last read of a herdr machine went.
+type HerdrMachine struct {
+	Label     string
+	Reachable bool   // the last read worked
+	Checked   bool   // it was read at least once
+	Error     string // the last read's error
 }
 
 // ClockFacts is this machine's clock against the other machines', for the
@@ -193,6 +204,11 @@ type PeerWorkspace struct {
 	// FeedPaused: since when it refuses this machine's batches for its
 	// clock readings (zero: it doesn't).
 	FeedPaused time.Time
+	// HeldBecause: it is cut off here because the machine that introduced
+	// it (named) was removed, until an admin here confirms it ("": it
+	// isn't). HeldSince: since when.
+	HeldBecause string
+	HeldSince   time.Time
 	// HalfJoined: its join didn't finish (this machine holds no
 	// certificate there). Joined: when it was linked here, or its join
 	// started.

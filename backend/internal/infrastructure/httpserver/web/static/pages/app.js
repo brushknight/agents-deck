@@ -8,6 +8,7 @@
 // in what the pages may not touch themselves:
 //   inApp, appPost(action)       the app's own window, and asking it for something
 //   hash(), go(address), replaceAddress(address), dropSearch(), openDashboard(), panelAsked()
+//   loginLink(), arrive(path)    a login link's code and where it leads, and going on from it
 //   read(key), write(key, value) what this browser remembers (localStorage)
 //   copy(text)                   the clipboard
 //   viewport(), dpr(), still(), visible()  the window: its size, pixel ratio,
@@ -59,8 +60,18 @@ import { Viewing } from './viewing.js';
 import * as queries from '../data/queries.js';
 import * as commands from '../data/commands.js';
 import { deckEvents, adminEvents } from '../data/events.js';
+import { onClient, login } from '../data/client.js';
 
 export function App(browser) {
+  // The session's page key is kept by this browser for the dashboard's own
+  // address (data/client.js sends it with every request).
+  onClient({ key: () => browser.read('session.key'), keep: (key) => browser.write('session.key', key) });
+  // Opened by a login link, the page first trades the link's code for a
+  // session: it is asked for here, before anything reads, and every
+  // request waits for it. start then goes on to the page the link leads to.
+  const link = browser.loginLink();
+  const signedIn = link ? login(link.code, link.next) : null;
+
   const S = {
     page: '', arg: '',
     system: null, settings: null, devices: null, ports: null, update: null, agents: null, live: null, diag: null, state: null,
@@ -629,7 +640,10 @@ export function App(browser) {
   // ---- start ------------------------------------------------------------------------------------
 
   // start: the first read, the page the address names, then the event streams.
+  // After a login link (signedIn, above) it goes on to the page the link
+  // leads to instead, where the page starts again.
   async function start() {
+    if (signedIn) { browser.arrive(await signedIn); return; }
     const [sys] = await Promise.all([load('system'), load('state'), load('machines')]);
     if (S.errors.system?.status === 404) frame.update({ notice: 'This service is too old for Settings: update agents deck.' });
     showSystem(sys);

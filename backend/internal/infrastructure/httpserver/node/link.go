@@ -249,6 +249,9 @@ func (m *Manager) Run(ctx context.Context) {
 	for {
 		want := map[string]bool{}
 		for _, x := range m.List() {
+			if x.Held != nil {
+				continue // cut off until confirmed (held.go): its loop stops
+			}
 			want[x.Name] = true
 			if running[x.Name] == nil {
 				c, cancel := context.WithCancel(ctx)
