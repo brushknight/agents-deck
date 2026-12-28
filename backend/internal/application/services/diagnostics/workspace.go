@@ -115,11 +115,21 @@ func WorkspaceProblemsOf(f deckfacts.WorkspaceFacts) []WorkspaceProblem {
 // password.
 func viewProblems(v deckfacts.ViewFacts, now time.Time) []WorkspaceProblem {
 	var out []WorkspaceProblem
-	if !v.Reset.IsZero() {
-		by := "a program on this computer"
-		if v.ResetBy == "web" {
-			by = "the dashboard"
+	who := func(by string) string {
+		if by == "web" {
+			return "the dashboard"
 		}
+		return "a program on this computer"
+	}
+	if !v.First.IsZero() {
+		out = append(out, WorkspaceProblem{
+			Detail: "viewing was turned on " + when(v.First, now) + ": " + who(v.FirstBy) +
+				" set this machine's first view password, and whoever knows it can view this machine from another machine of the workspace",
+			Fix: "nothing to do if that was you; if not, set your own (agentctl machines view-password reset) and look at audit.log for what asked; this line goes a day after",
+		})
+	}
+	if !v.Reset.IsZero() {
+		by := who(v.ResetBy)
 		out = append(out, WorkspaceProblem{
 			Detail: "this machine's view password was reset " + when(v.Reset, now) + " without the old one, by " + by +
 				": whoever knows the new one can view this machine from another machine of the workspace",
@@ -128,9 +138,15 @@ func viewProblems(v deckfacts.ViewFacts, now time.Time) []WorkspaceProblem {
 	}
 	if now.Before(v.LockedUntil) {
 		out = append(out, WorkspaceProblem{
-			Detail: fmt.Sprintf("no machine can view this one until %s: %d wrong view passwords came within %s, from all machines together",
-				when(v.LockedUntil, now), viewpass.TotalTries, hours(viewpass.TotalWindow)),
-			Fix: "audit.log has each one (view-open, 401) under the machine it came from; take out a machine you don't know (agentctl machines remove <name>). The lock ends by itself, and a new password doesn't lift it",
+			Detail: fmt.Sprintf("no machine can view this one until %s: too many wrong view passwords came from all machines together (%d within %s, or %d within a day)",
+				when(v.LockedUntil, now), viewpass.TotalTries, hours(viewpass.TotalWindow), viewpass.DayTries),
+			Fix: "audit.log has each one (view-open, 401) under the machine it came from; take out a machine you don't know (agentctl machines remove <name>). The lock ends by itself, and a new password doesn't lift it. To end it now: move view-attempts.json out of the data folder and restart agents deck (the count starts again)",
+		})
+	} else if v.WrongDay >= viewpass.DayTries/2 {
+		out = append(out, WorkspaceProblem{
+			Detail: fmt.Sprintf("%d wrong view passwords came for this machine in the last day, from all machines together: at %d no machine can view it for a while",
+				v.WrongDay, viewpass.DayTries),
+			Fix: "audit.log has each one (view-open, 401) under the machine it came from; take out a machine you don't know (agentctl machines remove <name>)",
 		})
 	}
 	if v.Unreadable != "" {

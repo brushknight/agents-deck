@@ -121,10 +121,14 @@ func viewStatusLine(st *viewsvc.Status) string {
 	switch {
 	case st == nil:
 		return "this machine can't be viewed from another one (it is in no workspace, or its service is older)"
-	case !st.Set:
-		return "viewing is off: no view password is set (agentctl machines view-password set)"
 	}
-	line := "the other machines can view this one with its view password, set " + st.Since.Local().Format("2 Jan 2006 15:04")
+	line := "viewing is off: no view password is set (agentctl machines view-password set)"
+	if st.Set {
+		line = "the other machines can view this one with its view password, set " + st.Since.Local().Format("2 Jan 2006 15:04")
+	}
+	if !st.First.IsZero() {
+		line += "\nviewing was turned on " + st.First.Local().Format("2 Jan 15:04") + " with a first password (by " + st.FirstBy + "): if that wasn't you, set your own with agentctl machines view-password reset"
+	}
 	if !st.Reset.IsZero() {
 		line += "\nit was reset without the old one (by " + st.ResetBy + "): if that wasn't you, set your own with agentctl machines view-password reset"
 	}

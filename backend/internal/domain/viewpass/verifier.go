@@ -28,11 +28,6 @@ type Verifier struct {
 	StoredKey []byte    `json:"storedKey"`
 	ServerKey []byte    `json:"serverKey"`
 	Set       time.Time `json:"set"`
-	// Reset and ResetBy: this password was set by a reset, which doesn't
-	// ask for the one before it (zero: it wasn't, or that is over
-	// ResetWarning ago). The owner is told for that long.
-	Reset   time.Time `json:"reset,omitzero"`
-	ResetBy string    `json:"resetBy,omitempty"`
 }
 
 // ErrTooShort and ErrTooLong are what CheckPassword refuses.
