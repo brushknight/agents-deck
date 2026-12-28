@@ -23,6 +23,8 @@ const (
 	PurposeMember     = "member/v1"      // a member record (domain/workspace)
 	PurposeJoinToken  = "join-token/v1"  // a join with an introduction token
 	PurposeRemovedAsk = "removed-ask/v1" // a removed machine asking whether it was removed
+	// An introducer's word on who first brought a machine in (node/held.go).
+	PurposeIntroOrigin = "intro-origin/v1"
 )
 
 func statementDigest(purpose string, msg []byte) []byte {

@@ -49,6 +49,10 @@ type Config struct {
 	Orca *bool `json:"orca"`
 	// Herdr: mirror agents running in herdr onto the board (default on).
 	Herdr *bool `json:"herdr"`
+	// HerdrMachines: also mirror the agents on the machines saved in herdr
+	// (herdr machine add), through the herdr CLI and herdr's own SSH (off
+	// by default; never on a test deck).
+	HerdrMachines *bool `json:"herdrMachines"`
 	// Cmux: mirror Claude agents running in cmux onto the board (default on;
 	// cmux's socket access must be Automation).
 	Cmux *bool `json:"cmux"`
