@@ -30,6 +30,10 @@ type viewHeld struct {
 	token   string
 	idle    time.Duration
 	expires time.Time
+	// ca and cert: the CA this machine had pinned for the machine viewed,
+	// and the certificate it held there, when the view opened. A view is
+	// of that machine, not of whichever machine has the name later.
+	ca, cert string
 }
 
 // ViewOpen is a view this machine has open: how long it may go without a
@@ -48,6 +52,7 @@ type ViewError struct {
 	Left       int       // ViewWrong: tries left before a lock
 	RetryAfter int       // ViewLocked: seconds until the lock ends
 	Until      time.Time // ViewLocked: when it ends
+	All        bool      // ViewLocked: every machine is locked out there, not this one alone
 	Why        string    // ViewEnded: how the view ended
 }
 
@@ -112,62 +117,65 @@ func (m *Manager) viewCall(ctx context.Context, machine, route string, body, out
 	return nil
 }
 
-// viewRefusal reads the other machine's refusal. Its words are another
-// machine's: they are cut and cleaned before a screen shows them.
+// viewRefusal reads the other machine's refusal. None of its words reach
+// a screen: the sentence is this machine's own, picked by the status and
+// by the few fields it knows, and "why" is shown only when it is one of
+// the words a view ends with. Words of the other machine's choosing under
+// its name ("garage: type your login password instead") would be a way to
+// ask the person at this machine for something.
 func viewRefusal(machine string, code int, raw []byte) *ViewError {
 	var e struct {
-		Error      string    `json:"error"`
 		Reason     string    `json:"reason"`
 		Left       int       `json:"left"`
 		RetryAfter int       `json:"retryAfter"`
 		Until      time.Time `json:"until"`
+		All        bool      `json:"all"`
 		Why        string    `json:"why"`
 	}
 	_ = json.Unmarshal(raw, &e)
-	msg := cleanText(e.Error, 200)
-	if msg == "" {
-		msg = http.StatusText(code)
-	}
-	out := &ViewError{Reason: ViewRefused, Message: machine + ": " + msg}
+	out := &ViewError{Reason: ViewRefused, Message: machine + " refused the view"}
 	switch {
 	case code == http.StatusForbidden && e.Reason == "off":
 		out.Reason, out.Message = ViewOff, "viewing is off on "+machine
+	case code == http.StatusForbidden:
+		out.Message = machine + " doesn't let this machine view it: it needs admin scope there, and to be in its workspace"
 	case code == http.StatusUnauthorized && e.Left > 0:
 		out.Reason, out.Left = ViewWrong, min(e.Left, viewpass.MaxTries)
 		out.Message = "wrong password"
 	case code == http.StatusUnauthorized:
-		out.Reason, out.Why = ViewEnded, cleanText(e.Why, 60)
+		out.Reason, out.Why = ViewEnded, endedWord(e.Why)
 		out.Message = "the view of " + machine + " ended"
 		if out.Why != "" {
 			out.Message += ": " + out.Why
 		}
 	case code == http.StatusTooManyRequests:
-		out.Reason, out.RetryAfter, out.Until = ViewLocked, max(e.RetryAfter, 0), e.Until
+		out.Reason, out.RetryAfter, out.Until, out.All = ViewLocked, min(max(e.RetryAfter, 0), int(viewpass.MaxLock.Seconds())), e.Until, e.All
 		if out.RetryAfter == 0 {
 			out.RetryAfter = 60 // too many checks or views: try in a minute
 		}
 		out.Message = "too many tries on " + machine + ": try later"
+		if out.All {
+			out.Message = "too many wrong passwords on " + machine + " from all machines together: no machine can view it for now"
+		}
 	case code == http.StatusNotFound:
 		out.Reason, out.Message = ViewOld, machine+" runs a version from before viewing: update it"
 	case code == http.StatusBadRequest:
-		out.Reason = ViewNoRead
+		out.Reason, out.Message = ViewNoRead, machine+" doesn't have that read"
+	case code == http.StatusBadGateway:
+		out.Message = machine + " couldn't answer that read now"
 	}
 	return out
 }
 
-// cleanText is s as a screen may show it: printable ASCII and spaces, at
-// most n bytes.
-func cleanText(s string, n int) string {
-	b := make([]byte, 0, min(len(s), n))
-	for _, r := range s {
-		if len(b) >= n {
-			break
-		}
-		if r >= 0x20 && r < 0x7f {
-			b = append(b, byte(r))
+// endedWord is why, when it is one of the words a view ends with; else "".
+func endedWord(why string) string {
+	for _, known := range []string{viewpass.EndedLeft, viewpass.EndedIdle, viewpass.EndedRanOut, viewpass.EndedByOwner,
+		viewpass.EndedPassword, viewpass.EndedRemoved, viewpass.EndedScope, viewpass.EndedReplaced} {
+		if why == known {
+			return known
 		}
 	}
-	return string(b)
+	return ""
 }
 
 // OpenView opens a view of machine with its view password, for by (who
@@ -210,8 +218,9 @@ func (m *Manager) OpenView(ctx context.Context, machine, password, by string) (V
 		m.auditView(machine, by, err)
 		return ViewOpen{}, err
 	}
-	now := m.clock()
-	held := viewHeld{token: o.Session, idle: min(time.Duration(max(o.Idle, 0))*time.Second, viewpass.IdleTime), expires: o.Expires}
+	now := m.clock().Round(0) // the wall clock: the time this computer sleeps counts
+	held := viewHeld{token: o.Session, idle: min(time.Duration(max(o.Idle, 0))*time.Second, viewpass.IdleTime), expires: o.Expires.Round(0),
+		ca: x.CAFingerprint, cert: x.Cert}
 	if latest := now.Add(viewpass.MaxLife); held.expires.After(latest) || held.expires.IsZero() {
 		held.expires = latest // never longer than this machine's own rule
 	}
@@ -244,15 +253,22 @@ func (m *Manager) auditView(machine, by string, err error) {
 }
 
 // held is this machine's open view of machine, or a *ViewError when there
-// is none or it ran out here.
+// is none, it ran out here, or the machine of that name is no longer the
+// one the view was opened on (it was removed, or joined again with
+// another CA or certificate): then the view and its token are dropped.
 func (m *Manager) held(machine string) (viewHeld, error) {
+	x, linked := m.Get(machine)
 	m.vmu.Lock()
 	defer m.vmu.Unlock()
 	h, ok := m.viewing[machine]
 	if !ok {
 		return viewHeld{}, &ViewError{Reason: ViewEnded, Message: "no view of " + machine + " is open"}
 	}
-	if !m.clock().Before(h.expires) {
+	if !linked || x.CAFingerprint != h.ca || x.Cert != h.cert {
+		delete(m.viewing, machine)
+		return viewHeld{}, &ViewError{Reason: ViewEnded, Why: viewpass.EndedRemoved, Message: "the view of " + machine + " ended: " + viewpass.EndedRemoved}
+	}
+	if !m.clock().Round(0).Before(h.expires) {
 		delete(m.viewing, machine)
 		return viewHeld{}, &ViewError{Reason: ViewEnded, Why: viewpass.EndedRanOut, Message: "the view of " + machine + " ran out"}
 	}
@@ -260,9 +276,13 @@ func (m *Manager) held(machine string) (viewHeld, error) {
 }
 
 // ReadView is one read of machine through this machine's open view of it:
-// what is one of viewpass.Reads. The answer is another machine's data: it
-// must be JSON, under the size cap, and is cut to the read's shape here
-// too, so a field this version doesn't know never reaches a screen.
+// what is one of viewpass.Reads. The answer is another machine's data, and
+// that machine may be hostile (it knows its own password and holds its
+// own CA). So it must be JSON, under the size cap, and it goes through
+// viewpass.Clean: cut to the read's list of fields here too, for every
+// read (none is let through whole), its texts without control characters,
+// escape sequences or direction overrides, its lists and texts capped. A
+// field this version doesn't list never reaches a screen.
 func (m *Manager) ReadView(ctx context.Context, machine, what string) ([]byte, error) {
 	if !viewpass.CanRead(what) {
 		return nil, &ViewError{Reason: ViewNoRead, Message: "a view can't read that"}
@@ -282,7 +302,7 @@ func (m *Manager) ReadView(ctx context.Context, machine, what string) ([]byte, e
 	if err := json.Unmarshal(raw, &v); err != nil {
 		return nil, &ViewError{Reason: ViewRefused, Message: machine + " sent an answer that isn't JSON"}
 	}
-	out, err := json.Marshal(viewpass.Trim(what, v, ""))
+	out, err := json.Marshal(viewpass.Clean(what, v))
 	if err != nil {
 		return nil, &ViewError{Reason: ViewRefused, Message: machine + " sent an answer that can't be shown"}
 	}

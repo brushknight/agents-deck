@@ -166,14 +166,20 @@ func TestWrongPasswordsLock(t *testing.T) {
 	if l := d.audit.take(); len(l) > 1 {
 		t.Errorf("%d audit lines for one minute of refusals", len(l))
 	}
-	// When the lock is over, the right password opens a view and nothing
-	// stays counted.
+	// When the lock is over, the right password opens a view. What was
+	// counted stays counted: the next lock is twice as long.
 	d.clock.add(viewpass.FirstLock)
 	if _, err := d.try(t, studio, password); err != nil {
 		t.Fatalf("after the lock: %v", err)
 	}
-	if _, kept := d.store.tries["studio"]; kept || len(d.Locks()) != 0 {
+	if kept := d.store.tries["studio"]; kept.Locks != 1 || len(d.Locks()) != 0 {
 		t.Errorf("after a right password: %+v", d.store.tries)
+	}
+	for range viewpass.MaxTries {
+		_, err = d.try(t, studio, "not the password!")
+	}
+	if !errors.As(err, &l) || !l.Until.Equal(d.clock.now().Add(2*viewpass.FirstLock)) {
+		t.Fatalf("the second lock: %v", err)
 	}
 }
 
@@ -271,7 +277,7 @@ func TestViewsEndWithThePasswordTheOwnerOrTheMachine(t *testing.T) {
 		return o
 	}
 	o := open()
-	if err := d.SetPassword("local", "another long password"); err != nil {
+	if err := d.ChangePassword("local", password, "another long password"); err != nil {
 		t.Fatal(err)
 	}
 	if why := ended(d.Check(studio, o.Token)); why != viewpass.EndedPassword {
@@ -280,11 +286,21 @@ func TestViewsEndWithThePasswordTheOwnerOrTheMachine(t *testing.T) {
 	if _, err := d.try(t, studio, password); err == nil {
 		t.Fatal("the old password still opens a view")
 	}
-	if err := d.SetPassword("local", password); err != nil {
+	if err := d.ChangePassword("local", "another long password", password); err != nil {
 		t.Fatal(err)
 	}
 	o = open()
-	if err := d.ClearPassword("local"); err != nil {
+	if err := d.ResetPassword("local", "set without the old one"); err != nil {
+		t.Fatal(err)
+	}
+	if why := ended(d.Check(studio, o.Token)); why != viewpass.EndedPassword {
+		t.Fatalf("after a reset: %q", why)
+	}
+	if err := d.ChangePassword("local", "set without the old one", password); err != nil {
+		t.Fatal(err)
+	}
+	o = open()
+	if err := d.ClearPassword("local", password); err != nil {
 		t.Fatal(err)
 	}
 	if why := ended(d.Check(studio, o.Token)); why != viewpass.EndedPassword {
@@ -314,9 +330,14 @@ func TestViewsEndWithThePasswordTheOwnerOrTheMachine(t *testing.T) {
 	}
 
 	o = open()
-	d.Keep(func(v Viewer) bool { return v.Serial != studio.Serial })
+	d.Keep(func(v Viewer) (string, bool) { return viewpass.EndedRemoved, v.Serial != studio.Serial })
 	if why := ended(d.Check(studio, o.Token)); why != viewpass.EndedRemoved {
 		t.Fatalf("after its certificate stopped counting: %q", why)
+	}
+	o = open()
+	d.Keep(func(v Viewer) (string, bool) { return viewpass.EndedScope, false })
+	if why := ended(d.Check(studio, o.Token)); why != viewpass.EndedScope {
+		t.Fatalf("after its scope was lowered: %q", why)
 	}
 	// Opening again ends the view before it.
 	first := open()

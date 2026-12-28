@@ -416,6 +416,12 @@ func (m *Manager) forgetRemoved(r workspace.Member, why string) (forgot bool, er
 		return false, nil
 	}
 	_ = m.Devices.Remove(name)
+	if m.Views != nil {
+		// Its view of this machine ends with its certificate, as when it
+		// is removed here (forgetWith): a removal learned from another
+		// member is the usual way, and the machine may never say goodbye.
+		m.Views.Drop(name, viewpass.EndedRemoved)
+	}
 	if err := m.drop(name); err != nil {
 		m.wmu.Unlock()
 		m.audit(name, "remove", http.StatusInternalServerError, why+"; still in machines.json: "+err.Error())
@@ -424,6 +430,9 @@ func (m *Manager) forgetRemoved(r workspace.Member, why string) (forgot bool, er
 	}
 	m.forgetIntrosLocked(name)
 	m.wmu.Unlock()
+	m.vmu.Lock()
+	delete(m.viewing, name) // this machine's view of it, and its token (as forgetWith does)
+	m.vmu.Unlock()
 	m.forgetRemote(name)
 	m.dropClient(name)
 	m.cutStreams(name, name+" is no longer in the workspace")

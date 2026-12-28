@@ -44,7 +44,10 @@ func (s *Server) wireViews() {
 // The caller is this machine's dashboard, marked as asked from another
 // machine: the management API's reads are for this computer only, and the
 // view password and the fixed list of reads are what stand in front of
-// them here.
+// them here. The management pages are asked with admin scope, and that is
+// why a machine needs admin scope here to view at all (node.viewScope):
+// the link checks it on every view call, this one included, before the
+// service is reached.
 func (s *Server) viewRead(ctx context.Context, what string) ([]byte, error) {
 	if !viewpass.CanRead(what) {
 		return nil, errors.New("no such read")

@@ -10,6 +10,7 @@ import (
 
 	"github.com/brushknight/agents-deck/backend/internal/application/devices"
 	viewsvc "github.com/brushknight/agents-deck/backend/internal/application/services/view"
+	"github.com/brushknight/agents-deck/backend/internal/domain/access"
 	"github.com/brushknight/agents-deck/backend/internal/domain/viewpass"
 )
 
@@ -38,33 +39,90 @@ type viewState struct {
 // /node/v1.
 const viewRefusalWait = 300 * time.Millisecond
 
+// viewScope is the scope a machine needs here to view this machine.
+// Admin: what a view reads are this machine's management pages (settings,
+// devices, MCP token names), which are for admins on the machine itself.
+// It is also the scope a machine joins with, so only one whose scope the
+// owner lowered by hand is refused.
+const viewScope = access.Admin
+
+// mayView says whether the machine holding the certificate with serial,
+// under name, may view this one now: still in the workspace with that
+// certificate, not revoked (a machine held after its introducer was
+// removed is revoked until an admin here lets it back), and with
+// viewScope. why says which of them failed.
+func (m *Manager) mayView(name, serial string) (why string, ok bool) {
+	if m.Devices == nil {
+		return "", true
+	}
+	d, active := m.Devices.ByCertSerial(serial)
+	switch {
+	case d.Name == "" || d.Kind != devices.Node || d.Name != name:
+		return m.Name + " no longer has " + name + " in its workspace, or not with this certificate", false
+	case !active || d.Revoked:
+		return name + " is held on " + m.Name + ": an admin there lets it back in", false
+	case d.Scope != viewScope:
+		return name + " may not view " + m.Name + ": that needs " + string(viewScope) + ", it has " + string(d.Scope), false
+	}
+	return "", true
+}
+
 // viewer is the machine a view call came from, looked up again by its
 // certificate as a read of results is (ServeResults): its name, the CA
 // this machine pinned for it, and its certificate's serial. A machine that
-// is no longer in the workspace, or holds another certificate now, loses
-// its view and gets 403.
-func (m *Manager) viewer(w http.ResponseWriter, from devices.Device) (viewsvc.Self, viewsvc.Viewer, bool) {
+// is no longer in the workspace, holds another certificate now, is held,
+// or has less than viewScope loses its view and gets 403.
+//
+// note: the refusal goes to the audit log. Only the start of a check
+// notes it, so a refused machine that keeps asking writes one line a try
+// (and each try waits viewRefusalWait), not one a read.
+func (m *Manager) viewer(w http.ResponseWriter, from devices.Device, note bool) (viewsvc.Self, viewsvc.Viewer, bool) {
 	if m.Views == nil {
 		writeErr(w, http.StatusForbidden, m.Name+" can't be viewed")
 		return viewsvc.Self{}, viewsvc.Viewer{}, false
 	}
-	gone := func() (viewsvc.Self, viewsvc.Viewer, bool) {
-		m.Views.Drop(from.Name, viewpass.EndedRemoved)
-		writeErr(w, http.StatusForbidden, m.Name+" no longer has "+from.Name+" in its workspace, or not with this certificate")
+	gone := func(why, ended string) (viewsvc.Self, viewsvc.Viewer, bool) {
+		m.Views.Drop(from.Name, ended)
+		writeErr(w, http.StatusForbidden, why)
 		return viewsvc.Self{}, viewsvc.Viewer{}, false
 	}
-	if m.Devices != nil {
-		d, ok := m.Devices.ByCertSerial(from.CertSerial)
-		if !ok || d.Kind != devices.Node || d.Name != from.Name {
-			return gone()
+	if why, ok := m.mayView(from.Name, from.CertSerial); !ok {
+		ended := viewpass.EndedRemoved
+		if d, found := m.Devices.ByCertSerial(from.CertSerial); found && d.Name == from.Name && d.Scope != viewScope {
+			ended = viewpass.EndedScope
 		}
+		if note {
+			m.audit(from.Name, "view-open", http.StatusForbidden, "refused: "+why)
+			time.Sleep(viewRefusalWait)
+		}
+		return gone(why, ended)
 	}
 	x, ok := m.Get(from.Name)
 	if !ok || x.CAFingerprint == "" {
-		return gone()
+		return gone(m.Name+" no longer has "+from.Name+" in its workspace, or not with this certificate", viewpass.EndedRemoved)
 	}
 	return viewsvc.Self{Name: m.Name, CA: m.CA.Fingerprint()},
 		viewsvc.Viewer{Name: from.Name, CA: x.CAFingerprint, Serial: from.CertSerial}, true
+}
+
+// sweepViews ends the views of machines that may no longer view (removed,
+// revoked or held, another certificate, a lower scope). Every view call
+// checks its own machine again; this is for the view that makes no call,
+// so it leaves the owner's list and gets its view-close line. The link's
+// loop runs it with every round of heartbeats.
+func (m *Manager) sweepViews() {
+	if m.Views == nil || m.Devices == nil {
+		return
+	}
+	m.Views.Keep(func(v viewsvc.Viewer) (string, bool) {
+		if _, ok := m.mayView(v.Name, v.Serial); ok {
+			return "", true
+		}
+		if d, found := m.Devices.ByCertSerial(v.Serial); found && d.Name == v.Name && d.Scope != viewScope {
+			return viewpass.EndedScope, false
+		}
+		return viewpass.EndedRemoved, false
+	})
 }
 
 // viewRefused answers a view call the service refused, with its status and
@@ -94,6 +152,9 @@ func (m *Manager) viewRefused(w http.ResponseWriter, err error) {
 		code = http.StatusTooManyRequests
 		body["retryAfter"] = max(int(locked.Until.Sub(m.clock()).Seconds()), 1)
 		body["until"] = locked.Until.UTC()
+		if locked.All {
+			body["all"] = true // every machine is locked out, not this one alone
+		}
 	case errors.As(err, &ended):
 		code = http.StatusUnauthorized
 		body["why"] = ended.Why
@@ -116,7 +177,7 @@ type viewStart struct {
 // checking the view password. It answers this machine's salt, round count
 // and nonce; nothing is counted.
 func (m *Manager) ServeViewStart(w http.ResponseWriter, r *http.Request, from devices.Device) {
-	self, v, ok := m.viewer(w, from)
+	self, v, ok := m.viewer(w, from, true)
 	if !ok {
 		return
 	}
@@ -151,7 +212,7 @@ type viewOpened struct {
 // ServeViewOpen: POST /node/v1/view/open from a node: the proof for a
 // started check. A right one opens a view.
 func (m *Manager) ServeViewOpen(w http.ResponseWriter, r *http.Request, from devices.Device) {
-	_, v, ok := m.viewer(w, from)
+	_, v, ok := m.viewer(w, from, false)
 	if !ok {
 		return
 	}
@@ -171,7 +232,7 @@ func (m *Manager) ServeViewOpen(w http.ResponseWriter, r *http.Request, from dev
 // ServeViewClose: POST /node/v1/view/close from a node: the viewing
 // machine leaves. 204 also for a view that is gone already.
 func (m *Manager) ServeViewClose(w http.ResponseWriter, r *http.Request, from devices.Device) {
-	_, v, ok := m.viewer(w, from)
+	_, v, ok := m.viewer(w, from, false)
 	if !ok {
 		return
 	}
@@ -189,7 +250,7 @@ func (m *Manager) ServeViewClose(w http.ResponseWriter, r *http.Request, from de
 // (viewpass.Reads), never a path. The answer is the read's JSON, with only
 // the fields a view may have.
 func (m *Manager) ServeViewRead(w http.ResponseWriter, r *http.Request, from devices.Device) {
-	_, v, ok := m.viewer(w, from)
+	_, v, ok := m.viewer(w, from, false)
 	if !ok {
 		return
 	}
@@ -222,19 +283,24 @@ func clip(s string, n int) string {
 }
 
 // Viewers are the machines viewing this one now and the ones locked out,
-// for this machine's owner. A view of a machine that left the workspace,
-// or holds another certificate now, ends first.
+// for this machine's owner. A view of a machine that may no longer view
+// (it left the workspace, holds another certificate, is held, or has a
+// lower scope now) ends first.
 func (m *Manager) Viewers() ([]viewsvc.Session, []viewsvc.Lock) {
 	if m.Views == nil {
 		return []viewsvc.Session{}, []viewsvc.Lock{}
 	}
-	if m.Devices != nil {
-		m.Views.Keep(func(v viewsvc.Viewer) bool {
-			d, ok := m.Devices.ByCertSerial(v.Serial)
-			return ok && d.Kind == devices.Node && d.Name == v.Name
-		})
-	}
+	m.sweepViews()
 	return m.Views.Sessions(), m.Views.Locks()
+}
+
+// ViewGuard is the count of wrong view passwords across all machines:
+// whether viewing is locked for every machine, and until when.
+func (m *Manager) ViewGuard() viewsvc.Guard {
+	if m.Views == nil {
+		return viewsvc.Guard{}
+	}
+	return m.Views.Guard()
 }
 
 // viewable is the hello's "view": whether this machine has a view

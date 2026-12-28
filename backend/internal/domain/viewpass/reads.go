@@ -3,6 +3,8 @@ package viewpass
 import (
 	"sort"
 	"strings"
+
+	"github.com/brushknight/agents-deck/backend/internal/domain/results"
 )
 
 // What a view can read, by name: never a path, so there is none to tamper
@@ -10,20 +12,37 @@ import (
 // that isn't in the shape is left out on the machine viewed, so a new
 // field of a read stays there until someone adds it here.
 //
-// A shape is a list of field names. A bare name lets the whole value
-// through; name{...} is an object with its own shape; name[...] is a list
-// of objects of that shape. "*" alone lets the whole read through: the
-// reads of the web API (/v1), which are what any paired device with view
-// scope gets already.
+// A shape is a list of field names. A bare name lets the value through;
+// name{...} is an object with its own shape; name[...] is a list of
+// objects of that shape.
+//
+// The same shapes are used twice: on the machine viewed, before a read
+// leaves it (the fields it doesn't list stay there), and again on the
+// viewing machine, on what came (Clean), so a machine that sends more
+// than its shape shows none of it. No read is let through whole. The
+// first four are the reads of the web API (/v1), which any paired device
+// with view scope gets already; their shapes list every field of their
+// types, and a test in httpserver/server keeps them in step.
 //
 // Left out on purpose, in every shape: anything kept in the Keychain or
 // under keys/, token hashes and marks, certificates, pairing codes, and
 // the paths of files and serial ports.
 var shapes = map[string]string{
-	"state":    "*",
-	"map":      "*",
-	"accounts": "*",
-	"machines": "*",
+	"state": `server{name time version}
+		agents[id title aiTitle tool app model modelLabel effort status statusSince stuck error{message}
+			cwd folder projectFolder project{id name} branch account{color name} hat{auto color shape}
+			machine machineTag machineColor reachable outUntil external lost resumable attached focused
+			slot attentionSlot rank unseen queued turns costUsd cpu slowed slowedByYou
+			startedAt updatedAt lastActive lastPrompt lastAnswer lastAnswerAt results
+			activity{detail tool} context{used window} tokens{cacheRead cacheWrite input output}
+			subagents[id title tool type]
+			waiting{id kind title detail context options[key label primary selected]}
+			pet{name stage level levelFrom nextAt ate hearts mood ready hatchedAt hat{color shape}}]
+		limits[tool account plan level asOf source windows[id label minutes model used resetsAt level hit reset hidden]]
+		magic{role arrive leave taken} notices[kind count since]`,
+	"map":      `center{x y} zoom nodes[id x y] lines traffic[from to count1h last]`,
+	"accounts": `accounts[name color default]`,
+	"machines": `machines[name color version reachable awaySince rttMs oneWay waiting]`,
 
 	"system": `version platform install started boards{online total pending} ports{new} update{state version}
 		firmware_updates configProblem tmuxProblem clockProblem feedProblem folderProblem workspaceProblems`,
@@ -31,8 +50,8 @@ var shapes = map[string]string{
 		updates pets petFirstLevel petStep stuckAfterMinutes countMessages network networkRunning configProblem
 		magic{on giver receiver giverLeave giverArrive receiverArrive receiverLeave}
 		cpuGuard{on limit for hold slow schedule} wifi{ssid} cli{installed} onAway startOn startByTag startRules`,
-	"update": `state current version notes error message install mode checked releaseKey`,
-	"agents": `tools[id name found on agents state note] accounts[name color default agents costUsd] colors`,
+	"update":   `state current version notes error message install mode checked releaseKey`,
+	"agents":   `tools[id name found on agents state note] accounts[name color default agents costUsd] colors`,
 	"projects": `canStart tools projects[id name folders[machine folder] folder tool account hat tags elsewhere aliases]`,
 	"devices": `devices[id name kind scope state online connection lastSeen created type board model firmware chip status]
 		ota releaseKey latest`,
@@ -56,10 +75,45 @@ func CanRead(what string) bool {
 	return ok
 }
 
+// Shape is the shape of the read what, written in one line with its fields
+// sorted ("*" for a read let through whole, "" for a name that is no
+// read). A test compares it with the fields of the read's Go type.
+func Shape(what string) string {
+	s, ok := parsed[what]
+	if !ok {
+		return ""
+	}
+	return s.String()
+}
+
+func (s *shape) String() string {
+	if s.all {
+		return "*"
+	}
+	names := make([]string, 0, len(s.keys))
+	for name := range s.keys {
+		names = append(names, name)
+	}
+	sort.Strings(names)
+	parts := make([]string, 0, len(names))
+	for _, name := range names {
+		switch k := s.keys[name]; {
+		case k.all:
+			parts = append(parts, name)
+		case k.list:
+			parts = append(parts, name+"["+k.String()+"]")
+		default:
+			parts = append(parts, name+"{"+k.String()+"}")
+		}
+	}
+	return strings.Join(parts, " ")
+}
+
 // shape is a parsed shape: all lets the whole value through; else keys
 // names the fields that stay, each with its own shape.
 type shape struct {
 	all  bool
+	list bool // written name[...]: a list of objects (Trim takes either)
 	keys map[string]*shape
 }
 
@@ -109,6 +163,7 @@ func parseFields(toks []string) (*shape, []string) {
 			if len(rest) == 0 || rest[0] != closer {
 				panic("viewpass: a shape leaves " + name + " open")
 			}
+			inner.list = closer == "]"
 			s.keys[name], toks = inner, rest[1:]
 			continue
 		}
@@ -180,4 +235,138 @@ func tilde(s, home string) string {
 		return s
 	}
 	return strings.ReplaceAll(s, home, "~")
+}
+
+// What the viewing machine lets through of a read it got (Clean). The
+// machine viewed is another machine: it knows its own password and holds
+// its own CA, so what it sends is not to be trusted more than its shape.
+const (
+	// MaxText is the longest text of a read, in bytes; the rest is cut.
+	MaxText = 64 << 10
+	// MaxItems is the most entries of one list, and of one object where
+	// the shape lets a value through whole; the rest is dropped.
+	MaxItems = 2000
+	// MaxDepth is how deep a value let through whole may nest; deeper
+	// parts are dropped.
+	MaxDepth = 6
+	// MaxName is the longest field name inside a value let through whole.
+	MaxName = 128
+)
+
+// Clean is v, a read's answer as another machine sent it, made fit to
+// show: cut to the shape of what (the same list of fields the other
+// machine was to cut it to, so a field it added on its own is gone here),
+// every text without control characters, escape sequences, invalid UTF-8
+// and the characters that turn the reading direction around, and no text,
+// list or nesting over the limits above. A read that isn't one of Reads
+// gives nil.
+func Clean(what string, v any) any {
+	s, ok := parsed[what]
+	if !ok {
+		return nil
+	}
+	return clean(s, v, 0)
+}
+
+func clean(s *shape, v any, depth int) any {
+	switch x := v.(type) {
+	case map[string]any:
+		out := map[string]any{}
+		if s.all {
+			if depth >= MaxDepth {
+				return out
+			}
+			// A value let through whole: its own field names are the other
+			// machine's words too. In a fixed order, so the cap drops the
+			// same fields every time.
+			names := make([]string, 0, len(x))
+			for k := range x {
+				names = append(names, k)
+			}
+			sort.Strings(names)
+			for _, k := range names {
+				if len(out) >= MaxItems {
+					break
+				}
+				if name := CleanText(k, MaxName); name != "" {
+					out[name] = clean(s, x[k], depth+1)
+				}
+			}
+			return out
+		}
+		for k, val := range x {
+			if sub := s.keys[k]; sub != nil {
+				if t, keep := cleanField(sub, val); keep {
+					out[k] = t
+				}
+			}
+		}
+		return out
+	case []any:
+		if s.all && depth >= MaxDepth {
+			return []any{}
+		}
+		out := make([]any, 0, min(len(x), MaxItems))
+		for _, val := range x {
+			if len(out) >= MaxItems {
+				break
+			}
+			if s.all {
+				out = append(out, clean(s, val, depth+1))
+			} else if t, keep := cleanField(s, val); keep {
+				out = append(out, t)
+			}
+		}
+		return out
+	case string:
+		return CleanText(x, MaxText)
+	}
+	return v
+}
+
+// cleanField is clean for a field's value, with trimField's rule: a shape
+// with fields takes an object or a list of objects and drops anything
+// else.
+func cleanField(s *shape, v any) (any, bool) {
+	if !s.all {
+		switch v.(type) {
+		case map[string]any, []any, nil:
+		default:
+			return nil, false
+		}
+	}
+	return clean(s, v, 0), true
+}
+
+// CleanText is s from another machine as a screen may show it: no control
+// characters and no invalid UTF-8 (results.Clean; line breaks and tabs
+// stay), and none of the characters that change the reading direction or
+// hide in a text, which can make a name read as another one. At most max
+// bytes, cut at a whole character.
+func CleanText(s string, max int) string {
+	s = results.Clean(s, 0, true)
+	if strings.ContainsFunc(s, unseen) {
+		s = strings.Map(func(r rune) rune {
+			if unseen(r) {
+				return -1
+			}
+			return r
+		}, s)
+	}
+	return results.Clean(s, max, true)
+}
+
+// unseen: a character that draws nothing and changes how the text around
+// it reads: the direction marks, embeddings, overrides and isolates, the
+// line and paragraph separators, the zero-width space and the byte order
+// mark. The zero-width joiner and non-joiner stay: emoji and some scripts
+// are written with them.
+func unseen(r rune) bool {
+	switch {
+	case r == 0x061c, r == 0x180e, r == 0xfeff:
+		return true
+	case r == 0x200b, r == 0x200e, r == 0x200f, r >= 0x2028 && r <= 0x202e, r >= 0x2060 && r <= 0x2069:
+		return true
+	}
+	return false
 }
