@@ -32,6 +32,11 @@ type Service struct {
 	// Random is where salts, nonces and tokens come from (crypto/rand; a
 	// test may set its own).
 	Random io.Reader
+	// Reader answers a view's reads (reads.go); nil: none can be read.
+	// Home is this machine's home folder, written "~" in what a view gets.
+	// Both are set before the first request.
+	Reader Reader
+	Home   string
 
 	mu sync.Mutex
 	// What follows is kept in memory only, so a restart ends every view

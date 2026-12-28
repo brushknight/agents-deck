@@ -1019,6 +1019,7 @@ kind.
 | POST | `/node/v1/view/start` | nodes | `{"nonce"}` → `{"id", "salt", "iter", "nonce"}`: the first step of checking this machine's view password (see "Viewing another machine"): its salt, round count and nonce, for a check that works once, for 60 seconds, for the calling machine's certificate. Nothing is counted. `403` with `"reason": "off"` when no view password is set; `429` with `retryAfter` (seconds) and `until` while the calling machine is locked out, or when it has 3 checks under way; `400` for a nonce that isn't 24 to 96 bytes |
 | POST | `/node/v1/view/open` | nodes | `{"id", "proof", "by"}` → `{"session", "idle", "expires", "signature"}`: the proof for a started check opens a view: its token, the seconds it may go without a read, when it ends at the latest, and this machine's signature of the check. `401` with `left` for a wrong password; `429` with `retryAfter` and `until` when that was the fifth, while locked out, or when 4 machines view already; `410` for a check that ran out, was used, or was started by another machine or certificate |
 | POST | `/node/v1/view/close` | nodes | `{"session"}`: the calling machine leaves its view; `204`, also for one that is gone already |
+| POST | `/node/v1/view/read` | nodes | `{"session", "what"}` → the read's JSON: one read of this machine for the calling machine's open view. `what` is a name from the list under "Viewing another machine", never a path; the answer has only the fields a view may have. `400` for any other name; `401` with `why` when there is no such view or it ended; `403` for a machine no longer in the workspace; `502` when this machine can't answer that read now |
 
 **The link.** Every machine keeps a connection to every other one: it dials the other's listener
 (at the addresses in `machines.json`, see "Addresses"; the other's CA pinned, its own node certificate), sends a heartbeat
@@ -1654,6 +1655,33 @@ looks that machine up again by its certificate first. A view is read-only. It en
 
 One machine has one view of another, and at most 4 machines view one machine at a time. `agentctl
 machines views` (`GET /local/machines/views`) lists them, and the machines locked out.
+
+*What a view reads.* `POST /node/v1/view/read {"session", "what"}`, where `what` is one of the names
+below. Each stands for a GET of this machine's own dashboard: the viewed machine asks the same query
+that GET asks, as its dashboard would, and never sends it on to a third machine. No name has a command
+behind it. The viewed machine then cuts the answer to
+the fields listed in `domain/viewpass` (`reads.go`): a field that isn't listed there stays on the
+machine, so a new field of a read is not shown until someone adds it.
+
+| `what` | the read | left out |
+|---|---|---|
+| `state`, `map`, `accounts`, `machines` | `GET /v1/state`, `/v1/map`, `/v1/accounts`, `/v1/machines`: what a paired device with `view` scope gets | nothing more |
+| `system` | `GET /admin/v1/system` | the CPU numbers |
+| `settings` | `GET /admin/v1/settings` | where the `agentctl` command is |
+| `update` | `GET /admin/v1/update` | a running job, the release page |
+| `agents` | `GET /admin/v1/agents` | where each tool was looked for |
+| `projects` | `GET /admin/v1/projects` | nothing a project's page doesn't show |
+| `devices` | `GET /admin/v1/devices` | serial ports, Wi-Fi and uplink details, jobs |
+| `ports` | `GET /admin/v1/ports` | the ports' paths |
+| `mcp` | `GET /admin/v1/mcp` | token hashes and marks, the MCP URL, where `agentctl` is |
+
+In every read, the viewed machine's home folder at the start of a path is written `~`. Not readable
+through a view at all: live sessions (`/v1/live`), diagnostics, logs, the audit log, the event streams,
+jobs, firmware, Telegram and Bluetooth. An agent's results and its terminal keep their own calls
+(`/node/v1/results`, `/node/v1/attach`). The first read of each name in a view is in the audit log as
+`view-read <name>`; the ones after it are not, since a screen reads the state every few seconds. Each
+read counts for the idle time, so a view that a screen keeps reading ends after 60 minutes, and one
+whose screen was closed after 15.
 
 *Wrong passwords.* They are counted per viewing machine, in `view-attempts.json`, so a restart doesn't
 reset them. The fifth locks that machine out for 15 minutes; each lock after it lasts twice as long, up

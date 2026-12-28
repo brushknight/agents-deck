@@ -253,4 +253,5 @@ func wireAdmin(a *admin.Admin, srv *server.Server, hub *decklink.Hub, links *dec
 		}
 	}
 	srv.Admin = a.Handler()
+	srv.AdminRead = a.ViewRead
 }

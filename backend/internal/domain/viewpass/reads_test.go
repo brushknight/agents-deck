@@ -1,0 +1,95 @@
+package viewpass
+
+import (
+	"encoding/json"
+	"reflect"
+	"strings"
+	"testing"
+)
+
+func decode(t *testing.T, s string) any {
+	t.Helper()
+	var v any
+	if err := json.Unmarshal([]byte(s), &v); err != nil {
+		t.Fatal(err)
+	}
+	return v
+}
+
+func encode(t *testing.T, v any) string {
+	t.Helper()
+	b, err := json.Marshal(v)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(b)
+}
+
+func TestTrimKeepsOnlyTheShape(t *testing.T) {
+	for _, c := range []struct{ what, in, want string }{
+		{"mcp", `{"agentctl":"/Users/ada/.local/bin/agentctl","url":"http://127.0.0.1:7340/mcp",
+			"tokens":[{"name":"lead","scope":"admin","hash":"abc123","mark":"zz","created":"2026-12-01T10:00:00Z"}]}`,
+			`{"tokens":[{"created":"2026-12-01T10:00:00Z","name":"lead","scope":"admin"}]}`},
+		{"ports", `{"ports":[{"id":"cu.usbmodem1","path":"/dev/cu.usbmodem1","vid":"303a","state":"new","registered":false}]}`,
+			`{"ports":[{"id":"cu.usbmodem1","registered":false,"state":"new","vid":"303a"}]}`},
+		{"settings", `{"sound":false,"wifi":{"ssid":"home","password":"hunter22"},"cli":{"installed":true,"path":"/Users/ada/.local/bin/agentctl"},
+			"magic":{"on":true,"secret":"x"},"somethingNew":{"token":"t"}}`,
+			`{"cli":{"installed":true},"magic":{"on":true},"sound":false,"wifi":{"ssid":"home"}}`},
+		{"devices", `{"devices":[{"id":"phone","name":"phone","certSerial":"99","cert":"PEM","port":"/dev/cu.x","scope":"view"}],"wifiDefault":"home","ota":true}`,
+			`{"devices":[{"id":"phone","name":"phone","scope":"view"}],"ota":true}`},
+		// A field that changed its type sends nothing.
+		{"settings", `{"wifi":"home","cli":[{"installed":true,"path":"/x"}],"magic":null}`, `{"cli":[{"installed":true}],"magic":null}`},
+		// A web API read goes through whole.
+		{"state", `{"agents":[{"id":"k3f9a2","title":"docs"}],"version":"0.9.0"}`, `{"agents":[{"id":"k3f9a2","title":"docs"}],"version":"0.9.0"}`},
+	} {
+		got := encode(t, Trim(c.what, decode(t, c.in), "/Users/ada"))
+		if got != c.want {
+			t.Errorf("%s:\n got %s\nwant %s", c.what, got, c.want)
+		}
+	}
+	if Trim("diagnostics", decode(t, `{"log":"x"}`), "") != nil {
+		t.Error("a read that isn't one of Reads gave something")
+	}
+}
+
+func TestTrimWritesTheHomeFolderAsTilde(t *testing.T) {
+	in := `{"configProblem":"/Users/ada/Library/agents/config.json: line 3","version":"0.9.0","started":"2026-12-28T10:00:00Z"}`
+	got := encode(t, Trim("system", decode(t, in), "/Users/ada"))
+	if strings.Contains(got, "ada") || !strings.Contains(got, `~/Library/agents/config.json: line 3`) {
+		t.Errorf("got %s", got)
+	}
+	// In a web API read too, and with no home known nothing changes.
+	got = encode(t, Trim("state", decode(t, `{"agents":[{"cwd":"/Users/ada/dev/site"}]}`), "/Users/ada"))
+	if got != `{"agents":[{"cwd":"~/dev/site"}]}` {
+		t.Errorf("state: %s", got)
+	}
+	if got := encode(t, Trim("state", decode(t, `{"cwd":"/Users/ada"}`), "")); got != `{"cwd":"/Users/ada"}` {
+		t.Errorf("without a home: %s", got)
+	}
+}
+
+func TestReadsAndTheirShapes(t *testing.T) {
+	want := []string{"accounts", "agents", "devices", "machines", "map", "mcp", "ports", "projects", "settings", "state", "system", "update"}
+	if got := Reads(); !reflect.DeepEqual(got, want) {
+		t.Fatalf("Reads() = %v", got)
+	}
+	for _, name := range want {
+		if !CanRead(name) {
+			t.Errorf("CanRead(%q) is false", name)
+		}
+	}
+	for _, name := range []string{"", "diagnostics", "audit", "logs", "../state", "State", "events", "live"} {
+		if CanRead(name) {
+			t.Errorf("CanRead(%q) is true", name)
+		}
+	}
+	// No shape names a field that would carry a secret or a path.
+	for name, text := range shapes {
+		for _, tok := range tokens(text) {
+			switch strings.ToLower(tok) {
+			case "hash", "mark", "token", "secret", "password", "key", "cert", "certserial", "csr", "code", "path", "paths", "port", "url", "agentctl", "dir":
+				t.Errorf("the shape of %s lets %q through", name, tok)
+			}
+		}
+	}
+}
