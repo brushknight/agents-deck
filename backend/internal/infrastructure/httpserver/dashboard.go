@@ -87,7 +87,7 @@ func Dashboard(routes http.Handler, deps func() DashboardDeps) http.Handler {
 			httpapi.WriteError(w, http.StatusForbidden, "bad origin")
 			return
 		}
-		if !inSession(w, r, d, true) {
+		if _, ok := inSession(w, r, d, true); !ok {
 			httpapi.WriteError(w, http.StatusUnauthorized, "unauthorized")
 			return
 		}
@@ -115,36 +115,56 @@ func sameOrigin(r *http.Request) bool {
 }
 
 // inSession says whether the request carries both halves of a live
-// session: the cookie, and the page key in the X-Deck-Key header. With
-// ticket, the GET of an event stream (/v1/events, /admin/v1/events) may
-// carry a one-time ticket in its query in place of the key: the browser
-// opens an EventSource without the page's headers. The ticket is taken
-// off the request before anything else reads it. The cookie is sent again
-// when it is due, so it lasts as long as the session.
-func inSession(w http.ResponseWriter, r *http.Request, d DashboardDeps, ticket bool) bool {
+// session: the cookie, and the page key in the X-Deck-Key header. It gives
+// the cookie value of that session.
+//
+// Any cookie of the session's name counts, not only the first. Another
+// port of 127.0.0.1 can set a cookie of this name with a longer Path
+// ("agentsterm_session_7340=x; Path=/v1"), which the browser then sends
+// before the real one, and which a new login (Path=/) doesn't replace:
+// reading only the first would lock the dashboard out for good. A cookie
+// that opens no session is passed over; it never opens anything.
+//
+// With ticket, the GET of an event stream (isStream) may carry a one-time
+// ticket in its query in place of the key: the browser opens an
+// EventSource without the page's headers. The ticket is taken off the
+// request before anything else reads it. The cookie is sent again when it
+// is due, so it lasts as long as the session.
+func inSession(w http.ResponseWriter, r *http.Request, d DashboardDeps, ticket bool) (value string, ok bool) {
 	if d.Sessions == nil {
-		return false
+		return "", false
 	}
-	c, err := r.Cookie(SessionCookie(d.Addr))
-	if err != nil || c.Value == "" {
-		return false
+	cookies := r.CookiesNamed(SessionCookie(d.Addr))
+	if len(cookies) == 0 {
+		return "", false
 	}
-	var ok, renew bool
+	check := func(string) (bool, bool) { return false, false }
 	if key := r.Header.Get(KeyHeader); key != "" {
-		ok, renew = d.Sessions.Check(c.Value, key)
-	} else if ticket && r.Method == http.MethodGet && strings.HasSuffix(r.URL.Path, "/events") {
+		check = func(v string) (bool, bool) { return d.Sessions.Check(v, key) }
+	} else if ticket && r.Method == http.MethodGet && isStream(r.URL.Path) {
 		q := r.URL.Query()
 		if t := q.Get("ticket"); t != "" {
-			ok, renew = d.Sessions.CheckTicket(c.Value, t)
+			check = func(v string) (bool, bool) { return d.Sessions.CheckTicket(v, t) }
 			q.Del("ticket")
 			r.URL.RawQuery = q.Encode()
 		}
 	}
-	if ok && renew {
-		setSessionCookie(w, d.Addr, c.Value, int(SessionIdle/time.Second))
+	for _, c := range cookies {
+		if c.Value == "" {
+			continue
+		}
+		if ok, renew := check(c.Value); ok {
+			if renew {
+				setSessionCookie(w, d.Addr, c.Value, int(SessionIdle/time.Second))
+			}
+			return c.Value, true
+		}
 	}
-	return ok
+	return "", false
 }
+
+// isStream: the two event streams, the only requests a ticket opens.
+func isStream(path string) bool { return path == "/v1/events" || path == "/admin/v1/events" }
 
 // setSessionCookie sends the session cookie: for this host only (no
 // Domain), never to a script (HttpOnly), never with a request another site
@@ -201,7 +221,7 @@ func serveSession(w http.ResponseWriter, r *http.Request, d DashboardDeps) {
 			// The session this browser had until now ends: the new one
 			// takes its place, so a browser holds one session, with a new
 			// value at every login.
-			if c, err := r.Cookie(SessionCookie(d.Addr)); err == nil {
+			for _, c := range r.CookiesNamed(SessionCookie(d.Addr)) {
 				d.Sessions.End(c.Value)
 			}
 			setSessionCookie(w, d.Addr, value, int(SessionIdle/time.Second))
@@ -209,17 +229,17 @@ func serveSession(w http.ResponseWriter, r *http.Request, d DashboardDeps) {
 		})
 		return
 	}
-	if !inSession(w, r, d, false) {
+	value, ok := inSession(w, r, d, false) // the cookie of this session, whatever else came with it
+	if !ok {
 		httpapi.WriteError(w, http.StatusUnauthorized, "unauthorized")
 		return
 	}
-	c, _ := r.Cookie(SessionCookie(d.Addr))
 	switch r.URL.Path {
 	case "/session/ticket":
-		httpapi.WriteJSON(w, http.StatusOK, map[string]string{"ticket": d.Sessions.Ticket(c.Value)})
+		httpapi.WriteJSON(w, http.StatusOK, map[string]string{"ticket": d.Sessions.Ticket(value)})
 	case "/session/logout":
 		done(func(w http.ResponseWriter, r *http.Request) {
-			d.Sessions.End(c.Value)
+			d.Sessions.End(value)
 			setSessionCookie(w, d.Addr, "", -1)
 			w.WriteHeader(http.StatusNoContent)
 		})

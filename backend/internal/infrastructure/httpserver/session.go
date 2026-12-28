@@ -288,7 +288,8 @@ func (s *Sessions) Ticket(value string) string {
 }
 
 // CheckTicket spends a ticket: true when it was made for the session of
-// this cookie value and is still in its time. The session moves on.
+// this cookie value and is still in its time. The session moves on. A
+// value that is no live session's spends nothing.
 func (s *Sessions) CheckTicket(value, tk string) (ok, renew bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()

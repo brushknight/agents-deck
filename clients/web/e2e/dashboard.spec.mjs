@@ -292,6 +292,15 @@ test('a login link signs the browser in', async ({ page, deck }) => {
   expect(cookies[0].sameSite).toBe('Strict');
   expect((await page.request.get(`${deck.url}/v1/state`)).status()).toBe(401);
   expect((await page.request.get(`${deck.url}/v1/state`, { headers: { 'X-Deck-Key': key } })).status()).toBe(200);
+  // Another port of 127.0.0.1 can set a cookie of the same name with a longer
+  // path, which the browser then sends first. It locks nobody out.
+  await page.context().addCookies([{ name: cookies[0].name, value: 'tossed', domain: '127.0.0.1', path: '/v1' }]);
+  const again = page.waitForResponse(at('/v1/state'));
+  const stream = page.waitForResponse(at('/v1/events'));
+  await page.reload();
+  await again;
+  await stream;
+  await expect(page.locator('#expired')).toBeHidden();
   // Logging out ends it: the key and the cookie are worth nothing after.
   const out = await page.request.post(`${deck.url}/session/logout`, { headers: { 'X-Deck-Key': key, Origin: deck.url } });
   expect(out.status()).toBe(204);

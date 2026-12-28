@@ -337,7 +337,8 @@ func TestSessionsRotateAndEnd(t *testing.T) {
 	if state(c1, k1) != 200 || state(c2, k2) != 200 || state(c3, k3) != 200 {
 		t.Fatal("a fresh session doesn't work")
 	}
-	w := do(h, "POST", "/session/logout", "", hdr(c1, k1))
+	// (The logout finds its own session behind a cookie another port set.)
+	w := do(h, "POST", "/session/logout", "", hdr("agentsterm_session_7340=tossed; "+c1, k1))
 	if w.Code != http.StatusNoContent || !strings.Contains(w.Header().Get("Set-Cookie"), "agentsterm_session_7340=; Path=/; Max-Age=0") {
 		t.Fatalf("logout: %d %q", w.Code, w.Header().Get("Set-Cookie"))
 	}
@@ -393,21 +394,39 @@ func TestSessionsRotateAndEnd(t *testing.T) {
 		t.Errorf("a ticket on the settings stream: first %d, again %d", a, b)
 	}
 	// A ticket opens an event stream and nothing else.
-	for _, c := range []struct{ method, path string }{{"GET", "/v1/state"}, {"GET", "/admin/v1/system"}, {"POST", "/v1/order"}, {"POST", "/v1/events"}} {
+	for _, c := range []struct{ method, path string }{{"GET", "/v1/state"}, {"GET", "/admin/v1/system"}, {"POST", "/v1/order"}, {"POST", "/v1/events"},
+		{"GET", "/v1/agents/k3f9a2/events"}, {"GET", "/v1/events/"}, {"GET", "/admin/v1/jobs/events"}, {"GET", "/v1/x/admin/v1/events"}} {
 		hdr := map[string]string{"Cookie": c2, "X-Deck-Key": "", "Origin": "http://127.0.0.1:7340"}
 		if w := do(h, c.method, c.path+"?ticket="+ticket(c2, k2), `{}`, hdr); w.Code != 401 {
 			t.Errorf("a ticket on %s %s: %d", c.method, c.path, w.Code)
 		}
 	}
+	// A cookie of the session's name that another port of 127.0.0.1 set
+	// (with a longer Path, so the browser sends it first) is passed over:
+	// reads, writes, tickets and streams go on with the real one after it.
+	tossed := "agentsterm_session_7340=tossed; agentsterm_session_7340=tossed2; "
+	if c := state(tossed+c2, k2); c != 200 {
+		t.Fatalf("a read with tossed cookies first: %d", c)
+	}
+	if c := do(h, "POST", "/v1/order", `{"ids":[]}`, hdr(tossed+c2, k2)).Code; c == 401 || c == 403 {
+		t.Errorf("a write with tossed cookies first: %d", c)
+	}
+	if a, b := withTicket(tossed+c2, ticket(tossed+c2, k2)), state(tossed+c3, k2); a != 200 || b != 401 {
+		t.Errorf("with tossed cookies first: a stream by ticket %d, another session's key %d", a, b)
+	}
+	if c := state(tossed, k2); c != 401 {
+		t.Errorf("tossed cookies alone: %d", c)
+	}
+
 	// A browser that logs in again gets a new session, and its old one ends.
 	body, _ := json.Marshal(map[string]string{"code": handlersOf(s).logins.Issue()})
-	w = do(h, "POST", "/session", string(body), map[string]string{"Cookie": c3, "X-Deck-Key": "", "Origin": "http://127.0.0.1:7340"})
+	w = do(h, "POST", "/session", string(body), map[string]string{"Cookie": tossed + c3, "X-Deck-Key": "", "Origin": "http://127.0.0.1:7340"})
 	var again struct{ Key string }
 	c5, _, _ := strings.Cut(w.Header().Get("Set-Cookie"), ";")
 	if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &again) != nil || c5 == c3 || again.Key == k3 {
 		t.Fatalf("a second login: %d %s", w.Code, w.Body)
 	}
-	if state(c3, k3) != 401 || state(c5, again.Key) != 200 || state(c2, k2) != 200 {
+	if state(c3, k3) != 401 || state(c5, again.Key) != 200 || state(tossed+c5, again.Key) != 200 || state(c2, k2) != 200 {
 		t.Fatalf("after a second login: old %d, new %d, another browser's %d", state(c3, k3), state(c5, again.Key), state(c2, k2))
 	}
 	// A wrong code ends nothing.
@@ -432,7 +451,9 @@ func TestSessionsRotateAndEnd(t *testing.T) {
 	// code, a cookie without its key) and the tickets are not.
 	got := map[string]int{}
 	for _, e := range auditLines(t, s) {
-		got[e.Device+" "+e.Action+" "+strconv.Itoa(e.Status)]++
+		if strings.Contains(e.Action, "session") {
+			got[e.Device+" "+e.Action+" "+strconv.Itoa(e.Status)]++
+		}
 	}
 	want := map[string]int{"web POST /session 200": 5, "web POST /session/logout 204": 1, "web POST /session/end-all 200": 1, "local web-sessions end 200": 1}
 	if !reflect.DeepEqual(got, want) {

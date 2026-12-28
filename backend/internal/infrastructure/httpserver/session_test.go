@@ -211,7 +211,12 @@ func TestSessionTickets(t *testing.T) {
 	if ok, _ := s.CheckTicket(v1, tk); ok {
 		t.Fatal("a ticket tried with another session wasn't spent")
 	}
+	// A value that is no session's spends nothing: a cookie another port
+	// set, sent before the real one, doesn't cost the stream its ticket.
 	tk = s.Ticket(v1)
+	if ok, _ := s.CheckTicket("tossed", tk); ok {
+		t.Fatal("a ticket opened no session's value")
+	}
 	if ok, _ := s.CheckTicket(v1, tk); !ok {
 		t.Fatal("a fresh ticket refused")
 	}

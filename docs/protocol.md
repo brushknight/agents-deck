@@ -41,6 +41,11 @@ one login:
   the `X-Deck-Key` header with every `/v1` and `/admin/v1` request. `localStorage` belongs to one
   origin, port included, so no other port's page or server ever gets it.
 
+Another port can't read the cookie's value out of a page, but it can set a cookie of the same name
+for `127.0.0.1`, with a longer `Path` so that the browser sends it first. Such a cookie opens nothing
+and locks nobody out: the service looks at every cookie of that name a request carries and takes the
+one that opens a live session.
+
 Both are random (256 bits each), and the service keeps only their SHA-256 hashes, in
 `web-sessions.json` in the data folder (0600), so a restart doesn't log you out. A file that can't
 be read ends every session.
@@ -49,7 +54,7 @@ be read ends every session.
 |---|---|---|---|
 | GET | `/login?code=&next=` | – | the login page. It sets nothing itself: its script sends the code on |
 | POST | `/session` | `{"code", "next"}` | a login: trades the one-time code (60 seconds, `POST /local/login-code` on the unix socket) for a new session. The cookie is in the answer's headers, the rest in its body: `{"key", "next"}`, `next` always a path on the dashboard. The session the browser had before ends. `401` with `{"error", "next"}` for a code that is used, old or wrong |
-| POST | `/session/ticket` | – | `{"ticket"}`: a one-time pass, good for 30 seconds, for one `GET` of this session without the header. The event streams use it (`/v1/events?ticket=`), as a browser opens an `EventSource` without the page's headers |
+| POST | `/session/ticket` | – | `{"ticket"}`: a one-time pass, good for 30 seconds, for one `GET` of this session without the header. The event streams use it (`/v1/events?ticket=` and `/admin/v1/events?ticket=`, these two paths only), as a browser opens an `EventSource` without the page's headers |
 | POST | `/session/logout` | – | ends this session and takes the cookie away; `204` |
 | POST | `/session/end-all` | – | ends every session, this one too; `{"ended": n}` |
 
