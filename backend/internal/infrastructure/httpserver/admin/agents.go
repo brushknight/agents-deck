@@ -261,6 +261,12 @@ func hours(h float64) string {
 }
 
 func (a *Admin) agents(w http.ResponseWriter, r *http.Request) {
+	writeJSON(w, http.StatusOK, a.agentsPage())
+}
+
+// agentsPage is the Agents page's body: the tools, the accounts and the
+// colours.
+func (a *Admin) agentsPage() map[string]any {
 	var agents []model.Agent
 	if a.Store != nil {
 		agents = a.state().Agents
@@ -289,7 +295,7 @@ func (a *Admin) agents(w http.ResponseWriter, r *http.Request) {
 	if a.ConfigProblem != "" { // the deck started closed: the watchers are off, whatever the file says
 		cfg = map[string]any{"codex": false, "orca": false, "herdr": false, "cmux": false, "closed": true}
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"tools": toolRows(newProbe(), cfg, count, a.Demo), "accounts": a.accountRows(byAccount, cost), "colors": hats.Colors})
+	return map[string]any{"tools": toolRows(newProbe(), cfg, count, a.Demo), "accounts": a.accountRows(byAccount, cost), "colors": hats.Colors}
 }
 
 func toolRows(p probe, cfg map[string]any, count map[string]int, demo bool) []Tool {

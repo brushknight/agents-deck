@@ -117,6 +117,92 @@ another machine wrote only moves starts of projects that also have a folder on t
 trust it here: `agentctl machines start-on --confirm` shows the rules and trusts the ones shown.
 `agentctl machines start-on --drop <rule>` removes one rule, as it was shown.
 
+## Let other machines view this one
+
+Another machine of the workspace can show this machine's dashboard, agents and settings only when
+this machine has a **view password**. Without one, viewing is off. That is how every machine starts.
+
+- `agentctl machines view-password set` asks for the password twice and doesn't show it. It needs at
+  least 12 characters. `--generate` makes one and prints it once.
+- `agentctl machines view-password clear` turns viewing off again.
+- `agentctl machines view-password` says whether one is set, and since when.
+- `agentctl machines view-password reset` is for a password you forgot (see below).
+
+A view is read-only, ends after 15 minutes without use or after an hour, and then asks for the password
+again. The time a computer slept counts.
+
+- `agentctl machines views` lists the machines viewing this one now, and the ones locked out.
+- `agentctl machines views end <name>` ends that machine's view. Without a name it ends every view.
+- A machine needs admin scope here to view this one (the scope it joined with). Lower its scope, or
+  remove it, and its view ends.
+
+To view another machine, pick it under **Viewing** at the top of the dashboard's menu. The dashboard asks
+for that machine's view password. Then every page shows that machine: its agents, tools, boards,
+settings and updates. A line on top says whose deck it is and how long the view has left. Nothing can
+be changed while you view: the controls are off. **Leave view**, or picking this machine again, goes
+back. The list also says why a machine can't be viewed: it is out of reach, viewing is off there, it
+needs an update, or this machine is locked out after wrong passwords, and until when.
+
+On the Machines page, **Let other machines view this one** sets, changes and turns off this machine's
+view password. Changing it and turning it off ask for the current one; **Forgot it?** resets it without.
+The card also shows which machines are viewing this one now, with **End**, which are locked out, and
+when viewing is locked for every machine.
+
+The password is typed
+once, used for one check, and kept nowhere. The view is opened and read in the dashboard: `agentctl` has
+no command for it. That is not a wall against a program running on this machine as you, an agent
+included: it can ask for a dashboard login code and then read through a view you opened. Five wrong
+passwords lock this machine out of that one for 15 minutes, and longer each time after.
+
+What the other machine sends is treated as another machine's words. This machine keeps only the fields
+a view may have, takes control characters and direction overrides out of every text, and cuts long
+texts and lists, before the dashboard gets it. If that machine is removed from the workspace, or joins
+again with another certificate, this machine's view of it ends.
+
+**Wrong passwords.** Five wrong passwords lock that machine out for 15 minutes, and twice as long each
+time after, up to a day. So one machine gets about 40 guesses on its first day and 5 a day after.
+Nothing but time takes a wrong password back: not a right password, not a new one. What was counted is
+halved for each week without a wrong password.
+
+Wrong passwords are also counted across all machines together: 20 within an hour, or 50 within a day,
+lock viewing for every machine, for an hour, then twice as long each time, up to a day. This is because
+a member of your workspace can bring in new machines, and each new name would otherwise get its own five
+guesses. `agentctl machines views` and `agentctl doctor` say when viewing is locked, and until when, and
+`agentctl doctor` already says so when half of a day's 50 have come. One machine alone can't cause it:
+its own locks keep it under 20 an hour and under 50 a day.
+
+A member that keeps sending wrong passwords under new names can keep viewing locked. The audit log has
+each one under the name it came from: remove that member (`agentctl machines remove <name>`), and the
+machines it brought in are held with it. The lock then ends by itself. To end it at once, move
+`view-attempts.json` out of the data folder and restart agents deck: the count is read when the service
+starts, so moving the file alone changes nothing. A new or reset password does not end a lock.
+
+You set it on the machine itself. The machine keeps a slow hash of the password, not the password. Use
+a different one on each machine.
+
+**Changing it needs the current one.** Once a password is set, `set` and `clear` ask for it first, and
+so does the Machines page. A new password ends every open view. It doesn't let a locked-out machine
+back in: wrong passwords stay counted, and only time takes them back.
+
+**If you forgot it**, `agentctl machines view-password reset` sets a new one without asking for the old
+one. Because it asks nothing, it is loud: every open view ends, machines that were locked out stay
+locked out, the audit log gets a `view-password reset` line, and `agentctl doctor` and the dashboard
+say for a day that the password was reset. Clearing the password or setting it again doesn't take that
+warning away: it stays for its day.
+
+**The first password** asks for nothing either, because there is none to ask for. So it is said too:
+for a day after viewing was turned on, `agentctl doctor`, `agentctl machines view-password` and the
+dashboard say when, and whether a program on this computer or the dashboard did it.
+
+**What the password protects against, and what it doesn't.** It keeps the other machines of the
+workspace from viewing this one unless they know it. No other machine can set, change or reset it over
+the network. But a program that runs on this machine as you can reset it, and that includes an agent
+here: agents run commands, and a machine of your workspace can prompt this machine's agents. Such a
+program could also read this machine's files directly. So the view password is not a wall against a
+machine that can get an agent here to run a command. What you get is that you hear about it: the audit
+line, and the warning for a day after a reset or a first password. If you see one you didn't make, set
+your own password again and look at `audit.log` for what asked.
+
 ## When something is wrong
 
 **A machine is out of reach.** Its agents turn grey and dashed on every screen. A start, an answer, an
@@ -159,6 +245,8 @@ Only an admin on this machine can do either.
 | `agentctl machines waiting` | calls waiting for a machine out of reach |
 | `agentctl machines cancel <key>` | take back a waiting call |
 | `agentctl machines start-on …` | where new agents start (`--tag`, `--confirm`, `--drop`) |
+| `agentctl machines view-password [set \| clear \| reset]` | the password other machines need to view this one |
+| `agentctl machines views [end [<name>]]` | which machines view this one, and ending a view |
 | `agentctl new <folder> --on <machine>` | start an agent on another machine |
 | `agentctl attach [--view] <id>@<tag>` | watch or type into another machine's agent |
 | `agentctl result <agent>` | what an agent left |

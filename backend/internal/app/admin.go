@@ -81,6 +81,12 @@ func NewAdminModule(d AdminDeps) *AdminModule {
 			}
 			return srv.Node.WorkspaceFacts()
 		}
+		adm.Views = func() admin.Viewer { // this machine's views of other machines, for its dashboard
+			if srv.Node == nil {
+				return nil
+			}
+			return srv.Node
+		}
 		adm.Machines = func() []string { // a placement rule names one of them
 			if srv.Node == nil {
 				return nil
@@ -260,4 +266,5 @@ func wireAdmin(a *admin.Admin, srv *server.Server, hub *decklink.Hub, links *dec
 		}
 	}
 	srv.Admin = a.Handler()
+	srv.AdminRead = a.ViewRead
 }
