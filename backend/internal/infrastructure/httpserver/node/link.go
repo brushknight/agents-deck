@@ -276,6 +276,7 @@ func (m *Manager) Run(ctx context.Context) {
 		}
 		m.applyRemovals(ctx) // removal.go
 		m.dropStaleJoins()   // join.go
+		m.sweepViews()       // view.go: a machine that may no longer view loses its view
 		m.watch()
 		select {
 		case <-ctx.Done():

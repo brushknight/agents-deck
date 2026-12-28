@@ -28,6 +28,11 @@ type Verifier struct {
 	StoredKey []byte    `json:"storedKey"`
 	ServerKey []byte    `json:"serverKey"`
 	Set       time.Time `json:"set"`
+	// Reset and ResetBy: this password was set by a reset, which doesn't
+	// ask for the one before it (zero: it wasn't, or that is over
+	// ResetWarning ago). The owner is told for that long.
+	Reset   time.Time `json:"reset,omitzero"`
+	ResetBy string    `json:"resetBy,omitempty"`
 }
 
 // ErrTooShort and ErrTooLong are what CheckPassword refuses.
@@ -55,8 +60,8 @@ func NewVerifier(password string, salt []byte, at time.Time) (Verifier, error) {
 	if err := CheckPassword(password); err != nil {
 		return Verifier{}, err
 	}
-	if len(salt) < SaltBytes {
-		return Verifier{}, errors.New("the salt is too short")
+	if len(salt) != SaltBytes {
+		return Verifier{}, errors.New("a salt has " + strconv.Itoa(SaltBytes) + " bytes")
 	}
 	client, server, err := keys(password, salt, Iterations)
 	if err != nil {
@@ -71,7 +76,21 @@ func NewVerifier(password string, salt []byte, at time.Time) (Verifier, error) {
 // A file that isn't one means viewing is off, never open.
 func (v Verifier) Valid() bool {
 	return v.V == 1 && v.KDF == KDF && v.Iter >= MinIterations && v.Iter <= MaxIterations &&
-		len(v.Salt) >= SaltBytes && len(v.StoredKey) == sha256.Size && len(v.ServerKey) == sha256.Size
+		len(v.Salt) == SaltBytes && len(v.StoredKey) == sha256.Size && len(v.ServerKey) == sha256.Size
+}
+
+// Matches says whether password is the one v was made from. It runs the
+// slow hash, so a caller holds no lock around it.
+func (v Verifier) Matches(password string) bool {
+	if !v.Valid() || CheckPassword(password) != nil {
+		return false
+	}
+	client, _, err := keys(password, v.Salt, v.Iter)
+	if err != nil {
+		return false
+	}
+	stored := sha256.Sum256(client)
+	return subtle.ConstantTimeCompare(stored[:], v.StoredKey) == 1
 }
 
 // keys derives the client key and the server key of password: the slow
@@ -121,13 +140,16 @@ func (e Exchange) complete() bool {
 			return false
 		}
 	}
-	return len(e.ViewerNonce) >= NonceBytes && len(e.TargetNonce) >= NonceBytes && len(e.Salt) >= SaltBytes &&
+	return len(e.ViewerNonce) >= NonceBytes && len(e.TargetNonce) >= NonceBytes && len(e.Salt) == SaltBytes &&
 		e.Iter >= MinIterations && e.Iter <= MaxIterations
 }
 
 // Proof is the viewing machine's side: the proof of password for e, and
 // the signature the target must answer with (Signed). It refuses an
-// exchange with a part missing or a round count out of range.
+// exchange with a part missing, a salt that isn't SaltBytes long, or a
+// round count out of range: the target picks the salt and the count, and
+// one that asks for fewer rounds than MinIterations would get a proof to
+// guess the typed password against at a fraction of the cost.
 func Proof(password string, e Exchange) (proof, expect []byte, err error) {
 	if !e.complete() {
 		return nil, nil, errors.New("the other machine's challenge is not one this version can answer")
