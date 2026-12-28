@@ -531,12 +531,16 @@ but then it can only pair (`POST /v1/pair`) or join a workspace with a join code
 `POST /node/v1/join`, see [Machines](#machines-multi-node)). With one, the certificate must chain to
 the deck's CA and belong to an active device in `devices.json`; a revoked device fails the handshake.
 
-It has limits, since anyone on the network can reach it. At most 512 connections are open at once,
-and 64 from one source (an IPv4 address, or an IPv6 /64); past either, a new connection is closed as
-soon as it is accepted. A request's line and headers must fit in 16 KiB and arrive within 10 s. On
-HTTP/2, at most 100 streams run at once on a connection. A request without a certificate (pairing,
-joining) gets 30 s to send its body and 30 s for its answer, with a body of at most 1 MiB. Requests
-made with a certificate have no deadline, because streams stay open for hours.
+It has limits, since anyone on the network can reach it. At most 512 connections that haven't shown a
+certificate yet (a handshake under way, pairing, joining) are open at once, and 64 from one source (an
+IPv4 address, or an IPv6 /64). Past either, the oldest such connection, of that source or of all, is
+closed to make room: a new connection is never refused, so stalled handshakes can't keep a paired
+device out. Once a request on a connection comes with a verified certificate, that connection no
+longer counts. A request's line and headers must fit in 16 KiB and arrive within 10 s. On HTTP/2, at
+most 100 streams run at once on a connection. A request without a certificate gets 30 s to send its
+body and 30 s for its answer (2 minutes for `POST /node/v1/join`, which can wait behind a removal under
+way), with a body of at most 1 MiB. Requests made with a certificate have no deadline, because streams
+stay open for hours.
 
 **On the LAN, besides the listener,** a deck in a workspace announces itself over multicast DNS (UDP
 port 5353): its machine name, CA fingerprint, port and addresses, nothing else, only to its own link,
