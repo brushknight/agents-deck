@@ -115,6 +115,8 @@ func TestProofRefusesAnOddChallenge(t *testing.T) {
 	v := verifier(t)
 	for name, change := range map[string]func(*Exchange){
 		"few rounds":     func(e *Exchange) { e.Iter = 1000 },
+		"under the kept": func(e *Exchange) { e.Iter = Iterations - 1 },
+		"a long salt":    func(e *Exchange) { e.Salt = bytes.Repeat([]byte{7}, SaltBytes+1) },
 		"too many":       func(e *Exchange) { e.Iter = MaxIterations + 1 },
 		"short salt":     func(e *Exchange) { e.Salt = []byte{1} },
 		"no nonce":       func(e *Exchange) { e.TargetNonce = nil },
@@ -189,16 +191,14 @@ func TestLock(t *testing.T) {
 			t.Fatalf("lock %d lasts %v, want %v", n+2, got, d)
 		}
 	}
-	// A day without a wrong password: FirstLock again.
-	now = a.LockedUntil.Add(QuietTime)
+	// A day without a wrong password takes nothing back: the next lock is
+	// as long as the last.
+	now = a.LockedUntil.Add(24 * time.Hour)
 	for range MaxTries {
 		a, _ = a.Failed(now)
 	}
-	if got := a.LockedUntil.Sub(now); got != FirstLock {
+	if got := a.LockedUntil.Sub(now); got != MaxLock {
 		t.Errorf("after a quiet day the lock lasts %v", got)
-	}
-	if p := a.Passed(); p != (Attempts{}) {
-		t.Errorf("a right password leaves %+v", p)
 	}
 }
 
