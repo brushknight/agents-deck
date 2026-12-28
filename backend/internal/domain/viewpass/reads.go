@@ -12,9 +12,12 @@ import (
 // that isn't in the shape is left out on the machine viewed, so a new
 // field of a read stays there until someone adds it here.
 //
-// A shape is a list of field names. A bare name lets the value through;
-// name{...} is an object with its own shape; name[...] is a list of
-// objects of that shape.
+// A shape is a list of field names. A bare name is a plain value: a text,
+// a number, a yes/no, or nothing. An object or a list under a bare name is
+// dropped, so a field can't change its type on the way. name{...} is an
+// object with its own shape; name[...] is a list of objects of that shape.
+// name* is the rare field whose value is let through as it is: a list of
+// texts, a list of pairs, a map of texts.
 //
 // The same shapes are used twice: on the machine viewed, before a read
 // leaves it (the fields it doesn't list stay there), and again on the
@@ -33,27 +36,29 @@ var shapes = map[string]string{
 			cwd folder projectFolder project{id name} branch account{color name} hat{auto color shape}
 			machine machineTag machineColor reachable outUntil external lost resumable attached focused
 			slot attentionSlot rank unseen queued turns costUsd cpu slowed slowedByYou
-			startedAt updatedAt lastActive lastPrompt lastAnswer lastAnswerAt results
+			startedAt updatedAt lastActive lastPrompt lastAnswer lastAnswerAt results*
 			activity{detail tool} context{used window} tokens{cacheRead cacheWrite input output}
 			subagents[id title tool type]
 			waiting{id kind title detail context options[key label primary selected]}
 			pet{name stage level levelFrom nextAt ate hearts mood ready hatchedAt hat{color shape}}]
 		limits[tool account plan level asOf source windows[id label minutes model used resetsAt level hit reset hidden]]
 		magic{role arrive leave taken} notices[kind count since]`,
-	"map":      `center{x y} zoom nodes[id x y] lines traffic[from to count1h last]`,
+	"map":      `center{x y} zoom nodes[id x y] lines* traffic[from to count1h last]`,
 	"accounts": `accounts[name color default]`,
 	"machines": `machines[name color version reachable awaySince rttMs oneWay waiting]`,
 
 	"system": `version platform install started boards{online total pending} ports{new} update{state version}
-		firmware_updates configProblem tmuxProblem clockProblem feedProblem folderProblem workspaceProblems`,
+		firmware_updates configProblem tmuxProblem clockProblem feedProblem folderProblem workspaceProblems[detail fix]`,
 	"settings": `startAtLogin loginKind loginNote trayAtLogin notifications sound restore sessions usageEverySession
 		updates pets petFirstLevel petStep stuckAfterMinutes countMessages network networkRunning configProblem
 		magic{on giver receiver giverLeave giverArrive receiverArrive receiverLeave}
-		cpuGuard{on limit for hold slow schedule} wifi{ssid} cli{installed} onAway startOn startByTag startRules`,
-	"update":   `state current version notes error message install mode checked releaseKey`,
-	"agents":   `tools[id name found on agents state note] accounts[name color default agents costUsd] colors`,
-	"projects": `canStart tools projects[id name folders[machine folder] folder tool account hat tags elsewhere aliases]`,
-	"devices": `devices[id name kind scope state online connection lastSeen created type board model firmware chip status]
+		cpuGuard{on limit for hold slow schedule{on blocks[days* from to limit]}} wifi{ssid} cli{installed}
+		onAway startOn startByTag* startRules[rule tag machine by at confirmed unknown note]`,
+	"update": `state current version notes error message install mode checked releaseKey`,
+	"agents": `tools[id name found on agents state note] accounts[name color default agents costUsd] colors*`,
+	"projects": `canStart tools* projects[id name folders* folder tool account hat{shape color} tags*
+		elsewhere[machine folder] aliases*]`,
+	"devices": `devices[id name kind scope state online connection lastSeen created type board model firmware chip status{state text latest how ready note source}]
 		ota releaseKey latest`,
 	"ports": `ports[id vid pid likely likelyName state registered]`,
 	"mcp":   `tokens[name scope created lastUsed revoked revokedAt revokedBy]`,
@@ -76,8 +81,7 @@ func CanRead(what string) bool {
 }
 
 // Shape is the shape of the read what, written in one line with its fields
-// sorted ("*" for a read let through whole, "" for a name that is no
-// read). A test compares it with the fields of the read's Go type.
+// sorted ("" for a name that is no read). A test compares it with the fields of the read's Go type.
 func Shape(what string) string {
 	s, ok := parsed[what]
 	if !ok {
@@ -87,9 +91,6 @@ func Shape(what string) string {
 }
 
 func (s *shape) String() string {
-	if s.all {
-		return "*"
-	}
 	names := make([]string, 0, len(s.keys))
 	for name := range s.keys {
 		names = append(names, name)
@@ -98,8 +99,10 @@ func (s *shape) String() string {
 	parts := make([]string, 0, len(names))
 	for _, name := range names {
 		switch k := s.keys[name]; {
-		case k.all:
+		case k.plain:
 			parts = append(parts, name)
+		case k.all:
+			parts = append(parts, name+"*")
 		case k.list:
 			parts = append(parts, name+"["+k.String()+"]")
 		default:
@@ -109,15 +112,30 @@ func (s *shape) String() string {
 	return strings.Join(parts, " ")
 }
 
-// shape is a parsed shape: all lets the whole value through; else keys
-// names the fields that stay, each with its own shape.
+// shape is a parsed shape: plain takes a plain value and nothing else;
+// all lets the whole value through; else keys names the fields that stay,
+// each with its own shape.
 type shape struct {
-	all  bool
-	list bool // written name[...]: a list of objects (Trim takes either)
-	keys map[string]*shape
+	plain bool
+	all   bool
+	list  bool // written name[...]: a list of objects (Trim takes either)
+	keys  map[string]*shape
 }
 
-var whole = &shape{all: true}
+var (
+	whole = &shape{all: true}
+	plain = &shape{plain: true}
+)
+
+// isPlain says whether v, a decoded JSON value, is a text, a number, a
+// yes/no or nothing.
+func isPlain(v any) bool {
+	switch v.(type) {
+	case map[string]any, []any:
+		return false
+	}
+	return true
+}
 
 var parsed = func() map[string]*shape {
 	m := map[string]*shape{}
@@ -132,9 +150,6 @@ var parsed = func() map[string]*shape {
 // every test fails.
 func parseShape(text string) *shape {
 	toks := tokens(text)
-	if len(toks) == 1 && toks[0] == "*" {
-		return whole
-	}
 	s, rest := parseFields(toks)
 	if len(rest) != 0 {
 		panic("viewpass: a shape closes a bracket it didn't open: " + text)
@@ -167,7 +182,11 @@ func parseFields(toks []string) (*shape, []string) {
 			s.keys[name], toks = inner, rest[1:]
 			continue
 		}
-		s.keys[name] = whole
+		if open, ok := strings.CutSuffix(name, "*"); ok {
+			s.keys[open] = whole
+			continue
+		}
+		s.keys[name] = plain
 	}
 	return s, nil
 }
@@ -215,9 +234,16 @@ func trim(s *shape, v any, home string) any {
 }
 
 // trimField is trim for a field's value: a shape with fields takes an
-// object or a list of objects, and drops any other value, so a field that
-// changed its type sends nothing rather than something unchecked.
+// object or a list of objects, a plain one a plain value, and each drops
+// any other value, so a field that changed its type sends nothing rather
+// than something unchecked.
 func trimField(s *shape, v any, home string) (any, bool) {
+	if s.plain {
+		if !isPlain(v) {
+			return nil, false
+		}
+		return trim(s, v, home), true
+	}
 	if !s.all {
 		switch v.(type) {
 		case map[string]any, []any, nil:
@@ -325,9 +351,16 @@ func clean(s *shape, v any, depth int) any {
 }
 
 // cleanField is clean for a field's value, with trimField's rule: a shape
-// with fields takes an object or a list of objects and drops anything
-// else.
+// with fields takes an object or a list of objects, a plain one a text, a
+// number, a yes/no or nothing, and each drops anything else. So the
+// dashboard never gets an object where its type has a text.
 func cleanField(s *shape, v any) (any, bool) {
+	if s.plain {
+		if !isPlain(v) {
+			return nil, false
+		}
+		return clean(s, v, 0), true
+	}
 	if !s.all {
 		switch v.(type) {
 		case map[string]any, []any, nil:
@@ -358,15 +391,53 @@ func CleanText(s string, max int) string {
 
 // unseen: a character that draws nothing and changes how the text around
 // it reads: the direction marks, embeddings, overrides and isolates, the
-// line and paragraph separators, the zero-width space and the byte order
-// mark. The zero-width joiner and non-joiner stay: emoji and some scripts
-// are written with them.
+// line and paragraph separators, the zero-width space, the byte order
+// mark, the soft hyphen, the fillers and the tag characters. The
+// zero-width joiner and non-joiner and the variation selectors stay: emoji
+// and some scripts are written with them.
 func unseen(r rune) bool {
 	switch {
 	case r == 0x061c, r == 0x180e, r == 0xfeff:
 		return true
 	case r == 0x200b, r == 0x200e, r == 0x200f, r >= 0x2028 && r <= 0x202e, r >= 0x2060 && r <= 0x2069:
 		return true
+	case r == 0x00ad, r == 0x034f, r == 0x115f, r == 0x1160, r == 0x3164, r == 0xffa0:
+		return true // soft hyphen, grapheme joiner, the fillers
+	case r >= 0xe0000 && r <= 0xe007f:
+		return true // tag characters: text a program reads and a person doesn't see
 	}
 	return false
+}
+
+// Kinds lists the fields of the read what by their path ("agents.title",
+// "projects.tags"), each with what its shape takes: "plain", "open" (a
+// name*), "object" or "list". A test compares them with the Go types the
+// reads are made of.
+func Kinds(what string) map[string]string {
+	out := map[string]string{}
+	var walk func(s *shape, path string)
+	walk = func(s *shape, path string) {
+		for name, k := range s.keys {
+			p := name
+			if path != "" {
+				p = path + "." + name
+			}
+			switch {
+			case k.plain:
+				out[p] = "plain"
+			case k.all:
+				out[p] = "open"
+			case k.list:
+				out[p] = "list"
+				walk(k, p)
+			default:
+				out[p] = "object"
+				walk(k, p)
+			}
+		}
+	}
+	if s, ok := parsed[what]; ok {
+		walk(s, "")
+	}
+	return out
 }

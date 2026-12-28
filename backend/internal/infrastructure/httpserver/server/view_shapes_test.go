@@ -6,6 +6,7 @@ import (
 	"sort"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/machines"
 	"github.com/brushknight/agents-deck/backend/internal/domain/agentmap"
@@ -18,8 +19,10 @@ var marshaler = reflect.TypeOf((*json.Marshaler)(nil)).Elem()
 
 // shapeOf writes the shape of t as viewpass writes shapes: every JSON
 // field of a struct, name{...} for an object, name[...] for a list of
-// objects, a bare name for a value. odd collects what a shape can't
-// describe (a field of any type, a map of objects).
+// objects, a bare name for a plain value, name* for a list or a map of
+// plain values. odd collects what a shape can't describe (a field of any
+// type, a map or list of something that isn't plain, a type that writes
+// its own JSON and isn't a time).
 func shapeOf(t reflect.Type, path string, odd *[]string) string {
 	for t.Kind() == reflect.Pointer {
 		t = t.Elem()
@@ -60,7 +63,10 @@ func shapeOf(t reflect.Type, path string, odd *[]string) string {
 
 func fieldShape(ft reflect.Type, path string, odd *[]string) string {
 	if ft.Implements(marshaler) || reflect.PointerTo(ft).Implements(marshaler) {
-		return "" // it writes itself as one value (a time)
+		if ft != reflect.TypeOf(time.Time{}) {
+			*odd = append(*odd, path+" writes its own JSON ("+ft.String()+")")
+		}
+		return "" // a time writes itself as one text
 	}
 	switch ft.Kind() {
 	case reflect.Struct:
@@ -76,11 +82,12 @@ func fieldShape(ft reflect.Type, path string, odd *[]string) string {
 				return ""
 			}
 			return "[" + shapeOf(et, path, odd) + "]"
-		case reflect.Interface, reflect.Map, reflect.Slice:
-			if et.Kind() != reflect.Slice || et.Elem().Kind() != reflect.Uint8 {
-				*odd = append(*odd, path+" ("+ft.String()+")")
-			}
+		case reflect.Interface, reflect.Map:
+			*odd = append(*odd, path+" ("+ft.String()+")")
+		case reflect.Uint8:
+			return "" // bytes are written as one text
 		}
+		return "*"
 	case reflect.Map:
 		et := ft.Elem()
 		for et.Kind() == reflect.Pointer {
@@ -90,6 +97,7 @@ func fieldShape(ft reflect.Type, path string, odd *[]string) string {
 		case reflect.Struct, reflect.Interface, reflect.Map, reflect.Slice:
 			*odd = append(*odd, path+" ("+ft.String()+")")
 		}
+		return "*"
 	case reflect.Interface:
 		*odd = append(*odd, path+" ("+ft.String()+")")
 	}

@@ -84,7 +84,7 @@ func lockFrom(first time.Duration, locks int) time.Duration {
 // member of the workspace can bring in new names; this one doesn't care
 // under which name a guess came.
 type Budget struct {
-	Recent      []time.Time `json:"recent,omitempty"`     // the wrong passwords of the last TotalWindow
+	Recent      []time.Time `json:"recent,omitempty"`     // the wrong passwords of the last DayWindow
 	Locks       int         `json:"locks,omitempty"`      // locks in a row
 	LockedUntil time.Time   `json:"lockedUntil,omitzero"` // zero: viewing isn't locked
 	Last        time.Time   `json:"last,omitzero"`        // the last wrong password
@@ -99,33 +99,44 @@ func (b Budget) Locked(now time.Time) (until time.Time, locked bool) {
 	return time.Time{}, false
 }
 
-// Count is how many wrong passwords of the last TotalWindow count at now.
-func (b Budget) Count(now time.Time) int {
+// within is how many of the wrong passwords kept are younger than window
+// at now.
+func (b Budget) within(window time.Duration, now time.Time) int {
 	n := 0
 	for _, t := range b.Recent {
-		if wall(now).Sub(wall(t)) < TotalWindow {
+		if wall(now).Sub(wall(t)) < window {
 			n++
 		}
 	}
 	return n
 }
 
+// Count is how many wrong passwords of the last TotalWindow count at now.
+func (b Budget) Count(now time.Time) int { return b.within(TotalWindow, now) }
+
+// CountDay is how many of the last DayWindow count at now.
+func (b Budget) CountDay(now time.Time) int { return b.within(DayWindow, now) }
+
 // Failed notes a wrong password at now, from whichever machine. The
-// TotalTries-th within TotalWindow locks viewing for every machine: for
-// FirstTotalLock, then twice as long each time, up to MaxLock. The locks
-// in a row are halved for each HalfLife without a wrong password, and by
-// nothing else.
+// TotalTries-th within TotalWindow locks viewing for every machine, and so
+// does the DayTries-th within DayWindow: for FirstTotalLock, then twice as
+// long each time, up to MaxLock. A lock starts both counts again. The
+// locks in a row are halved for each HalfLife without a wrong password,
+// and by nothing else.
 func (b Budget) Failed(now time.Time) (next Budget, locked bool) {
 	b.Locks >>= halvings(b.Last, b.LockedUntil, now)
-	recent := make([]time.Time, 0, TotalTries)
+	recent := make([]time.Time, 0, DayTries)
 	for _, t := range b.Recent {
-		if wall(now).Sub(wall(t)) < TotalWindow && len(recent) < TotalTries-1 {
+		if wall(now).Sub(wall(t)) < DayWindow {
 			recent = append(recent, t)
 		}
 	}
+	if over := len(recent) - (DayTries - 1); over > 0 {
+		recent = recent[over:] // never more kept than the slower count needs
+	}
 	b.Recent = append(recent, now)
 	b.Last = now
-	if len(b.Recent) < TotalTries {
+	if b.Count(now) < TotalTries && len(b.Recent) < DayTries {
 		return b, false
 	}
 	b.LockedUntil = now.Add(lockFrom(FirstTotalLock, b.Locks))
@@ -139,6 +150,33 @@ func (b Budget) Failed(now time.Time) (next Budget, locked bool) {
 type Tries struct {
 	Machines map[string]Attempts `json:"machines"`
 	All      Budget              `json:"all"`
+	// Marks is kept here and not with the password, so that clearing the
+	// password and setting it again doesn't take a mark away: like the
+	// counts, only time does.
+	Marks Marks `json:"marks,omitzero"`
+}
+
+// Marks says when a view password was last set without proving the one
+// before it, and by whom ("local": a program on this computer, "web": the
+// dashboard). The owner is told for ResetWarning after each.
+type Marks struct {
+	// Reset: a reset, which asks for nothing.
+	Reset   time.Time `json:"reset,omitzero"`
+	ResetBy string    `json:"resetBy,omitempty"`
+	// First: a password set while none was, which turned viewing on.
+	First   time.Time `json:"first,omitzero"`
+	FirstBy string    `json:"firstBy,omitempty"`
+}
+
+// Fresh is m with only the marks the owner is still told about at now.
+func (m Marks) Fresh(now time.Time) Marks {
+	if m.Reset.IsZero() || wall(now).Sub(wall(m.Reset)) >= ResetWarning {
+		m.Reset, m.ResetBy = time.Time{}, ""
+	}
+	if m.First.IsZero() || wall(now).Sub(wall(m.First)) >= ResetWarning {
+		m.First, m.FirstBy = time.Time{}, ""
+	}
+	return m
 }
 
 // Ended says whether a view that started at opened and last read at last

@@ -37,8 +37,15 @@ func TestTrimKeepsOnlyTheShape(t *testing.T) {
 			`{"cli":{"installed":true},"magic":{"on":true},"sound":false,"wifi":{"ssid":"home"}}`},
 		{"devices", `{"devices":[{"id":"phone","name":"phone","certSerial":"99","cert":"PEM","port":"/dev/cu.x","scope":"view"}],"wifiDefault":"home","ota":true}`,
 			`{"devices":[{"id":"phone","name":"phone","scope":"view"}],"ota":true}`},
-		// A field that changed its type sends nothing.
+		// A field that changed its type sends nothing: a text where an
+		// object is listed, an object or a list where a plain value is.
 		{"settings", `{"wifi":"home","cli":[{"installed":true,"path":"/x"}],"magic":null}`, `{"cli":[{"installed":true}],"magic":null}`},
+		{"settings", `{"sound":{"deep":[1]},"pets":[true],"onAway":"ask","updates":null,"stuckAfterMinutes":5}`, `{"onAway":"ask","stuckAfterMinutes":5,"updates":null}`},
+		{"state", `{"agents":[{"id":{"x":1},"title":["a"],"rank":3,"results":["one","two"]}]}`, `{"agents":[{"rank":3,"results":["one","two"]}]}`},
+		// The few fields let through as they are (name*).
+		{"projects", `{"tools":["claude","codex"],"projects":[{"id":"p1","folders":["/Users/ada/dev/site"],"tags":["web"],"hat":{"shape":"cap","color":"teal","x":1},"elsewhere":[{"machine":"attic","folder":"~/site","path":"/x"}]}]}`,
+			`{"projects":[{"elsewhere":[{"folder":"~/site","machine":"attic"}],"folders":["~/dev/site"],"hat":{"color":"teal","shape":"cap"},"id":"p1","tags":["web"]}],"tools":["claude","codex"]}`},
+		{"map", `{"lines":[["a","b"]],"zoom":[1]}`, `{"lines":[["a","b"]]}`},
 		// A web API read is cut to its fields like the others.
 		{"state", `{"agents":[{"id":"k3f9a2","title":"docs","url":"javascript:alert(1)","pet":{"name":"Bo","secret":1}}],"version":"0.9.0","server":{"name":"garage","token":"t"}}`,
 			`{"agents":[{"id":"k3f9a2","pet":{"name":"Bo"},"title":"docs"}],"server":{"name":"garage"}}`},
@@ -93,6 +100,7 @@ func TestReadsAndTheirShapes(t *testing.T) {
 			t.Errorf("%s is let through whole: every read lists its fields", name)
 		}
 		for _, tok := range tokens(text) {
+			tok = strings.TrimSuffix(tok, "*")
 			if name == "state" && tok == "key" {
 				continue // an answer's option, "1" or "y", as /v1/state has it
 			}
@@ -110,7 +118,7 @@ func TestShape(t *testing.T) {
 	if got := Shape("ports"); got != "ports[id likely likelyName pid registered state vid]" {
 		t.Errorf("ports: %s", got)
 	}
-	if got := Shape("map"); got != "center{x y} lines nodes[id x y] traffic[count1h from last to] zoom" {
+	if got := Shape("map"); got != "center{x y} lines* nodes[id x y] traffic[count1h from last to] zoom" {
 		t.Errorf("map: %s", got)
 	}
 	if Shape("diagnostics") != "" {
@@ -135,6 +143,13 @@ func TestCleanIsForAHostileMachine(t *testing.T) {
 			`{"agents":[{"branch":"ok","cwd":"gnp.exe[2J","title":"abc\nd"}]}`},
 		// A field that changed its type sends nothing.
 		{"state", `{"agents":"all of them","server":[1,2],"limits":{"tool":"claude","x":1}}`, `{"limits":{"tool":"claude"},"server":[]}`},
+		// R-5 of the recheck: a bare name took any value, an object 6 deep
+		// where the type has a text. A plain field is a plain value now.
+		{"state", `{"agents":[{"id":{"a":{"b":1}},"title":["x","y"],"rank":{"n":1},"status":[[1]],"branch":"main","turns":3,"stuck":true,"error":null,"results":["one"]}]}`,
+			`{"agents":[{"branch":"main","error":null,"results":["one"],"stuck":true,"turns":3}]}`},
+		{"system", `{"version":{"a":1,"b":2},"platform":"darwin/arm64","workspaceProblems":[{"detail":"d","fix":"f","html":"<b>"}]}`,
+			`{"platform":"darwin/arm64","workspaceProblems":[{"detail":"d","fix":"f"}]}`},
+		{"map", `{"lines":[["a","b"]],"zoom":{"x":1},"center":{"x":1,"y":[2]}}`, `{"center":{"x":1},"lines":[["a","b"]]}`},
 		{"settings", `{"wifi":"home","sound":true}`, `{"sound":true}`},
 	} {
 		if got := encode(t, Clean(c.what, decode(t, c.in))); got != c.want {
@@ -204,6 +219,8 @@ func TestCleanText(t *testing.T) {
 		"evil\u202etxt.exe":             "eviltxt.exe",
 		"a\u2066b\u2069c\u200fd\u061ce": "abcde",
 		"line\u2028sep\ufeff":           "linesep",
+		"soft\u00adhyphen\u3164":        "softhyphen",
+		"tags\U000e0041\U000e007f":      "tags",
 		"bad\xff utf8":                  "bad utf8",
 		"family: 👨\u200d👩\u200d👧":       "family: 👨\u200d👩\u200d👧",
 		"<img src=x onerror=alert(1)>":  "<img src=x onerror=alert(1)>", // text is text: the page never makes markup of it

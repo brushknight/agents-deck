@@ -203,6 +203,8 @@ func TestAnUnreadableCountLocksEveryMachine(t *testing.T) {
 	until := d.clock.now().Add(viewpass.MaxLock)
 	d.store.tries = map[string]viewpass.Attempts{"studio": {Locks: 7, LockedUntil: until, Last: d.clock.now()}}
 	d.store.noTries = errors.New("view-attempts.json can't be read (too many open files)")
+	d.store.saves = 0
+	d.restart()
 	attic := Viewer{Name: "attic", CA: "cc:33", Serial: "3003"}
 	for _, from := range []Viewer{studio, attic} {
 		var l *LockedError
@@ -405,5 +407,39 @@ func TestRelayToAThirdMachineHolds(t *testing.T) {
 	var w *WrongError
 	if _, err := attic.Open(garageAsViewer, c.ID, proof, "web"); !errors.As(err, &w) {
 		t.Fatalf("a relayed proof on a third machine: %v", err)
+	}
+}
+
+// R-1 of the recheck, over the link's service: 19 wrong passwords an hour
+// under new names never locked. The 50th within a day does now, for every
+// machine, and Guard says how the day stands before that.
+func TestJustUnderTheHourlyCountLocksWithinADay(t *testing.T) {
+	d := newDeck(t)
+	if err := d.SetPassword("local", password); err != nil {
+		t.Fatal(err)
+	}
+	wrong, name := 0, 0
+	lockedAll := false
+	for hour := 0; hour < 24 && !lockedAll; hour++ {
+		for i := 0; i < viewpass.TotalTries-1 && !lockedAll; i++ {
+			if i%4 == 0 {
+				name++ // four a name: no name is ever locked out
+			}
+			v := Viewer{Name: fmt.Sprintf("new-%d", name), CA: "cc", Serial: fmt.Sprint(name)}
+			_ = d.guess(t, v)
+			wrong++
+			if g := d.Guard(); !g.LockedUntil.IsZero() {
+				lockedAll = true
+			} else if g.WrongDay != wrong {
+				t.Fatalf("the day's count: %d after %d wrong", g.WrongDay, wrong)
+			}
+		}
+		d.clock.add(time.Hour)
+	}
+	if l := d.audit.take(); len(l) == 0 || l[len(l)-1].Action != "view-lock-all" || !strings.Contains(l[len(l)-1].Detail, "50 wrong passwords within 24h0m0s") {
+		t.Errorf("the audit line of the day's lock: %+v", l[max(len(l)-1, 0):])
+	}
+	if !lockedAll || wrong != viewpass.DayTries {
+		t.Fatalf("%d wrong passwords at %d an hour: locked for all %v, want a lock at %d", wrong, viewpass.TotalTries-1, lockedAll, viewpass.DayTries)
 	}
 }

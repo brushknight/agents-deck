@@ -83,6 +83,13 @@ type Status struct {
 	// before it, less than viewpass.ResetWarning ago (absent: it wasn't).
 	Reset   time.Time `json:"reset,omitzero"`
 	ResetBy string    `json:"resetBy,omitempty"`
+	// First and FirstBy: a password was set while none was, which turned
+	// viewing on, less than viewpass.ResetWarning ago. Both marks are kept
+	// with the counts, not with the password: they are said also while no
+	// password is set, and a clear and a new first password take neither
+	// away.
+	First   time.Time `json:"first,omitzero"`
+	FirstBy string    `json:"firstBy,omitempty"`
 }
 
 // Status is whether a view password is set, and since when. A verifier
@@ -92,10 +99,28 @@ func (s *Service) Status() Status {
 	defer s.mu.Unlock()
 	v, ok := s.verifier()
 	st := Status{Set: ok, Since: v.Set}
-	if ok && !v.Reset.IsZero() && s.now().Sub(v.Reset) < viewpass.ResetWarning {
-		st.Reset, st.ResetBy = v.Reset, v.ResetBy
+	if t, ok := s.attempts(); ok {
+		m := t.Marks.Fresh(s.now())
+		st.Reset, st.ResetBy, st.First, st.FirstBy = m.Reset, m.ResetBy, m.First, m.FirstBy
 	}
 	return st
+}
+
+// mark notes that a password was set without proving the one before it:
+// by a reset, or as the first one (s.mu held). It is kept with the counts,
+// where a clear doesn't reach it. When they can't be read nothing is
+// written over them, and the owner is told about that instead.
+func (s *Service) mark(now time.Time, by string, reset bool) {
+	t, ok := s.attempts()
+	if !ok {
+		return
+	}
+	if reset {
+		t.Marks.Reset, t.Marks.ResetBy = now, by
+	} else {
+		t.Marks.First, t.Marks.FirstBy = now, by
+	}
+	s.saveAttempts()
 }
 
 // verifier is the kept verifier (s.mu held). The file is read every time:
@@ -154,7 +179,8 @@ func (s *Service) ChangePassword(by, current, password string) error {
 
 // ResetPassword replaces the view password without the current one, for
 // an owner who forgot it. It ends every view and lifts no lock, it has its
-// own line in the audit log, and Status says so for viewpass.ResetWarning
+// own line in the audit log, and Status says so for viewpass.ResetWarning,
+// whatever is done to the password after
 // (agentctl doctor and the dashboard show it).
 func (s *Service) ResetPassword(by, password string) error {
 	return s.setPassword(by, "", password, true)
@@ -183,12 +209,6 @@ func (s *Service) setPassword(by, current, password string, reset bool) error {
 	if err != nil {
 		return err
 	}
-	switch {
-	case reset:
-		v.Reset, v.ResetBy = now, by
-	case !old.Reset.IsZero() && now.Sub(old.Reset) < viewpass.ResetWarning:
-		v.Reset, v.ResetBy = old.Reset, old.ResetBy // a change right after a reset doesn't hide it
-	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if !reset && !s.same(old) {
@@ -199,8 +219,14 @@ func (s *Service) setPassword(by, current, password string, reset bool) error {
 	}
 	s.passwordChanged()
 	detail := ""
-	if reset {
+	switch {
+	case reset:
 		detail = "without the current password; every view ended, no lock lifted"
+		s.mark(now, by, true)
+	case old.StoredKey == nil:
+		// The first password asks for nothing either: it turns viewing on.
+		detail = "the first password: viewing is on"
+		s.mark(now, by, false)
 	}
 	s.audit(by, action, 200, detail)
 	return nil
