@@ -7,9 +7,11 @@ import (
 	"log"
 	"net"
 	"strings"
+	"time"
 
 	"github.com/brushknight/agents-deck/backend/internal/application/devices"
 	"github.com/brushknight/agents-deck/backend/internal/application/services/feed"
+	viewsvc "github.com/brushknight/agents-deck/backend/internal/application/services/view"
 	"github.com/brushknight/agents-deck/backend/internal/domain/clock"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/httpserver/node"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/httpserver/server"
@@ -17,6 +19,7 @@ import (
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/paths"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/pki"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/tmux"
+	"github.com/brushknight/agents-deck/backend/internal/infrastructure/viewstore"
 )
 
 // NodeDeps is what other machines need, besides the server, the
@@ -61,6 +64,9 @@ func newNode(r *runner, srv *server.Server, d NodeDeps, ca *pki.CA, port string)
 		srv.Node.OnAway = d.OnAway
 		srv.Node.Announce = d.Announce
 		srv.Node.Panes = tmux.Panes{} // agentctl attach from another machine
+		// Viewing this machine from another one: off until its owner sets a
+		// view password here (agentctl machines view-password).
+		srv.Node.Views = viewsvc.NewService(viewstore.Files{Password: paths.ViewPassword(), Tries: paths.ViewAttempts()}, srv.Audit, time.Now)
 		if d.HLC != nil {
 			srv.Node.SetHLC(d.HLC) // the feed's: one clock per machine
 		}

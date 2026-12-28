@@ -178,11 +178,12 @@ Everything else
   agentctl doctor                is this computer ready to run agents: shell, tmux, tools, service,
                                  linger (Linux), network; says how to fix what's missing
   agentctl machines [invite | join <address> <code> | remove <name> | resolve <name> --ca <fp> |
-                    leave | waiting | cancel <key> | start-on]
+                    leave | waiting | cancel <key> | start-on | view-password]
                                  the machines of a multi-node workspace: list them, make a one-time
                                  join code, join another machine's workspace, take one out, keep one
                                  CA for a disputed name, leave, see or cancel calls waiting for a
-                                 machine out of reach, say where new agents of a project start
+                                 machine out of reach, say where new agents of a project start,
+                                 set the password the other machines need to view this one
   agentctl telegram [--bridge <id>] [setup | chats | link <agent> [--chat <c>] | unlink [--chat <c>] |
                     answers telegram|mirror --chat <c> | approve [--chat <c>] [--yes] | deny [--chat <c>] |
                     ack [<alert>] | drop [--chat <c>] | forget --chat <c> | pair | user <id> | off]

@@ -154,6 +154,21 @@ type WorkspaceFacts struct {
 	// Disputed: names offered with two CAs, whose records the shared feed
 	// leaves out until an admin here keeps one.
 	Disputed []string
+	// View: what this machine's owner should know about being viewed.
+	View ViewFacts
+}
+
+// ViewFacts is what a machine tells its owner about its view password.
+type ViewFacts struct {
+	// Reset and ResetBy: the view password was reset without the one
+	// before it, less than a day ago (zero: it wasn't), and by whom
+	// ("local": a program on this computer, "web": the dashboard).
+	Reset   time.Time
+	ResetBy string
+	// First and FirstBy: a view password was set while none was, less
+	// than a day ago: viewing was turned on.
+	First   time.Time
+	FirstBy string
 }
 
 // PeerWorkspace is one machine linked here, as far as the workspace goes.

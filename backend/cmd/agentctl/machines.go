@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/machines"
+	viewsvc "github.com/brushknight/agents-deck/backend/internal/application/services/view"
 	"github.com/brushknight/agents-deck/backend/internal/domain/model"
 
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/httpserver/local"
@@ -37,7 +38,22 @@ const machinesUsage = `usage: agentctl machines                      the machine
                                               shown: until then a rule this machine didn't set
                                               never moves a start of a project with a folder here
        agentctl machines start-on --drop <rule>
-                                              remove one rule (startOn or startByTag/<tag>), as shown`
+                                              remove one rule (startOn or startByTag/<tag>), as shown
+       agentctl machines view-password [status]
+                                              can the other machines view this one, and since when
+       agentctl machines view-password set [--generate]
+                                              set or change this machine's view password: the other
+                                              machines ask for it before they show this machine's
+                                              dashboard. Asked twice, never shown; --generate makes
+                                              one and prints it once. Changing one that is set asks
+                                              for the current one first
+       agentctl machines view-password clear [--yes]
+                                              turn viewing off: no machine can view this one. Asks
+                                              for the current password
+       agentctl machines view-password reset [--generate] [--yes]
+                                              forgot it: set a new one without the current one. Every
+                                              open view ends, locked-out machines stay locked out,
+                                              and agentctl doctor says so for a day`
 
 func machinesCmd(args []string) error {
 	if len(args) == 0 {
@@ -127,6 +143,8 @@ func machinesCmd(args []string) error {
 		return nil
 	case "start-on":
 		return startOnCmd(args[1:])
+	case "view-password":
+		return viewPasswordCmd(args[1:])
 	case "leave":
 		rest, yes := withYes(args[1:])
 		if len(rest) != 0 {
@@ -206,6 +224,8 @@ type machinesReply struct {
 	Machines    []local.MachineRow
 	Members     []local.MemberRow
 	Seen        []node.SeenDeck
+	// ViewPassword: whether the other machines can view this one.
+	ViewPassword *viewsvc.Status
 }
 
 // leaveQuestion is what leave asks, from agentctl machines as it is now; ok

@@ -74,6 +74,20 @@ func (v Verifier) Valid() bool {
 		len(v.Salt) == SaltBytes && len(v.StoredKey) == sha256.Size && len(v.ServerKey) == sha256.Size
 }
 
+// Matches says whether password is the one v was made from. It runs the
+// slow hash, so a caller holds no lock around it.
+func (v Verifier) Matches(password string) bool {
+	if !v.Valid() || CheckPassword(password) != nil {
+		return false
+	}
+	client, _, err := keys(password, v.Salt, v.Iter)
+	if err != nil {
+		return false
+	}
+	stored := sha256.Sum256(client)
+	return subtle.ConstantTimeCompare(stored[:], v.StoredKey) == 1
+}
+
 // keys derives the client key and the server key of password: the slow
 // hash, then one HMAC each.
 func keys(password string, salt []byte, iter int) (client, server []byte, err error) {

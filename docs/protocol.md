@@ -1590,6 +1590,55 @@ alone; a copy set aside with nothing in its place goes back. Words from the othe
 characters before they are shown. No listener takes these paths; both audit logs have each step but
 the reads. Only Claude agents move for now.
 
+**Viewing another machine.** A machine can let the other machines of its workspace view it: its
+dashboard, its agents and its settings, as it sees them. That needs a **view password**, set on the
+machine itself by its owner. Without one, viewing is off, and that is how every machine starts. The
+password is a second gate: it is only ever asked of a machine the link already let in (TLS 1.3 and its
+device certificate), and it replaces neither.
+
+- `agentctl machines view-password set` asks for it twice without showing it (`--generate` makes one
+  and prints it once), `clear` turns viewing off, and `status` says whether one is set and since when.
+  The Machines page has the same. They are `POST /local/machines/view-password {"password", "current"}`
+  and `POST /local/machines/view-password/clear {"current"}` on the unix socket, and the same two under
+  `/admin/v1` for the dashboard on `127.0.0.1`. Neither is on the network listener, so no other
+  machine, board or phone can set or clear it, and no `/v1` call, Deck Link command or MCP tool does.
+- **A password that is set is changed or cleared only with that password** (`current`). Without it, or
+  with a wrong one, the answer is `403` and the audit log gets the refusal. The first password needs
+  none. This is because "on this computer" includes every agent here, and a machine of the workspace
+  can prompt those agents: without the question, one prompt would put another password in.
+- **A forgotten password** is replaced with `agentctl machines view-password reset`, `POST
+  /local/machines/view-password/reset {"password"}` (and under `/admin/v1`). It asks for nothing, so it
+  is loud: every open view ends, no lock is lifted, the audit log gets `"action": "view-password
+  reset"`, and for 24 hours `viewPassword` carries `"reset"` and `"resetBy"`, `agentctl doctor` has a
+  line for it, and `GET /admin/v1/system` lists it in `workspaceProblems`.
+- **The first password** asks for nothing either (there is none to ask for), so the owner is told the
+  same way: for 24 hours `viewPassword` carries `"first"` and `"firstBy"`, with a line in `agentctl
+  doctor` and `workspaceProblems` ("viewing was turned on ..."). A password set after the file was
+  removed by hand is a first one.
+- Both marks are kept in `view-attempts.json` (`"marks": {"reset", "resetBy", "first", "firstBy"}`),
+  not with the password: no change, clear or new first password takes one away, `viewPassword` carries
+  them also while no password is set, and only the 24 hours end them.
+- What this does and doesn't stop: no other machine can set, change or reset the password over the
+  network. A program that runs on the machine as its owner can reset it (and could delete the file, or
+  read what a view shows directly). The view password does not protect a machine from a member that can
+  get an agent on it to run a command. The reset makes sure the owner hears of it.
+- A password has 12 to 256 characters, and no other rule.
+- The machine keeps a verifier, never the password: `view-password.json` in the data folder
+  (owner-only), `{"v": 1, "kdf": "pbkdf2-sha256", "iter": 600000, "salt", "storedKey", "serverKey",
+  "set"}`. It is the SCRAM-SHA-256 verifier (RFC 5802,
+  RFC 7677): `salted = PBKDF2-HMAC-SHA256(password, salt, iter)`, `storedKey = SHA-256(HMAC(salted,
+  "Client Key"))`, `serverKey = HMAC(salted, "Server Key")`. The file alone opens no view: that takes
+  the client key, and only its hash is kept. The salt is 16 bytes.
+- A file that can't be read, or isn't a verifier this version can check with, means viewing is off,
+  never open. The file is left exactly as it is (it is never set aside or written over by a read), so
+  when it reads again viewing is on again with the same password. The log says so once. While it can't
+  be read, the current password can't be checked, so `set` and `clear` answer `409`; only a reset
+  replaces it.
+- Setting, clearing and resetting are in the audit log as `"action": "view-password set"`,
+  `"view-password clear"` and `"view-password reset"`, under `local` or `web`. The password is in no
+  log.
+- A new or cleared password lifts no lock: wrong passwords stay counted, and only time takes them back.
+
 **State and events.** `GET /v1/machines` says, per machine, whether it is `reachable` (with `rttMs`),
 since when it isn't (`awaySince`), its version and how many calls wait for it; `/v1/events` sends
 `event: machines` with the same body when that changes. With `onAway` `"ask"` (the default; a
@@ -1631,13 +1680,16 @@ admin package checks this table against its own routes (`TestDocsListEveryCall`)
 | POST | `/admin/v1/agents/restart-idle` | `{"dry"}` (optional) | `{"results": [{"id", "title", "result", "reason"}]}`: every idle agent that can restart is `restarting`, one at a time 3 s apart; the rest `skipped` or `failed` with why. One failing doesn't stop the others |
 | POST | `/admin/v1/accounts/{name}/color` | `{"color"}` | `204`; `409` on a demo deck, which never changes your accounts |
 | POST | `/admin/v1/accounts/{name}/default` | – | `204`: new agents start in this account, as `agentctl accounts default <name>` does; `404` for an account that isn't set up; `409` on a demo deck |
-| GET | `/admin/v1/machines` | – | the dashboard's Machines page: `{"enabled": true, "name", "color", "version", "fingerprint", "machines": [...], "members": [...], "seen": [...], "words": {"away"}}`, the same as `GET /local/machines` (`agentctl machines`): this machine's name, colour, version and CA fingerprint, and per machine its state as in `GET /v1/machines` with `address`, `joined`, `lastSeen`, `scope` and `caFingerprint` (the CA it is linked with here). `members` are the members of the workspace this machine isn't linked with yet, each `{"name", "state", "by", "addedBy", "caFingerprint"}` (`caFingerprint`: the CA in the record this machine holds for it; `state`: `joining` when this machine holds an introduction token for it, `expected` when it was introduced here and joins when it can, `member` when only another member's list has it). `seen` are decks heard on the LAN lately that aren't members, `{"name", "ca", "addresses", "at"}`. A machine or member can carry notes: `returned` (each time the name, removed, came back with another CA on its introducer's word: `{"by", "caFingerprint", "wasCA", "at"}`), `conflicts` (records refused for naming another CA: `{"by", "caFingerprint", "at", "record"}`), `removedWith` (the CA it had here when its removal was taken) and `disputed` (since when the name was offered with two CAs, until an admin here resolves it); the newest five of each. `words.away` is what screens say for a machine that can't be reached ("out of reach"). Without a network listener: `{"enabled": false, "why"}` (`/local/machines` answers `501`). These machine routes are the same handlers as `/local/machines…`, on the unix socket and the dashboard only |
+| GET | `/admin/v1/machines` | – | the dashboard's Machines page: `{"enabled": true, "name", "color", "version", "fingerprint", "machines": [...], "members": [...], "seen": [...], "words": {"away"}}`, the same as `GET /local/machines` (`agentctl machines`): this machine's name, colour, version and CA fingerprint, and per machine its state as in `GET /v1/machines` with `address`, `joined`, `lastSeen`, `scope` and `caFingerprint` (the CA it is linked with here). `members` are the members of the workspace this machine isn't linked with yet, each `{"name", "state", "by", "addedBy", "caFingerprint"}` (`caFingerprint`: the CA in the record this machine holds for it; `state`: `joining` when this machine holds an introduction token for it, `expected` when it was introduced here and joins when it can, `member` when only another member's list has it). `seen` are decks heard on the LAN lately that aren't members, `{"name", "ca", "addresses", "at"}`. A machine or member can carry notes: `returned` (each time the name, removed, came back with another CA on its introducer's word: `{"by", "caFingerprint", "wasCA", "at"}`), `conflicts` (records refused for naming another CA: `{"by", "caFingerprint", "at", "record"}`), `removedWith` (the CA it had here when its removal was taken) and `disputed` (since when the name was offered with two CAs, until an admin here resolves it); the newest five of each. `words.away` is what screens say for a machine that can't be reached ("out of reach"). `viewPassword` is `{"set", "since"}`: whether a view password is set on this machine, so the others can view it (see "Viewing another machine"); with `"reset"` and `"resetBy"` for 24 hours after it was reset without the old one, and `"first"` and `"firstBy"` for 24 hours after a first password turned viewing on (both also while no password is set). Without a network listener: `{"enabled": false, "why"}` (`/local/machines` answers `501`). These machine routes are the same handlers as `/local/machines…`, on the unix socket and the dashboard only |
 | POST | `/admin/v1/machines/check` | `{"address", "code"}` | `{"name", "fingerprint"}`: the first step of joining on its own, before Join: the machine at `address` sent a CA that matches the fingerprint in the code, and its listener answers with a server certificate of that CA that hasn't expired: the same checks as Join's first step. The code is not sent, so it stays good for Join. `502` with why, said from your side (`nothing answers at attic.lan:7341: is agents deck running there, and is port 7341 open?`, no machine of that name, it doesn't answer, something other than agents deck answers there, another machine made the code, its name can't join); `400` without both |
 | POST | `/admin/v1/machines/invite` | – | `{"name", "code", "expires", "port", "fingerprint", "addresses"}`: a one-time join code (`agentctl machines invite`); `addresses` is where other machines can reach this one (`host:port`, as said in every hello; empty when it doesn't know) |
 | POST | `/admin/v1/machines/join` | `{"address", "code"}` | `{"name", "address", "scope"}`: this machine joins the workspace of the machine at `address` (`agentctl machines join`); `502` with why |
 | POST | `/admin/v1/machines/remove` | `{"name"}` | `{"name", "told"}` (`agentctl machines remove`) |
 | POST | `/admin/v1/machines/resolve` | `{"name", "ca"}` | `{"name", "ca"}`: a disputed name keeps the CA with that fingerprint and the other goes (`agentctl machines resolve`); `409` with why (not disputed, not listed, linked with the other CA, or a CA it was never offered with) |
 | POST | `/admin/v1/machines/leave` | – | `{"left"}` (`agentctl machines leave`): the machines told. Linked with no machine, it only cancels the introductions under way and empties nothing shared; `"cancelled"` names them |
+| POST | `/admin/v1/machines/view-password` | `{"password", "current"}` | `{"set": true, "since"}`: sets or changes this machine's view password (`agentctl machines view-password set`, see "Viewing another machine"). Only its verifier is kept. `current` is the password set now, needed when one is set: `403` without it or with a wrong one. `400` for a password under 12 or over 256 characters; `409` while the kept one can't be read; `501` on a machine that keeps none |
+| POST | `/admin/v1/machines/view-password/clear` | `{"current"}` | `{"set": false}`: no machine can view this one (`agentctl machines view-password clear`). `403` without the current password or with a wrong one |
+| POST | `/admin/v1/machines/view-password/reset` | `{"password"}` | `{"set": true, "since", "reset", "resetBy"}`: a new view password without the current one, for one that was forgotten (`agentctl machines view-password reset`). Every open view ends, no lock is lifted, and the owner is told for 24 hours (`workspaceProblems`, `agentctl doctor`) |
 | GET | `/admin/v1/outbox` | – | `{"outbox": [{"machine", "waiting", "answers"}]}`: the calls waiting for each machine (`agentctl machines waiting`) |
 | POST | `/admin/v1/outbox/cancel` | `{"key"}` | `204`: a waiting call won't go (`agentctl machines cancel`); `404` when it went already |
 | GET | `/admin/v1/projects` | – | `{"projects": [{"id", "name", "folders", "folder", "paths", "path", "tool", "account", "hat": {"shape", "color"}, "tags", "elsewhere": [{"machine", "folder"}], "aliases"}], "tools", "canStart"}`: what you start agents in (on the shared feed, the same on every machine of a workspace; a demo deck keeps `projects.json` in the data folder), each one or more folders (at most 20 on each machine). `folders` are this machine's, `elsewhere` the project's folders on the other machines; a project may have none here. `tags` are short words (at most 20, each 1 to 32 of `a-z`, digits, `-`, `.`, `_`). `aliases` are the ids of projects with the same name, made on another machine, that became this one: an agent set to one is in this project, and the id works wherever a project's id does. `id` stays the same through renames. `folders` are as written (`~/` allowed) on a demo deck; on the shared feed each machine keeps its own in full, with `~` written as its home folder and no trailing slash (a folder another machine wrote is shown as that machine wrote it, never expanded here). `paths` are the folders in full; `folder` and `path` are the first, where agents start by default. `tool` is `claude`, `codex` or `shell` (empty: claude), `account` a Claude account (empty: the default), `hat` empty for the folder's own; `canStart` is false where this service can't start agents (demo mode). Each agent on `/v1` carries the project it works in (`project`, `projectFolder`): the deepest project folder that holds its working folder. A folder belongs to one project; a `projects.json` from an older version where two projects list the same folder still loads, and the first in the list gets that folder's agents |

@@ -150,6 +150,33 @@ func (b Budget) Failed(now time.Time) (next Budget, locked bool) {
 type Tries struct {
 	Machines map[string]Attempts `json:"machines"`
 	All      Budget              `json:"all"`
+	// Marks is kept here and not with the password, so that clearing the
+	// password and setting it again doesn't take a mark away: like the
+	// counts, only time does.
+	Marks Marks `json:"marks,omitzero"`
+}
+
+// Marks says when a view password was last set without proving the one
+// before it, and by whom ("local": a program on this computer, "web": the
+// dashboard). The owner is told for ResetWarning after each.
+type Marks struct {
+	// Reset: a reset, which asks for nothing.
+	Reset   time.Time `json:"reset,omitzero"`
+	ResetBy string    `json:"resetBy,omitempty"`
+	// First: a password set while none was, which turned viewing on.
+	First   time.Time `json:"first,omitzero"`
+	FirstBy string    `json:"firstBy,omitempty"`
+}
+
+// Fresh is m with only the marks the owner is still told about at now.
+func (m Marks) Fresh(now time.Time) Marks {
+	if m.Reset.IsZero() || wall(now).Sub(wall(m.Reset)) >= ResetWarning {
+		m.Reset, m.ResetBy = time.Time{}, ""
+	}
+	if m.First.IsZero() || wall(now).Sub(wall(m.First)) >= ResetWarning {
+		m.First, m.FirstBy = time.Time{}, ""
+	}
+	return m
 }
 
 // Ended says whether a view that started at opened and last read at last

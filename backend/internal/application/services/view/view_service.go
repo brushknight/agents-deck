@@ -7,10 +7,21 @@
 // already let in. Setting and clearing the password is for this computer
 // only; the transports that reach those calls are the unix socket and the
 // dashboard on 127.0.0.1.
+//
+// A password that is set is changed or cleared only with that password.
+// Every agent on this machine can reach the unix socket, and a member of
+// the workspace can prompt those agents from its own machine: without the
+// question, one prompt would replace the password. ResetPassword is the
+// way out for an owner who forgot it. It asks nothing, so it is loud: it
+// ends every view, lifts no lock, and tells the owner for a day. It does
+// not stop a program that runs as the owner: that one can also delete the
+// file. It makes sure the owner hears of it.
 package view
 
 import (
+	"bytes"
 	"crypto/rand"
+	"errors"
 	"io"
 	"log"
 	"sync"
@@ -47,6 +58,17 @@ func NewService(store viewstore.Store, log audit.Audit, now func() time.Time) *S
 type Status struct {
 	Set   bool      `json:"set"`
 	Since time.Time `json:"since,omitzero"` // when the password was set
+	// Reset and ResetBy: the password was set by a reset, without the one
+	// before it, less than viewpass.ResetWarning ago (absent: it wasn't).
+	Reset   time.Time `json:"reset,omitzero"`
+	ResetBy string    `json:"resetBy,omitempty"`
+	// First and FirstBy: a password was set while none was, which turned
+	// viewing on, less than viewpass.ResetWarning ago. Both marks are kept
+	// with the counts, not with the password: they are said also while no
+	// password is set, and a clear and a new first password take neither
+	// away.
+	First   time.Time `json:"first,omitzero"`
+	FirstBy string    `json:"firstBy,omitempty"`
 }
 
 // Status is whether a view password is set, and since when. A verifier
@@ -55,7 +77,39 @@ func (s *Service) Status() Status {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	v, ok := s.verifier()
-	return Status{Set: ok, Since: v.Set}
+	st := Status{Set: ok, Since: v.Set}
+	if t, ok := s.triesNow(); ok {
+		m := t.Marks.Fresh(s.now())
+		st.Reset, st.ResetBy, st.First, st.FirstBy = m.Reset, m.ResetBy, m.First, m.FirstBy
+	}
+	return st
+}
+
+// triesNow is what is kept about wrong passwords, with the marks (s.mu
+// held); false when it can't be read.
+func (s *Service) triesNow() (viewpass.Tries, bool) {
+	t, err := s.store.Attempts()
+	s.storeNote("view attempts", err, "the file is left as it is")
+	return t, err == nil
+}
+
+// mark notes that a password was set without proving the one before it:
+// by a reset, or as the first one (s.mu held). It is kept with the counts,
+// where a clear doesn't reach it. When they can't be read nothing is
+// written over them, and the owner is told about that instead.
+func (s *Service) mark(now time.Time, by string, reset bool) {
+	t, ok := s.triesNow()
+	if !ok {
+		return
+	}
+	if reset {
+		t.Marks.Reset, t.Marks.ResetBy = now, by
+	} else {
+		t.Marks.First, t.Marks.FirstBy = now, by
+	}
+	if err := s.store.SaveAttempts(t); err != nil {
+		log.Printf("view password: the mark for the owner wasn't kept: %v", err)
+	}
 }
 
 // verifier is the kept verifier (s.mu held). The file is read every time:
@@ -87,11 +141,41 @@ func (s *Service) storeNote(what string, err error, then string) {
 	log.Printf("%s: its file reads again", what)
 }
 
-// SetPassword sets or changes this machine's view password, for by (this
-// computer: "local" or "web"). The password is not kept: only its
-// verifier. A new password lifts no lock: the wrong passwords counted stay
-// counted (only time takes them back, viewpass.HalfLife).
+// The refusals of a change.
+var (
+	// ErrCurrent: a view password is set, and the call didn't come with it.
+	ErrCurrent = errors.New("that isn't the current view password: changing it or turning viewing off needs the current one")
+	// ErrUnreadable: the kept password can't be read, so nothing can be
+	// checked against it. Only a reset replaces it.
+	ErrUnreadable = errors.New("the kept view password can't be read, so the current one can't be checked: reset it (agentctl machines view-password reset)")
+)
+
+// SetPassword sets this machine's first view password, for by (this
+// computer: "local" or "web"). With one set already it is ErrCurrent:
+// ChangePassword takes the current one. The password is not kept: only
+// its verifier.
 func (s *Service) SetPassword(by, password string) error {
+	return s.setPassword(by, "", password, false)
+}
+
+// ChangePassword replaces the view password with password, for by. It
+// needs the current one (ErrCurrent); with none set it is SetPassword.
+// Every view ends. No lock is lifted: the wrong passwords counted stay
+// counted, and only time takes them back (viewpass.HalfLife).
+func (s *Service) ChangePassword(by, current, password string) error {
+	return s.setPassword(by, current, password, false)
+}
+
+// ResetPassword replaces the view password without the current one, for
+// an owner who forgot it. It ends every view and lifts no lock, it has its
+// own line in the audit log, and Status says so for viewpass.ResetWarning,
+// whatever is done to the password after
+// (agentctl doctor and the dashboard show it).
+func (s *Service) ResetPassword(by, password string) error {
+	return s.setPassword(by, "", password, true)
+}
+
+func (s *Service) setPassword(by, current, password string, reset bool) error {
 	if err := viewpass.CheckPassword(password); err != nil {
 		return err
 	}
@@ -99,29 +183,94 @@ func (s *Service) SetPassword(by, password string) error {
 	if _, err := io.ReadFull(s.Random, salt); err != nil {
 		return err
 	}
-	// The slow hash runs before the lock is taken.
-	v, err := viewpass.NewVerifier(password, salt, s.now().UTC())
+	now := s.now().UTC()
+	// The slow hashes run before the lock is taken: the new verifier, and
+	// the check of current.
+	v, err := viewpass.NewVerifier(password, salt, now)
+	if err != nil {
+		return err
+	}
+	action := "view-password set"
+	if reset {
+		action = "view-password reset"
+	}
+	old, err := s.allowed(by, action, current, reset)
 	if err != nil {
 		return err
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if !reset && !s.same(old) {
+		return ErrCurrent // it changed while the hashes ran
+	}
 	if err := s.store.SaveVerifier(v); err != nil {
 		return err
 	}
-	s.audit(by, "view-password set", 200, "")
+	detail := ""
+	switch {
+	case reset:
+		detail = "without the current password; every view ended, no lock lifted"
+		s.mark(now, by, true)
+	case old.StoredKey == nil:
+		// The first password asks for nothing either: it turns viewing on.
+		detail = "the first password: viewing is on"
+		s.mark(now, by, false)
+	}
+	s.audit(by, action, 200, detail)
 	return nil
 }
 
-// ClearPassword turns viewing off, for by.
-func (s *Service) ClearPassword(by string) error {
+// ClearPassword turns viewing off, for by. It needs the current password
+// (ErrCurrent). With none set it does nothing.
+func (s *Service) ClearPassword(by, current string) error {
+	old, err := s.allowed(by, "view-password clear", current, false)
+	if err != nil {
+		return err
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if !s.same(old) {
+		return ErrCurrent
+	}
 	if err := s.store.ClearVerifier(); err != nil {
 		return err
 	}
 	s.audit(by, "view-password clear", 200, "")
 	return nil
+}
+
+// allowed says whether by may replace or clear the kept password with
+// current, and gives the verifier it checked against (the zero one: none
+// is set). A reset asks nothing. A refusal is in the audit log.
+func (s *Service) allowed(by, action, current string, reset bool) (viewpass.Verifier, error) {
+	s.mu.Lock()
+	old, set, err := s.store.Verifier()
+	s.mu.Unlock()
+	switch {
+	case reset:
+		return viewpass.Verifier{}, nil
+	case err != nil:
+		s.audit(by, action, 409, "refused: the kept password can't be read")
+		return viewpass.Verifier{}, ErrUnreadable
+	case !set:
+		return viewpass.Verifier{}, nil
+	case !old.Matches(current):
+		s.audit(by, action, 403, "refused: not the current password")
+		return viewpass.Verifier{}, ErrCurrent
+	}
+	return old, nil
+}
+
+// same says whether the kept verifier is still old (s.mu held).
+func (s *Service) same(old viewpass.Verifier) bool {
+	cur, set, err := s.store.Verifier()
+	if err != nil {
+		return false
+	}
+	if !set {
+		return old.StoredKey == nil
+	}
+	return bytes.Equal(cur.StoredKey, old.StoredKey) && bytes.Equal(cur.Salt, old.Salt)
 }
 
 // audit writes one line. Nothing secret is ever in one: no password, proof,
