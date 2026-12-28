@@ -125,7 +125,8 @@ func (f *fwdWire) send(t *testing.T, via, method, path, body string) string {
 			r.Header.Set("X-Wire-Device", strings.TrimPrefix(via, "net:"))
 		case via == "web":
 			r.Host = "127.0.0.1:7340"
-			r.Header.Set("Cookie", httpserver.SessionCookie+"=wire-session")
+			r.Header.Set("Cookie", httpserver.SessionCookie("127.0.0.1:7340")+"=wire-session")
+			r.Header.Set(httpserver.KeyHeader, webKey)
 			r.Header.Set("Origin", "http://127.0.0.1:7340")
 		}
 		res, err := (&http.Client{Timeout: 30 * time.Second}).Do(r)
@@ -255,7 +256,7 @@ func TestWireForward(t *testing.T) {
 		}
 		f.certs[d.name] = cert
 	}
-	a.s.WebSession, a.s.LocalAddr, a.s.Static = "wire-session", "127.0.0.1:7340", fstest.MapFS{"settings.html": {Data: []byte("deck")}}
+	a.s.WebSessions, a.s.LocalAddr, a.s.Static = httpserver.SessionsWith("wire-session", webKey), "127.0.0.1:7340", fstest.MapFS{"settings.html": {Data: []byte("deck")}}
 	// The edit rule's ranks: attic's agent at 30, two of studio's own.
 	if err := b.s.Store.SetRank("k3f9a2", 30); err != nil {
 		t.Fatal(err)

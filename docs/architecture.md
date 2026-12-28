@@ -254,7 +254,7 @@ four things and no more:
 
 | transport | where | notes |
 |---|---|---|
-| HTTP `/v1` | `httpserver/handlers/<entity>`, `httpserver.Routes` | the three listeners are in `httpserver`: the unix socket (`Socket`, file `0600`), the dashboard (`Dashboard`, `127.0.0.1` only, one-time login codes, a session cookie, same-origin writes) and the network listener (`Device`, `TLSConfig`: TLS 1.3, a device certificate checked in the handshake, `POST /v1/pair` only without one) |
+| HTTP `/v1` | `httpserver/handlers/<entity>`, `httpserver.Routes` | the three listeners are in `httpserver`: the unix socket (`Socket`, file `0600`), the dashboard (`Dashboard`, `127.0.0.1` only, one-time login codes, a session per login (a cookie and a page key), same-origin writes) and the network listener (`Device`, `TLSConfig`: TLS 1.3, a device certificate checked in the handshake, `POST /v1/pair` only without one) |
 | `/local` | `httpserver/local` | the unix socket's own routes: devices, machines, boards, config edits, starts, the login code |
 | `/admin/v1` | `httpserver/admin` | the management API; every call is a command or query marked `Local` |
 | another machine | `httpserver/node`, `httpserver.AgentCalls` | `/node/v1`; a call runs at most once and holds the asker's scope |

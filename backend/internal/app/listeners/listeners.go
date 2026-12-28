@@ -84,7 +84,7 @@ func (h *Handlers) mcp() *mcp.Server {
 func (h *Handlers) LocalHandler() http.Handler {
 	s := h.Server
 	return httpserver.Dashboard(h.api(), func() httpserver.DashboardDeps {
-		return httpserver.DashboardDeps{Addr: s.LocalAddr, Session: s.WebSession, Logins: &h.logins, Static: s.Static,
+		return httpserver.DashboardDeps{Addr: s.LocalAddr, Sessions: s.WebSessions, Logins: &h.logins, Static: s.Static,
 			Admin: h.admin(), MCP: h.mcp().ServeMCP, Audited: h.audited}
 	})
 }
@@ -145,7 +145,13 @@ func (h *Handlers) localDeps(lc controller.LocalController) local.Deps {
 			}
 			return e.SessionID, e.Sim, true
 		},
-		LoginCode: h.logins.Issue}
+		LoginCode: h.logins.Issue,
+		EndWebSessions: func() (int, error) {
+			if s.WebSessions == nil {
+				return 0, nil
+			}
+			return s.WebSessions.EndAll()
+		}}
 }
 
 // DeviceHandler serves the API to paired devices (httpserver.Device): the

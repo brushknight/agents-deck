@@ -1,6 +1,7 @@
 package web_test
 
 import (
+	"github.com/brushknight/agents-deck/backend/internal/infrastructure/httpserver"
 	"io/fs"
 	"os"
 	"path"
@@ -62,7 +63,7 @@ func imports(t *testing.T, name string) []string {
 // page. A module served as anything else is refused by the browser
 // (X-Content-Type-Options: nosniff).
 func TestModulesServed(t *testing.T) {
-	s := &server.Server{Store: store.New(nil, "test", "0"), Static: web.Static(), WebSession: "x", LocalAddr: "127.0.0.1:7340"}
+	s := &server.Server{Store: store.New(nil, "test", "0"), Static: web.Static(), WebSessions: httpserver.SessionsWith("x", "k"), LocalAddr: "127.0.0.1:7340"}
 	h := (&listeners.Handlers{Server: s}).LocalHandler()
 	const csp = "default-src 'none'; script-src 'self'; style-src 'self'"
 	for _, name := range scripts(t) {

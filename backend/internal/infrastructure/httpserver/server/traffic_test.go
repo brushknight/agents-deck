@@ -15,7 +15,6 @@ import (
 	"github.com/brushknight/agents-deck/backend/internal/application/queue"
 	"github.com/brushknight/agents-deck/backend/internal/domain/traffic"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/filestore"
-	"github.com/brushknight/agents-deck/backend/internal/infrastructure/httpserver"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/mcp"
 )
 
@@ -139,7 +138,7 @@ func TestTrafficCounts(t *testing.T) {
 	mcp(tok["doer"], "ask", "answer", map[string]any{"agent_id": "ask", "prompt_id": "p1", "key": "1"}) // fails in the fake: no event
 	mcp(tok["doer"], "ask", "list_agents", nil)                                                         // a read: no event
 	mcp(tok["looker"], "ask", "interrupt", map[string]any{"agent_id": "busy"})                          // refused: no event
-	web := map[string]string{"Cookie": httpserver.SessionCookie + "=websession", "Origin": "http://127.0.0.1:7340"}
+	web := map[string]string{"Cookie": webCookie, "Origin": "http://127.0.0.1:7340"}
 	do(s.LocalHandler(), "POST", "/v1/agents/a1/answer", `{"promptId":"p1","key":"2"}`, web)             // the dashboard
 	do(s.DeviceHandler(), "POST", "/v1/agents/busy/interrupt", "", map[string]string{"Device": "panel"}) // a board
 	do(unix, "POST", "/v1/agents/zz/interrupt", "", nil)                                                 // agentctl (the fake takes any id)
