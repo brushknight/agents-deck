@@ -4,9 +4,9 @@ import (
 	"fmt"
 	"strings"
 	"time"
-	"unicode/utf8"
 
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/deckfacts"
+	"github.com/brushknight/agents-deck/backend/internal/domain/results"
 	"github.com/brushknight/agents-deck/backend/internal/domain/viewpass"
 )
 
@@ -118,15 +118,8 @@ func WorkspaceProblemsOf(f deckfacts.WorkspaceFacts) []WorkspaceProblem {
 	return out
 }
 
-// plainLine is s without control characters (C0, DEL, C1, invalid UTF-8).
-func plainLine(s string) string {
-	return strings.Map(func(r rune) rune {
-		if r < 0x20 || r == 0x7f || r >= 0x80 && r <= 0x9f || r == utf8.RuneError {
-			return -1
-		}
-		return r
-	}, s)
-}
+// plainLine is s on one line as a terminal may show it (results.Shown).
+func plainLine(s string) string { return results.Shown(s, 0, false) }
 
 // viewProblems words what the owner should know about this machine's view
 // password.

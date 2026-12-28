@@ -8,11 +8,9 @@ package node
 // keep it from filling this deck or the screens.
 
 import (
-	"reflect"
-	"strings"
-	"unicode/utf8"
-
 	"github.com/brushknight/agents-deck/backend/internal/domain/model"
+	"github.com/brushknight/agents-deck/backend/internal/domain/results"
+	"reflect"
 )
 
 var (
@@ -113,45 +111,10 @@ func cleanValue(v reflect.Value, depth int) {
 	}
 }
 
-// cleanText is s without control characters other than newline and tab,
-// cut to MaxRemoteText bytes on a whole character.
-func cleanText(s string) string {
-	ok := true
-	for i := 0; i < len(s); {
-		r, n := utf8.DecodeRuneInString(s[i:])
-		if bad(r, n) {
-			ok = false
-			break
-		}
-		i += n
-	}
-	if !ok {
-		var b strings.Builder
-		for i := 0; i < len(s); {
-			r, n := utf8.DecodeRuneInString(s[i:])
-			if !bad(r, n) {
-				b.WriteRune(r)
-			}
-			i += n
-		}
-		s = b.String()
-	}
-	if len(s) > MaxRemoteText {
-		n := MaxRemoteText
-		for n > 0 && !utf8.RuneStart(s[n]) {
-			n--
-		}
-		s = s[:n]
-	}
-	return s
-}
-
-func bad(r rune, size int) bool {
-	if r == utf8.RuneError && size <= 1 {
-		return true
-	}
-	return (r < 0x20 && r != '\n' && r != '\t') || r == 0x7f || (r >= 0x80 && r <= 0x9f)
-}
+// cleanText is s as a screen may show it (results.Shown: no control
+// characters other than newline and tab, no direction overrides or hidden
+// characters), cut to MaxRemoteText bytes on a whole character.
+func cleanText(s string) string { return results.Shown(s, MaxRemoteText, true) }
 
 // MaxHelloText is the most bytes kept of each text in another machine's
 // hello (its name, version and CA fingerprint).
@@ -167,20 +130,6 @@ func cleanHello(h *Hello) {
 	h.Addresses = cleanAddresses(h.Addresses)
 }
 
-// shortText is cleanText cut to n bytes on a whole character, with no
-// newline or tab either: it fits on one line.
-func shortText(s string, n int) string {
-	s = strings.Map(func(r rune) rune {
-		if r == '\n' || r == '\t' {
-			return -1
-		}
-		return r
-	}, cleanText(s))
-	if len(s) > n {
-		for n > 0 && !utf8.RuneStart(s[n]) {
-			n--
-		}
-		s = s[:n]
-	}
-	return s
-}
+// shortText is s as one line may show it (results.Shown, without newlines
+// or tabs either), cut to n bytes on a whole character.
+func shortText(s string, n int) string { return results.Shown(s, n, false) }

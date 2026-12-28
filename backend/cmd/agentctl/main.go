@@ -24,7 +24,6 @@ import (
 	"syscall"
 	"text/tabwriter"
 	"time"
-	"unicode/utf8"
 
 	"github.com/brushknight/agents-deck/backend/internal/application/devices"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/controller"
@@ -33,6 +32,7 @@ import (
 	rule "github.com/brushknight/agents-deck/backend/internal/domain/attach"
 	"github.com/brushknight/agents-deck/backend/internal/domain/hats"
 	"github.com/brushknight/agents-deck/backend/internal/domain/model"
+	"github.com/brushknight/agents-deck/backend/internal/domain/results"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/configfile"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/daemon"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/httpserver/local"
@@ -1018,17 +1018,10 @@ func listName(s string) string {
 	return s
 }
 
-// printable is s without control characters (C0, DEL, C1): words that
+// printable is s without control characters or direction overrides (results.Shown): words that
 // can come from another machine (a project's name) carry no escape
 // sequence to this terminal.
-func printable(s string) string {
-	return strings.Map(func(r rune) rune {
-		if r < 0x20 || r == 0x7f || r >= 0x80 && r <= 0x9f || r == utf8.RuneError {
-			return -1
-		}
-		return r
-	}, s)
-}
+func printable(s string) string { return results.Shown(s, 0, false) }
 
 // printableWriter writes through w without control characters other than
 // newline and tab (see printable): for output that carries what other
@@ -1036,16 +1029,7 @@ func printable(s string) string {
 type printableWriter struct{ w io.Writer }
 
 func (p printableWriter) Write(b []byte) (int, error) {
-	s := strings.Map(func(r rune) rune {
-		if r == '\n' || r == '\t' {
-			return r
-		}
-		if r < 0x20 || r == 0x7f || r >= 0x80 && r <= 0x9f || r == utf8.RuneError {
-			return -1
-		}
-		return r
-	}, string(b))
-	if _, err := io.WriteString(p.w, s); err != nil {
+	if _, err := io.WriteString(p.w, results.Shown(string(b), 0, true)); err != nil {
 		return 0, err
 	}
 	return len(b), nil

@@ -371,43 +371,10 @@ func cleanField(s *shape, v any) (any, bool) {
 	return clean(s, v, 0), true
 }
 
-// CleanText is s from another machine as a screen may show it: no control
-// characters and no invalid UTF-8 (results.Clean; line breaks and tabs
-// stay), and none of the characters that change the reading direction or
-// hide in a text, which can make a name read as another one. At most max
+// CleanText is s from another machine as a screen may show it
+// (results.Shown, the one cleaner: line breaks and tabs stay). At most max
 // bytes, cut at a whole character.
-func CleanText(s string, max int) string {
-	s = results.Clean(s, 0, true)
-	if strings.ContainsFunc(s, unseen) {
-		s = strings.Map(func(r rune) rune {
-			if unseen(r) {
-				return -1
-			}
-			return r
-		}, s)
-	}
-	return results.Clean(s, max, true)
-}
-
-// unseen: a character that draws nothing and changes how the text around
-// it reads: the direction marks, embeddings, overrides and isolates, the
-// line and paragraph separators, the zero-width space, the byte order
-// mark, the soft hyphen, the fillers and the tag characters. The
-// zero-width joiner and non-joiner and the variation selectors stay: emoji
-// and some scripts are written with them.
-func unseen(r rune) bool {
-	switch {
-	case r == 0x061c, r == 0x180e, r == 0xfeff:
-		return true
-	case r == 0x200b, r == 0x200e, r == 0x200f, r >= 0x2028 && r <= 0x202e, r >= 0x2060 && r <= 0x2069:
-		return true
-	case r == 0x00ad, r == 0x034f, r == 0x115f, r == 0x1160, r == 0x3164, r == 0xffa0:
-		return true // soft hyphen, grapheme joiner, the fillers
-	case r >= 0xe0000 && r <= 0xe007f:
-		return true // tag characters: text a program reads and a person doesn't see
-	}
-	return false
-}
+func CleanText(s string, max int) string { return results.Shown(s, max, true) }
 
 // Kinds lists the fields of the read what by their path ("agents.title",
 // "projects.tags"), each with what its shape takes: "plain", "open" (a

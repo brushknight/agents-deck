@@ -28,3 +28,16 @@ func TestMachinesPrintsNoEscapes(t *testing.T) {
 		t.Errorf("the list itself went: %q", b.String())
 	}
 }
+
+// agentctl machines and ls drop direction overrides and hidden characters
+// too: a name can't be made to read as another one.
+func TestPrintableDropsDirectionOverrides(t *testing.T) {
+	if got := printable("attic‮exe.txt​"); got != "atticexe.txt" {
+		t.Errorf("printable: %q", got)
+	}
+	var b bytes.Buffer
+	_, _ = printableWriter{&b}.Write([]byte("a⁦b⁩\tc\n"))
+	if b.String() != "ab\tc\n" {
+		t.Errorf("printableWriter: %q", b.String())
+	}
+}
