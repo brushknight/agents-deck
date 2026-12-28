@@ -92,10 +92,18 @@ func tries(n int) string {
 	return fmt.Sprintf("%d tries", n)
 }
 
-// LockedError: the viewing machine is locked out until Until.
-type LockedError struct{ Until time.Time }
+// LockedError: the viewing machine is locked out until Until. All: so is
+// every other machine, because of the wrong passwords of all machines
+// together, or because the kept count can't be read.
+type LockedError struct {
+	Until time.Time
+	All   bool
+}
 
 func (e *LockedError) Error() string {
+	if e.All {
+		return "too many wrong passwords from the workspace's machines together: viewing is locked for every machine until " + e.Until.UTC().Format(time.RFC3339)
+	}
 	return "too many wrong passwords: locked until " + e.Until.UTC().Format(time.RFC3339)
 }
 
@@ -127,23 +135,32 @@ type session struct {
 }
 
 // attempts is the wrong passwords kept, read from the store once (s.mu
-// held). A file that can't be read starts the count again; the log says so.
-func (s *Service) attempts() map[string]viewpass.Attempts {
+// held). ok is false while they can't be read: then every machine counts
+// as locked out, the file is left as it is and never saved over, and the
+// next call reads again. A count that started at zero because a file
+// couldn't be read for a moment would be a lock that fails open.
+func (s *Service) attempts() (t *viewpass.Tries, ok bool) {
 	if s.tries == nil {
-		m, err := s.store.Attempts()
+		kept, err := s.store.Attempts()
+		s.storeNote("view attempts", err, "viewing is locked for every machine until it can be read; the file is left as it is")
 		if err != nil {
-			log.Printf("view password: %v", err)
+			return nil, false
 		}
-		if m == nil {
-			m = map[string]viewpass.Attempts{}
+		if kept.Machines == nil {
+			kept.Machines = map[string]viewpass.Attempts{}
 		}
-		s.tries = m
+		s.tries = &kept
 	}
-	return s.tries
+	return s.tries, true
 }
 
+// saveAttempts keeps the count. It is only called after attempts read it,
+// so it never writes over a file that couldn't be read.
 func (s *Service) saveAttempts() {
-	if err := s.store.SaveAttempts(s.tries); err != nil {
+	if s.tries == nil {
+		return
+	}
+	if err := s.store.SaveAttempts(*s.tries); err != nil {
 		// The count stays in memory, so the lock holds until a restart.
 		log.Printf("view password: the wrong tries couldn't be kept: %v", err)
 	}
@@ -157,10 +174,31 @@ func (s *Service) random(n int) ([]byte, error) {
 	return b, nil
 }
 
+// allMachines is the name the audit log and the throttle use for what
+// concerns every viewing machine. No machine can be called that: a name
+// has no space.
+const allMachines = "all machines"
+
 // locked says whether from is locked out now, and writes the refusal to
-// the audit log, at most once a minute for one machine (s.mu held).
+// the audit log, at most once a minute for one machine (s.mu held). Three
+// things lock: the kept count can't be read (every machine, for as long
+// as that lasts), the wrong passwords of all machines together (every
+// machine), and from's own.
 func (s *Service) locked(from Viewer, now time.Time) error {
-	until, locked := s.attempts()[from.Name].Locked(now)
+	t, ok := s.attempts()
+	if !ok {
+		if s.lockNoted.Allow(allMachines, now) {
+			s.audit(from.Name, "view-open", 429, "locked: the count of wrong passwords can't be read")
+		}
+		return &LockedError{Until: now.Add(viewpass.MaxLock), All: true}
+	}
+	if until, locked := t.All.Locked(now); locked {
+		if s.lockNoted.Allow(allMachines, now) {
+			s.audit(from.Name, "view-open", 429, "locked for every machine until "+until.UTC().Format(time.RFC3339))
+		}
+		return &LockedError{Until: until, All: true}
+	}
+	until, locked := t.Machines[from.Name].Locked(now)
 	if !locked {
 		return nil
 	}
@@ -237,22 +275,42 @@ func (s *Service) Open(from Viewer, id string, proof []byte, by string) (Opened,
 	sig, ok := v.Check(proof, viewpass.Exchange{Viewer: from.Name, ViewerCA: from.CA, Target: c.self.Name, TargetCA: c.self.CA,
 		ViewerNonce: c.viewerNonce, TargetNonce: c.targetNonce, Salt: v.Salt, Iter: v.Iter})
 	if !ok {
-		a, locked := s.attempts()[from.Name].Failed(now)
-		s.tries[from.Name] = a
+		// locked read the count a moment ago, under this lock: it is there.
+		a, locked := s.tries.Machines[from.Name].Failed(now)
+		s.tries.Machines[from.Name] = a
+		all, allLocked := s.tries.All.Failed(now)
+		s.tries.All = all
 		s.saveAttempts()
+		detail := fmt.Sprintf("wrong password, %s left, asked by %s", tries(a.Left()), who)
 		if locked {
-			s.audit(from.Name, "view-open", 401, "wrong password, asked by "+who)
+			detail = "wrong password, asked by " + who
+		}
+		s.audit(from.Name, "view-open", 401, detail)
+		if locked {
 			s.audit(from.Name, "view-lock", 429, "locked until "+a.LockedUntil.UTC().Format(time.RFC3339))
 			s.lockNoted.Allow(from.Name, now) // the lock's own line stands for the next minute's refusals
-			return Opened{}, &LockedError{Until: a.LockedUntil}
 		}
-		s.audit(from.Name, "view-open", 401, fmt.Sprintf("wrong password, %s left, asked by %s", tries(a.Left()), who))
+		if allLocked {
+			// Under the name that sent the last one, with the names behind
+			// the others in the view-open lines above it.
+			s.audit(from.Name, "view-lock-all", 429, fmt.Sprintf("%d wrong passwords within %s from all machines together: viewing is locked for every machine until %s",
+				viewpass.TotalTries, viewpass.TotalWindow, all.LockedUntil.UTC().Format(time.RFC3339)))
+			s.lockNoted.Allow(allMachines, now)
+			log.Printf("view password: %d wrong passwords within %s from all machines together: viewing is locked for every machine until %s",
+				viewpass.TotalTries, viewpass.TotalWindow, all.LockedUntil.Local().Format("2 Jan 15:04"))
+		}
+		switch {
+		case locked:
+			return Opened{}, &LockedError{Until: a.LockedUntil}
+		case allLocked:
+			return Opened{}, &LockedError{Until: all.LockedUntil, All: true}
+		}
 		return Opened{}, &WrongError{Left: a.Left()}
 	}
-	if _, had := s.attempts()[from.Name]; had {
-		delete(s.tries, from.Name)
-		s.saveAttempts()
-	}
+	// A right password takes no wrong one back: the count and the locks
+	// in a row stay, and only time halves them (viewpass.HalfLife). Else
+	// someone guessing with this machine's certificate between its owner's
+	// own views would never be locked out.
 	s.prune(now)
 	if old, ok := s.sessions[from.Name]; ok {
 		s.end(old, viewpass.EndedReplaced)
@@ -362,19 +420,54 @@ func (s *Service) Sessions() []Session {
 	return out
 }
 
-// Locks are the viewing machines locked out now.
+// Locks are the viewing machines locked out now. Empty while the count
+// can't be read (Guard says so).
 func (s *Service) Locks() []Lock {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	now := s.now()
 	out := []Lock{}
-	for name, a := range s.attempts() {
+	t, ok := s.attempts()
+	if !ok {
+		return out
+	}
+	for name, a := range t.Machines {
 		if until, locked := a.Locked(now); locked {
 			out = append(out, Lock{Viewer: name, Until: until})
 		}
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].Viewer < out[j].Viewer })
 	return out
+}
+
+// Guard is the count across all viewing machines, for this machine's
+// owner.
+type Guard struct {
+	// LockedUntil: viewing is locked for every machine until then (zero:
+	// it isn't).
+	LockedUntil time.Time `json:"lockedUntil,omitzero"`
+	// Wrong: the wrong passwords of the last viewpass.TotalWindow, from all
+	// machines together; viewpass.TotalTries lock.
+	Wrong int `json:"wrong"`
+	// Unreadable: the kept count can't be read, so every machine is locked
+	// out for as long as that lasts ("": it reads).
+	Unreadable string `json:"unreadable,omitempty"`
+}
+
+// Guard says how the count across all machines stands now.
+func (s *Service) Guard() Guard {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	now := s.now()
+	t, ok := s.attempts()
+	if !ok {
+		return Guard{Unreadable: s.storeSaid["view attempts"]}
+	}
+	g := Guard{Wrong: t.All.Count(now)}
+	if until, locked := t.All.Locked(now); locked {
+		g.LockedUntil = until
+	}
+	return g
 }
 
 // End closes the view of the machine called name, or every view when name
@@ -411,13 +504,14 @@ func (s *Service) Drop(name, why string) {
 }
 
 // Keep ends every view of a machine that valid no longer takes (removed,
-// revoked, or with another certificate now).
-func (s *Service) Keep(valid func(Viewer) bool) {
+// revoked, with another certificate or a lower scope now), because of the
+// why valid gives.
+func (s *Service) Keep(valid func(Viewer) (why string, ok bool)) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	for _, sess := range s.sessions {
-		if !valid(sess.viewer) {
-			s.end(sess, viewpass.EndedRemoved)
+		if why, ok := valid(sess.viewer); !ok {
+			s.end(sess, why)
 		}
 	}
 }

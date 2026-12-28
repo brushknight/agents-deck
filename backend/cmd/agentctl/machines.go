@@ -45,9 +45,15 @@ const machinesUsage = `usage: agentctl machines                      the machine
                                               set or change this machine's view password: the other
                                               machines ask for it before they show this machine's
                                               dashboard. Asked twice, never shown; --generate makes
-                                              one and prints it once
+                                              one and prints it once. Changing one that is set asks
+                                              for the current one first
        agentctl machines view-password clear [--yes]
-                                              turn viewing off: no machine can view this one
+                                              turn viewing off: no machine can view this one. Asks
+                                              for the current password
+       agentctl machines view-password reset [--generate] [--yes]
+                                              forgot it: set a new one without the current one. Every
+                                              open view ends, locked-out machines stay locked out,
+                                              and agentctl doctor says so for a day
        agentctl machines views                which machines view this one now, and which are
                                               locked out after wrong passwords
        agentctl machines views end [<name>]   end a machine's view of this one, or every view`

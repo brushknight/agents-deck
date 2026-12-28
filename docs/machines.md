@@ -110,16 +110,47 @@ this machine has a **view password**. Without one, viewing is off. That is how e
   least 12 characters. `--generate` makes one and prints it once.
 - `agentctl machines view-password clear` turns viewing off again.
 - `agentctl machines view-password` says whether one is set, and since when.
+- `agentctl machines view-password reset` is for a password you forgot (see below).
 
 A view is read-only, ends after 15 minutes without use or after an hour, and then asks for the password
-again. Five wrong passwords lock that machine out for 15 minutes, and longer each time after.
+again. The time a computer slept counts.
 
 - `agentctl machines views` lists the machines viewing this one now, and the ones locked out.
 - `agentctl machines views end <name>` ends that machine's view. Without a name it ends every view.
-- A new password ends every view and lifts every lock.
+- A machine needs admin scope here to view this one (the scope it joined with). Lower its scope, or
+  remove it, and its view ends.
 
-You set it on the machine itself: no other machine can set or change it. The machine keeps a slow hash
-of the password, not the password. Use a different one on each machine.
+**Wrong passwords.** Five wrong passwords lock that machine out for 15 minutes, and twice as long each
+time after, up to a day. So one machine gets about 40 guesses on its first day and 5 a day after.
+Nothing but time takes a wrong password back: not a right password, not a new one. What was counted is
+halved for each week without a wrong password.
+
+Wrong passwords are also counted across all machines together: 20 within an hour lock viewing for
+every machine, for an hour, then twice as long each time, up to a day. This is because a member of
+your workspace can bring in new machines, and each new name would otherwise get its own five guesses.
+`agentctl machines views` and `agentctl doctor` say when viewing is locked, and until when. One machine
+alone can't cause it: its own locks keep it under 20 an hour.
+
+You set it on the machine itself. The machine keeps a slow hash of the password, not the password. Use
+a different one on each machine.
+
+**Changing it needs the current one.** Once a password is set, `set` and `clear` ask for it first, and
+so does the Machines page. A new password ends every open view. It doesn't let a locked-out machine
+back in: wrong passwords stay counted, and only time takes them back.
+
+**If you forgot it**, `agentctl machines view-password reset` sets a new one without asking for the old
+one. Because it asks nothing, it is loud: every open view ends, machines that were locked out stay
+locked out, the audit log gets a `view-password reset` line, and `agentctl doctor` and the dashboard
+say for a day that the password was reset.
+
+**What the password protects against, and what it doesn't.** It keeps the other machines of the
+workspace from viewing this one unless they know it. No other machine can set, change or reset it over
+the network. But a program that runs on this machine as you can reset it, and that includes an agent
+here: agents run commands, and a machine of your workspace can prompt this machine's agents. Such a
+program could also read this machine's files directly. So the view password is not a wall against a
+machine that can get an agent here to run a command. What the reset gives you is that you hear about
+it: the audit line, and the warning for a day. If you see a reset you didn't make, set your own
+password again and look at `audit.log` for what asked.
 
 ## When something is wrong
 
@@ -162,7 +193,7 @@ Only an admin on this machine can do either.
 | `agentctl machines waiting` | calls waiting for a machine out of reach |
 | `agentctl machines cancel <key>` | take back a waiting call |
 | `agentctl machines start-on …` | where new agents start (`--tag`, `--confirm`, `--drop`) |
-| `agentctl machines view-password [set \| clear]` | the password other machines need to view this one |
+| `agentctl machines view-password [set \| clear \| reset]` | the password other machines need to view this one |
 | `agentctl machines views [end [<name>]]` | which machines view this one, and ending a view |
 | `agentctl new <folder> --on <machine>` | start an agent on another machine |
 | `agentctl attach [--view] <id>@<tag>` | watch or type into another machine's agent |
