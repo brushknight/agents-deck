@@ -59,6 +59,14 @@ type Machine struct {
 	// with an introduction token (introduce.go): that member's records
 	// about it are taken (members.go).
 	IntroducedBy string `json:"introducedBy,omitempty"`
+	// Origin is the member that first brought it into the workspace, when
+	// IntroducedBy only passed that on (introduce.go, step 5): it is held
+	// when either of them is removed (held.go). Empty: IntroducedBy took
+	// it in itself (a code, or a confirm there).
+	Origin string `json:"origin,omitempty"`
+	// Held: the machine that introduced it was removed, so it is cut off
+	// here until an admin here confirms it (held.go). nil: it isn't.
+	Held *Held `json:"held,omitempty"`
 }
 
 // Manager is this machine's side of the workspace.
@@ -81,6 +89,7 @@ type Manager struct {
 	feedState      // feed.go
 	lanState       // lan.go
 	attachState    // attach.go
+	joinGuard      // joinguard.go
 
 	mu      sync.Mutex
 	codes   map[string]time.Time  // join code secret → expiry
@@ -315,6 +324,24 @@ func (m *Manager) put(x Machine) error {
 		}
 	}
 	return err
+}
+
+// edit changes name's entry in machines.json with fn, under the same lock
+// as put; fn returns false to leave it as it is. ok: name is there and fn
+// changed it.
+func (m *Manager) edit(name string, fn func(*Machine) bool) (x Machine, ok bool, err error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	ms, err := m.loadToSave()
+	if err != nil {
+		return Machine{}, false, err
+	}
+	x, had := ms[name]
+	if !had || !fn(&x) {
+		return x, false, nil
+	}
+	ms[name] = x
+	return x, true, m.save(ms)
 }
 
 func (m *Manager) drop(name string) error {

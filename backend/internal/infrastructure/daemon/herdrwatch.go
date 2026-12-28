@@ -26,6 +26,9 @@ type herdrWatch struct {
 	mu     sync.Mutex
 	dial   func(socket string) herdrAPI // herdr.Client; a fake in tests
 	hidden map[string]int64             // agent id -> its state_change_seq when you hid it
+	// machines are the herdr machines read through the herdr CLI, by
+	// profile id ("herdrMachines": true; herdrmachines.go).
+	machines map[string]*herdrMachine
 }
 
 // herdrAPI is what the deck asks of one herdr session.
@@ -44,13 +47,20 @@ func herdrAgentID(socket, terminal string) string {
 }
 
 // WatchHerdr polls every running herdr session every 2 seconds (no-op with
-// "herdr": false in config.json).
+// "herdr": false in config.json), and with "herdrMachines": true the
+// machines saved in herdr too, through the herdr CLI (herdrmachines.go).
 func (d *Daemon) WatchHerdr(ctx context.Context) {
 	if d.Isolated { // a test deck: never other apps' sessions
 		return
 	}
 	if d.Cfg.Herdr != nil && !*d.Cfg.Herdr {
 		return
+	}
+	if d.herdrMachinesOn() {
+		var wg sync.WaitGroup
+		wg.Add(1)
+		go func() { defer wg.Done(); d.watchHerdrMachines(ctx) }()
+		defer wg.Wait()
 	}
 	logged := map[string]string{}
 	for {
@@ -68,7 +78,7 @@ func (d *Daemon) WatchHerdr(ctx context.Context) {
 			delete(logged, sock)
 			snaps[sock] = snap
 		}
-		d.syncHerdr(snaps)
+		d.syncHerdrAll(snaps, d.herdrRemote(time.Now()))
 		if !wait(ctx, 2*time.Second) {
 			return
 		}
@@ -85,23 +95,34 @@ func (d *Daemon) herdrClient(socket string) herdrAPI {
 	if d.herdr.dial != nil {
 		return d.herdr.dial(socket)
 	}
+	if id, ok := herdr.MachineOf(socket); ok {
+		return herdr.CLIClient{Bin: herdr.Bin(), Machine: id}
+	}
 	return herdr.Client{Socket: socket}
 }
 
 type herdrRow struct {
-	socket string
-	a      herdr.Agent
-	label  string // its workspace's label
+	socket  string
+	a       herdr.Agent
+	label   string // its workspace's label
+	machine string // the herdr machine's label; "" for this computer's herdr
+	// screen is the agent's screen read with its machine's snapshot, for a
+	// new question (herdr machines only).
+	screen string
 }
 
 // syncHerdr puts the agents of every running herdr session (socket ->
 // snapshot) on the board, and takes off the ones that are gone.
-func (d *Daemon) syncHerdr(snaps map[string]herdr.Snapshot) {
+func (d *Daemon) syncHerdr(snaps map[string]herdr.Snapshot) { d.syncHerdrAll(snaps, nil) }
+
+// syncHerdrAll is syncHerdr with the herdr machines' agents too (remote,
+// by herdr.MachineSocket).
+func (d *Daemon) syncHerdrAll(snaps map[string]herdr.Snapshot, remote map[string]herdrRemoteSnap) {
 	d.herdr.mu.Lock()
 	hidden := d.herdr.hidden
 	d.herdr.mu.Unlock()
 	want := map[string]herdrRow{}
-	for sock, snap := range snaps {
+	add := func(sock string, snap herdr.Snapshot, machine string, screens map[string]string) {
 		labels := map[string]string{}
 		for _, w := range snap.Workspaces {
 			labels[w.ID] = w.Label
@@ -114,8 +135,14 @@ func (d *Daemon) syncHerdr(snaps map[string]herdr.Snapshot) {
 			if h, ok := hidden[id]; ok && h >= a.StateChangeSeq {
 				continue
 			}
-			want[id] = herdrRow{sock, a, labels[a.WorkspaceID]}
+			want[id] = herdrRow{socket: sock, a: a, label: labels[a.WorkspaceID], machine: machine, screen: screens[a.PaneID]}
 		}
+	}
+	for sock, snap := range snaps {
+		add(sock, snap, "", nil)
+	}
+	for sock, r := range remote {
+		add(sock, r.snap, r.label, r.screens)
 	}
 	for _, e := range d.Store.Entries() {
 		if e.HerdrPane != "" {
@@ -134,14 +161,18 @@ func (d *Daemon) syncHerdr(snaps map[string]herdr.Snapshot) {
 		}
 		cur, _ := d.Store.Get(id)
 		session := claude.Live{}
-		if cur.A.Tool == "claude" {
+		if cur.A.Tool == "claude" && r.machine == "" { // a herdr machine's transcript is on that machine
 			session = d.herdrSession(r)
 		}
 		// A new question: its options are on the agent's screen. Read it
-		// outside the store's lock.
+		// outside the store's lock (a herdr machine's came with its read).
 		var screen string
 		if r.a.Status == "blocked" && cur.HerdrTurn != r.a.StateChangeSeq {
-			screen, _ = d.herdrClient(r.socket).Screen(r.a.PaneID)
+			if r.machine != "" {
+				screen = r.screen
+			} else {
+				screen, _ = d.herdrClient(r.socket).Screen(r.a.PaneID)
+			}
 		}
 		// The transcript too, as it will be once the session is set below.
 		path, tail := cur.Transcript, cur.TranscriptTail
@@ -188,14 +219,21 @@ func herdrTool(agent string) string {
 	return strings.ToLower(agent)
 }
 
+// herdrTitle is the agent's title: its name in herdr, else its workspace's
+// label, else its folder; with the herdr machine's label after it, for an
+// agent on a herdr machine ("review · Build machine").
 func herdrTitle(r herdrRow) string {
+	t := filepath.Base(r.a.Dir())
 	switch {
 	case r.a.Name != "":
-		return r.a.Name
+		t = r.a.Name
 	case r.label != "":
-		return r.label
+		t = r.label
 	}
-	return filepath.Base(r.a.Dir())
+	if r.machine != "" {
+		t += " · " + r.machine
+	}
+	return t
 }
 
 // ---- actions --------------------------------------------------------------
@@ -203,6 +241,11 @@ func herdrTitle(r herdrRow) string {
 // herdrRaise brings up the terminal tab herdr runs in, once herdr shows the
 // agent's pane.
 func (d *Daemon) herdrRaise(e sessions.Entry) error {
+	if _, ok := herdr.MachineOf(e.HerdrSocket); ok {
+		// It runs on another machine: herdr shows it there; no tab here to raise.
+		log.Printf("focus %s (herdr machine %s): shown in herdr there", e.A.ID, d.herdrMachineLabel(e.HerdrSocket))
+		return nil
+	}
 	ttys := herdr.ClientTTYs(herdr.SessionName(e.HerdrSocket))
 	if len(ttys) == 0 {
 		return errors.New("herdr isn't open in a terminal: run herdr to see it")
@@ -221,7 +264,12 @@ func (d *Daemon) herdrRaise(e sessions.Entry) error {
 // herdrHide keeps a herdr agent off the board until its state changes.
 func (d *Daemon) herdrHide(e sessions.Entry) {
 	seq := int64(1 << 62)
-	if snap, err := d.herdrClient(e.HerdrSocket).Read(); err == nil {
+	if _, ok := herdr.MachineOf(e.HerdrSocket); ok {
+		// A herdr machine: its last read, not another SSH round trip.
+		if a, ok := d.herdrRemoteAgent(e.HerdrSocket, e.HerdrPane); ok {
+			seq = a.StateChangeSeq
+		}
+	} else if snap, err := d.herdrClient(e.HerdrSocket).Read(); err == nil {
 		for _, a := range snap.Agents {
 			if a.PaneID == e.HerdrPane {
 				seq = a.StateChangeSeq

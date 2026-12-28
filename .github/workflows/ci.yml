@@ -39,11 +39,6 @@ jobs:
         working-directory: backend
         run: |
           for t in darwin/arm64 darwin/amd64 linux/amd64 linux/arm64 windows/amd64 windows/arm64; do
-            # Windows joins once the backend has its service package (internal/infrastructure/service).
-            if [ "${t%/*}" = windows ] && [ ! -d internal/infrastructure/service ]; then
-              echo "::warning::$t skipped: the backend doesn't build for Windows yet"
-              continue
-            fi
             GOOS=${t%/*} GOARCH=${t#*/} CGO_ENABLED=0 go build -o /dev/null ./cmd/agentctl
           done
 
@@ -90,13 +85,7 @@ jobs:
         with:
           go-version-file: backend/go.mod
           cache: false
-      - name: does the backend build for Windows yet?
-        id: ready
-        run: |
-          if [ -d backend/internal/infrastructure/service ]; then echo "ok=true" >> "$GITHUB_OUTPUT"
-          else echo "::warning::no backend/internal/infrastructure/service yet: Windows checks skipped"; fi
       - name: build and vet
-        if: steps.ready.outputs.ok == 'true'
         working-directory: backend
         run: |
           go build ./...
@@ -107,18 +96,15 @@ jobs:
       # These pass on Windows already, so they must keep passing: the layer
       # rules, the golden tests and the web API / Deck Link parity tests.
       - name: test (required)
-        if: steps.ready.outputs.ok == 'true'
         working-directory: backend
         run: |
           go test ./internal/archtest ./internal/golden
           go test ./internal/infrastructure/decklink -run 'Parity|TestPairingAndWifiDocumented|TestLimitsMatchOptions'
       - name: test
-        if: steps.ready.outputs.ok == 'true'
         continue-on-error: true
         working-directory: backend
         run: go test ./...
       - name: installer (unsigned), silent install and uninstall
-        if: steps.ready.outputs.ok == 'true'
         shell: pwsh
         run: |
           $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"

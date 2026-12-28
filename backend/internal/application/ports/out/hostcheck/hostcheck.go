@@ -53,6 +53,18 @@ type Host struct {
 	// since, it left again, or the service couldn't be asked). A fact,
 	// not a problem: nil: not asked.
 	Removed func() string
+	// HerdrMachines: the machines saved in herdr that the service reads
+	// ("herdrMachines" in config.json), and how its last read of each went
+	// (none: off, or the service couldn't be asked). nil: not asked.
+	HerdrMachines func() []HerdrMachine
+}
+
+// HerdrMachine is a machine saved in herdr, as the service last read it.
+type HerdrMachine struct {
+	Label     string
+	Reachable bool
+	Checked   bool // read at least once
+	Error     string
 }
 
 // Problem is something the service says is wrong, and how to fix it.

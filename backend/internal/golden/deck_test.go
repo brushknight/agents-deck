@@ -302,7 +302,7 @@ func newDeck(t *testing.T, fromFile bool) *deck {
 	tl := traffic.New(time.Now)
 	d.ctl = &fakeCtl{st: st}
 	d.srv = &server.Server{Store: st, Deck: view, Ctl: d.ctl, Static: fstest.MapFS{"settings.html": {Data: []byte("deck")}},
-		WebSession: "golden-session", LocalAddr: "127.0.0.1:7340", Hats: &hats.Book{Path: filepath.Join(dir, "config.json")},
+		WebSessions: httpserver.SessionsWith("golden-session", "golden-key"), LocalAddr: "127.0.0.1:7340", Hats: &hats.Book{Path: filepath.Join(dir, "config.json")},
 		Pets: d.ctl, Devices: reg, CA: ca, Audit: &devices.Audit{Path: filepath.Join(dir, "audit.log")}, Tokens: toks,
 		Queue: q, Projects: &fakeProjects{}, Traffic: tl, Links: lb, Positions: pos, AgentCalls: httpserver.AgentCalls}
 	pulses, stop := notifier.Subscribe(d.srv.Notifier(), notifier.Traffic)
@@ -331,7 +331,7 @@ func (d *deck) serveDevice(name string, r *http.Request) *httptest.ResponseRecor
 // web runs one request on the loopback dashboard with its session cookie
 // and the same origin, as the page does.
 func (d *deck) web(method, path, body string) *httptest.ResponseRecorder {
-	return d.webWith(method, path, body, map[string]string{"Cookie": "agentsterm_session=golden-session", "Origin": "http://127.0.0.1:7340"})
+	return d.webWith(method, path, body, map[string]string{"Cookie": "agentsterm_session_7340=golden-session", "X-Deck-Key": "golden-key", "Origin": "http://127.0.0.1:7340"})
 }
 
 func (d *deck) webWith(method, path, body string, hdr map[string]string) *httptest.ResponseRecorder {

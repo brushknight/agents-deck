@@ -100,26 +100,37 @@ func (m *Manager) ServeJoin(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, "bad json")
 		return
 	}
-	by := ""
+	// Until the code or token checks out, nothing the caller sent is
+	// trusted: its tries are limited by address, and what fails is audited
+	// by address, counted, without its name (joinguard.go).
+	src, ok := m.joinTry(joinSource(r))
+	if !ok {
+		m.joinRefused(src)
+		w.Header().Set("Retry-After", m.joinWait(src))
+		writeErr(w, http.StatusTooManyRequests, "too many joins from this address that didn't work: wait a minute and try again with a new code (agentctl machines invite)")
+		return
+	}
+	by, origin := "", ""
 	if req.hasToken() && m.isDisputed(req.Name) {
-		m.audit(req.Name, "join", http.StatusConflict, "refused: "+errDisputed.Error())
+		m.joinFailed(src)
 		writeErr(w, http.StatusConflict, errDisputed.Error())
 		return
 	}
 	if req.hasToken() {
 		var err error
-		if by, err = m.redeemToken(req); err != nil {
+		if by, origin, err = m.redeemToken(req); err != nil {
 			time.Sleep(300 * time.Millisecond) // slow down guessing
-			m.audit(req.Name, "join", http.StatusUnauthorized, "introduction token refused: "+err.Error())
+			m.joinFailed(src)
 			writeErr(w, http.StatusUnauthorized, err.Error())
 			return
 		}
 	} else if !m.redeem(req.Code) {
 		time.Sleep(300 * time.Millisecond) // slow down guessing
-		m.audit(req.Name, "join", http.StatusUnauthorized, "code expired, used or wrong")
+		m.joinFailed(src)
 		writeErr(w, http.StatusUnauthorized, "the join code expired, was used already or is wrong: run `agentctl machines invite` again")
 		return
 	}
+	m.joinWent(src)
 	if err := devices.ValidName(req.Name); errors.Is(err, devices.ErrReservedName) {
 		writeErr(w, http.StatusBadRequest, fmt.Sprintf("machine name %q is kept for the deck itself: set another machineName in config.json (its projects' folders, links and map tiles move to the new name at the restart), restart and join again", req.Name))
 		return
@@ -147,11 +158,28 @@ func (m *Manager) ServeJoin(w http.ResponseWriter, r *http.Request) {
 	// introduction brought) has replaced meanwhile.
 	m.removing.Lock()
 	defer m.removing.Unlock()
+	if by != "" && m.isHeld(req.Name) {
+		// Held since the machine that introduced it was removed (held.go):
+		// another introduction doesn't let it back, a confirm here does.
+		m.audit(req.Name, "join", http.StatusConflict, "refused: held here until an admin confirms it")
+		writeErr(w, http.StatusConflict, fmt.Sprintf("%q is held on %s since the machine that introduced it was removed: an admin there lets it back (agentctl machines confirm %s), or a new join code does", req.Name, m.Name, req.Name))
+		return
+	}
+	if by == "" {
+		m.releaseForCode(req.Name) // a person here made the code
+	}
 	if by != "" && m.isRemoved(req.Name) {
 		// Removed since it was introduced: a token doesn't bring it back
 		// (removal.go); only a fresh join with a code does.
 		m.audit(req.Name, "join", http.StatusConflict, "refused: removed from the workspace since it was introduced")
 		writeErr(w, http.StatusConflict, fmt.Sprintf("%q was removed from the workspace: only a new join code brings it back", req.Name))
+		return
+	}
+	if origin != "" && m.isRemoved(origin) {
+		// The member that first brought it in was removed since the token
+		// was given: it would be held at once (held.go), so it isn't taken.
+		m.audit(req.Name, "join", http.StatusConflict, "refused: "+origin+", which first brought it in, was removed from the workspace")
+		writeErr(w, http.StatusConflict, fmt.Sprintf("%s, which first brought %q in, was removed from the workspace: only a new join code brings it in", origin, req.Name))
 		return
 	}
 	if by == "" {
@@ -201,7 +229,7 @@ func (m *Manager) ServeJoin(w http.ResponseWriter, r *http.Request) {
 	m.pending[req.Name] = pendingKey{keyPEM: keyPEM, expires: m.clock().Add(JoinCodeTTL), by: by}
 	m.mu.Unlock()
 	if err := m.put(Machine{Name: req.Name, Address: net.JoinHostPort(host, port), CA: req.CA,
-		CAFingerprint: pki.Fingerprint(theirCA.Raw), Key: string(keyPEM), Joined: m.clock().UTC(), IntroducedBy: by}); err != nil {
+		CAFingerprint: pki.Fingerprint(theirCA.Raw), Key: string(keyPEM), Joined: m.clock().UTC(), IntroducedBy: by, Origin: origin}); err != nil {
 		// Not joined: the device goes again, so a try later isn't refused
 		// for a name already taken.
 		_ = m.Devices.Remove(req.Name)
@@ -470,7 +498,7 @@ func (m *Manager) Join(ctx context.Context, address, code string) (Machine, erro
 	}
 	x, err := m.joinWith(ctx, addr, ca.Name, theirCA, ca.CA, joinRequest{
 		Code: secret, Name: m.Name, CSR: string(csrPEM), CA: string(m.CA.PEM), Port: m.DevicePort,
-	}, keyPEM, nil, "")
+	}, keyPEM, nil, "", "")
 	if err != nil {
 		return Machine{}, err
 	}
@@ -487,7 +515,7 @@ func (m *Manager) Join(ctx context.Context, address, code string) (Machine, erro
 // introducedBy is who introduced that machine (a join with a token; "": a
 // code). Such a join that doesn't finish keeps its token here: the next try
 // sends the same request again (introduce.go).
-func (m *Manager) joinWith(ctx context.Context, addr, name string, theirCA *x509.Certificate, theirCAPEM string, req joinRequest, keyPEM []byte, announced []string, introducedBy string) (Machine, error) {
+func (m *Manager) joinWith(ctx context.Context, addr, name string, theirCA *x509.Certificate, theirCAPEM string, req joinRequest, keyPEM []byte, announced []string, introducedBy, origin string) (Machine, error) {
 	base := "https://" + addr
 
 	// 2. Join with the code or token.
@@ -508,7 +536,7 @@ func (m *Manager) joinWith(ctx context.Context, addr, name string, theirCA *x509
 		return Machine{}, err
 	}
 	x := Machine{Name: ans.Name, Address: addr, CA: theirCAPEM, CAFingerprint: pki.Fingerprint(theirCA.Raw),
-		Cert: ans.Cert, Key: string(keyPEM), Joined: m.clock().UTC(), Announced: cleanAddresses(announced), IntroducedBy: introducedBy}
+		Cert: ans.Cert, Key: string(keyPEM), Joined: m.clock().UTC(), Announced: cleanAddresses(announced), IntroducedBy: introducedBy, Origin: origin}
 	if err := m.put(x); err != nil {
 		_ = m.Devices.Remove(ans.Name) // not joined: a try later isn't refused for the name
 		return Machine{}, err
@@ -541,6 +569,9 @@ func (m *Manager) joinWith(ctx context.Context, addr, name string, theirCA *x509
 // not its host name, which may differ from the address used), and this
 // machine shows the certificate it holds there.
 func (m *Manager) Client(x Machine) (*http.Client, error) {
+	if x.Held != nil {
+		return nil, fmt.Errorf("%s is %w; agentctl machines confirm %s lets it back", x.Name, errHeld, x.Name)
+	}
 	theirCA, err := parseCert([]byte(x.CA))
 	if err != nil {
 		return nil, err
@@ -559,6 +590,9 @@ func (m *Manager) Client(x Machine) (*http.Client, error) {
 // StreamClient is the client for attach streams to x: as Client, on
 // HTTP/2, with pings.
 func (m *Manager) StreamClient(x Machine) (*http.Client, error) {
+	if x.Held != nil {
+		return nil, fmt.Errorf("%s is %w; agentctl machines confirm %s lets it back", x.Name, errHeld, x.Name)
+	}
 	theirCA, err := parseCert([]byte(x.CA))
 	if err != nil {
 		return nil, err

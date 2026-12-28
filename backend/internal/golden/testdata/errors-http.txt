@@ -7,8 +7,12 @@ net:desk-panel  POST /v1/agents/k3f9a2/dismiss  -> 403 {"error":"desk-panel may 
 net:desk-panel  GET /v1/live  -> 403 {"error":"desk-panel may act, this needs admin: agentctl devices scope desk-panel admin"}
 web-raw         GET /v1/state [Host: 192.0.2.10:7340] -> 421 {"error":"bad host"}
 web-raw         GET /v1/state  -> 401 {"error":"unauthorized"}
-web-raw         POST /v1/agents/k3f9a2/focus [Cookie: agentsterm_session=golden-session] -> 403 {"error":"bad origin"}
-web-raw         GET /login?code=wrong  -> 401 {"error":"login link expired — run `agentctl web` again"}
+web-raw         POST /v1/agents/k3f9a2/focus [Cookie: agentsterm_session_7340=golden-session] [X-Deck-Key: golden-key] -> 403 {"error":"bad origin"}
+web-raw         GET /v1/state [Cookie: agentsterm_session_7340=golden-session] -> 401 {"error":"unauthorized"}
+web-raw         GET /v1/state [Cookie: agentsterm_session_7340=golden-session] [Origin: http://127.0.0.1:3000] [X-Deck-Key: golden-key] -> 403 {"error":"bad origin"}
+web-raw         POST /session {"code": "wrong", "next": "//evil.example/x"} [Origin: http://127.0.0.1:7340] -> 401 {"error":"login link expired: run `agentctl web` again","next":"/"}
+web-raw         POST /session {"code": "wrong"} -> 403 {"error":"bad origin"}
+web-raw         POST /session/end-all [Cookie: agentsterm_session_7340=golden-session] [Origin: http://127.0.0.1:7340] -> 401 {"error":"unauthorized"}
 web             GET /admin/v1/settings  -> 404 {"error":"this service has no management API"}
 web-raw         GET /mcp  -> 405 {"error":"the MCP endpoint takes POST only (no server-sent stream)"}
 web-raw         POST /mcp {"jsonrpc": "2.0", "id": 1, "method": "ping"} [Origin: http://192.0.2.10] -> 403 {"error":"bad origin"}

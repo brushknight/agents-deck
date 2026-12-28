@@ -43,6 +43,9 @@ func WorkspaceProblemsOf(f deckfacts.WorkspaceFacts) []WorkspaceProblem {
 	for _, p := range f.Peers {
 		them := p.Machine
 		switch {
+		case p.HeldBecause != "":
+			add(them+" is cut off here since "+when(p.HeldSince, now)+": "+p.HeldBecause+" introduced it and was removed, so "+them+" may be "+p.HeldBecause+"'s own way back in",
+				"if "+them+" is yours, let it back: agentctl machines confirm "+them+"; if not, take it out: agentctl machines remove "+them)
 		case p.HalfJoined:
 			add(them+"'s join didn't finish (started "+when(p.Joined, now)+"): the two machines can't reach each other",
 				"take it out here (agentctl machines remove "+them+"), then join again: agentctl machines invite here, and agentctl machines join on "+them)

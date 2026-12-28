@@ -114,6 +114,7 @@ Everything else
                                  simulated Claudes working in real projects under DIR (for demos)
   agentctl sim stop              remove all simulated agents
   agentctl web                   open the dashboard in the browser
+  agentctl web --end-sessions    log every browser out of the dashboard
   agentctl pair <name> [--scope view|act|admin] [--bundle FILE]
                                  pair a device: a one-time code it trades for its own certificate,
                                  or (--bundle) a key and certificate to copy to it over SSH
@@ -1067,6 +1068,17 @@ func remove(args []string) error {
 }
 
 func openWeb(args []string) error {
+	fs := flag.NewFlagSet("web", flag.ExitOnError)
+	end := fs.Bool("end-sessions", false, "log every browser out of the dashboard instead of opening it")
+	_ = fs.Parse(args)
+	if *end {
+		var res struct{ Ended int }
+		if err := call("POST", "/local/web-sessions/end", nil, &res); err != nil {
+			return err
+		}
+		fmt.Printf("ended %d dashboard session(s): each browser logs in again with agentctl web\n", res.Ended)
+		return nil
+	}
 	cfg := loadConfig()
 	var res struct{ Code string }
 	if err := call("POST", "/local/login-code", nil, &res); err != nil {

@@ -3,6 +3,12 @@
 // that isn't JSON is dropped. A stream the browser gave up on opens again
 // after 3 seconds.
 //
+// The browser opens an EventSource without the page's headers, so a stream
+// can't carry the page key. It carries a one-time ticket instead, asked for
+// with the key just before (POST /session/ticket). The browser's own retry
+// sends the spent ticket again and is refused, which closes the stream:
+// the 3 seconds' reopening then asks for a new one.
+//
 //   deckEvents   /v1/events: state (the whole deck, on every change),
 //                traffic (one message between agents), map (links or
 //                positions changed), machines (a machine of the workspace
@@ -10,14 +16,23 @@
 //   adminEvents  /admin/v1/events: system, telegram (a chat asked, was
 //                approved or denied: no data), job (a job's progress)
 
+import { api } from './client.js';
+
 // stream: one EventSource and its subscribers. kinds maps each event to
 // 'json' (parsed) or 'signal' (called with nothing).
 function stream(path, kinds) {
   const subs = new Map(Object.keys(kinds).map((k) => [k, []]));
   let es = null;
-  function open() {
+  async function open() {
     if (es) es.close();
-    es = new EventSource(path);
+    let pass;
+    try {
+      pass = (await api('POST', '/session/ticket')).ticket;
+    } catch (e) {
+      if (e.status !== 401) setTimeout(open, 3000); // the session ended: the page says so, nothing to retry
+      return;
+    }
+    es = new EventSource(`${path}?ticket=${encodeURIComponent(pass)}`);
     for (const [name, kind] of Object.entries(kinds)) {
       es.addEventListener(name, (e) => {
         let data;

@@ -5,7 +5,7 @@ One Go daemon (`agentctl serve`) owns all agent state. Clients:
 | client | transport | auth |
 |---|---|---|
 | desk panel (Flutter, 720×720), later a phone app | HTTPS on the network, `:7341`, **TLS 1.3 only** | a **client certificate per device**, signed by the deck's CA; scope view, act or admin |
-| web UI (served by the daemon) | HTTP on `127.0.0.1:7340` only | HttpOnly SameSite=Strict cookie set by a one-time login URL from `agentctl web` |
+| web UI (served by the daemon) | HTTP on `127.0.0.1:7340` only | a session per login, started by a one-time login URL from `agentctl web`: an HttpOnly SameSite=Strict cookie plus a page key only the dashboard's own pages can read ([The dashboard's session](#the-dashboards-session)) |
 | menu bar app, Claude Code hooks, `agentctl` CLI | unix socket `~/.local/share/agents-terminal/agentd.sock` (0600); on Windows `%LOCALAPPDATA%\agents-deck\agentd.sock` (Windows 10 1803 and later have unix sockets) | filesystem permissions: your user (on Windows, the folder under your profile is private to you). When that path is too long for a socket (over 100 bytes), it goes in a folder only you can use: `$TMPDIR` on macOS, `$XDG_RUNTIME_DIR` or a 0700 `agents-deck-<uid>` folder in the temp folder on Linux; never in a shared `/tmp`. With no such folder, or a socket folder that others can write to, the service doesn't start and says why. Since the service may have started with another environment than your shell (`$XDG_RUNTIME_DIR` is set by a login session, not by `su`, cron or ssh without one), `agentctl` looks in each of those folders, and `/run/user/<uid>`, before it says the service isn't running; it takes only a socket of yours there |
 | MCP clients (an orchestrating agent such as Claude Code), [mcp.md](mcp.md) | `POST /mcp` on `127.0.0.1:7340` (Streamable HTTP), or `agentctl mcp` (stdio) through the unix socket (`POST /local/mcp`) | an **MCP token** (`Authorization: Bearer adk_…`) on both: made in Settings, MCP, kept only as a SHA-256 hash; scope view, act or admin |
 | ESP32 boards (Deck Link) | USB serial, see [link/protocol.md](link/protocol.md) | approved once per board (at once when plugged into a registered USB port, unless turned off); scope view, act or admin |
@@ -22,8 +22,58 @@ The MCP endpoint is served only on the loopback dashboard (`POST /mcp`) and the 
 through the same scope check and audit log as a paired device, as `mcp:<token name>` ([mcp.md](mcp.md)).
 The management API (`/admin/v1`, [below](#management-api-adminv1)) is served only on the unix socket and the
 loopback dashboard, never on the network.
-The loopback listener rejects any `Host` other than `127.0.0.1:7340`/`localhost:7340` and any
-mutating request whose `Origin` is not that host.
+The loopback listener rejects any `Host` other than `127.0.0.1:7340`/`localhost:7340`, any
+mutating request whose `Origin` is not that host, and any read that names another `Origin`.
+
+### The dashboard's session
+
+A browser sends a cookie for `127.0.0.1` to every port of `127.0.0.1`, whatever its name or flags. So
+another program listening on this computer (a dev server, a container's forwarded port) sees the
+dashboard's cookie as soon as the browser opens a page of it, and could send it back with any `Host`
+and `Origin` it likes. The cookie alone therefore opens nothing. A session has two halves, made by
+one login:
+
+- **the cookie**, `agentsterm_session_<port>` (`agentsterm_session_7340`): `HttpOnly`,
+  `SameSite=Strict`, `Path=/`, no `Domain`. The port in the name keeps two decks on one computer
+  apart. It isn't a `__Host-` cookie: those must be `Secure`, which Safari (and so the macOS app's
+  Settings window) doesn't keep from plain HTTP, and the prefix doesn't separate ports either.
+- **the page key**, which the login page keeps in `localStorage` and the dashboard's scripts send in
+  the `X-Deck-Key` header with every `/v1` and `/admin/v1` request. `localStorage` belongs to one
+  origin, port included, so no other port's page or server ever gets it.
+
+Another port can't read the cookie's value out of a page, but it can set a cookie of the same name
+for `127.0.0.1`, with a longer `Path` so that the browser sends it first. Such a cookie opens nothing
+and locks nobody out: the service looks at every cookie of that name a request carries and takes the
+one that opens a live session.
+
+Both are random (256 bits each), and the service keeps only their SHA-256 hashes, in
+`web-sessions.json` in the data folder (0600), so a restart doesn't log you out. A file that can't
+be read ends every session.
+
+| Method | Path | Body | What it does |
+|---|---|---|---|
+| GET | `/login?code=&next=` | – | the login page. It sets nothing itself: its script sends the code on |
+| POST | `/session` | `{"code", "next"}` | a login: trades the one-time code (60 seconds, `POST /local/login-code` on the unix socket) for a new session. The cookie is in the answer's headers, the rest in its body: `{"key", "next"}`, `next` always a path on the dashboard. The session the browser had before ends. `401` with `{"error", "next"}` for a code that is used, old or wrong |
+| POST | `/session/ticket` | – | `{"ticket"}`: a one-time pass, good for 30 seconds, for one `GET` of this session without the header. The event streams use it (`/v1/events?ticket=` and `/admin/v1/events?ticket=`, these two paths only), as a browser opens an `EventSource` without the page's headers |
+| POST | `/session/logout` | – | ends this session and takes the cookie away; `204` |
+| POST | `/session/end-all` | – | ends every session, this one too; `{"ended": n}` |
+
+These routes are the dashboard's own: they aren't part of `/v1`, and no other listener has them. Each
+is a `POST` from the dashboard's own `Origin`; all but the login need the session (cookie and key).
+`agentctl web --end-sessions` ends every session from a terminal (`POST /local/web-sessions/end` on
+the unix socket, `{"ended": n}`).
+
+**How long a session lasts.** It ends 7 days after its last request, and 30 days after its login
+whatever its use. Each request moves the 7 days on; the cookie is sent again once a day so it lasts
+as long. Each login is a session of its own, with new values (`agentctl web` and the app's Settings window
+make one each time they open), and it takes the place of the one that browser had. At most 20 are
+kept: one more ends the one used longest ago. The one
+secret that every browser shared in earlier versions (`web-session` in the data folder) is deleted
+at start and opens nothing.
+
+**What this doesn't cover.** A program that runs as you can read the unix socket and ask for a login
+code; it doesn't need the browser's session. The session keeps out other users' programs, containers
+and pages of other local servers, which can listen on `127.0.0.1` but can't read your files.
 Every answer on the unix socket carries the service's version in an `Agents-Deck-Version` header.
 `agentctl` compares it with its own and, once per command, says on stderr when they differ and which
 side to update (not for `hook`, `statusline`, `mcp` and completion, which other programs run).
@@ -784,9 +834,18 @@ smaller token (`"action": "mcp restart_agent"`; `start_agent` as its route, `"PO
 caller's other lines: `mcp:<name>/<agent id>` for a token bound to an agent. Each of `device`, `action`
 and `detail` keeps at most 512 bytes; a longer one (a path a caller made up) is cut and ends with
 `[cut: <length> bytes]`, so a line stays a few KB at most, even after escaping. A request without a
-device certificate names no caller and writes no line, with one exception: a machine join with an
-expired, used or wrong code (`POST /node/v1/join`) writes `"action": "join"`, `"status": 401`, under the
-name the caller sent.
+device certificate names no caller and writes no line, with one exception: machine joins that don't
+go through (`POST /node/v1/join` with an expired, used or wrong code or token) are written under the
+source they came from (an IPv4 address, or an IPv6 /64), at most one line per source per minute, with a
+count and never with what the caller sent: `{"device": "192.0.2.9", "action": "join", "status": 401,
+"detail": "3 joins with a code or token that didn't work (…), 0 refused for too many tries, since the
+last line"}`. Counts after a source's last line come with its next one. At most 20 such lines are
+written a minute in all; past that, the rest are added up into one line under `"other addresses"`
+("M failed joins and R refused …, from K other sources"), written with the first one after that
+minute.
+
+`audit.log` has a cap of 8 MB: the line that reaches it moves the file to `audit.log.1` (replacing the
+one there), and the next line starts a new `audit.log`. So the audit log takes at most about 16 MB.
 
 ### Machines (multi-node)
 
@@ -803,7 +862,11 @@ on `127.0.0.1`, and `/admin/v1` and MCP are never on the network.
    the listener's certificate is signed by it; a mismatch stops before the secret is sent;
 2. sends `POST /node/v1/join {"code", "name", "csr", "ca", "port"}` (no certificate, pinned to that
    CA): the member signs the new machine's certificate request, adds it as a node and answers
-   `{"name", "cert", "csr"}`;
+   `{"name", "cert", "csr"}`. Joins that don't go through are limited per source (an IPv4 address,
+   or an IPv6 /64, since a host can use any address in its /64): 10 a minute, those under way
+   included, after which the source gets `429` (with `Retry-After`) at once until its minute is up; a
+   join that goes through doesn't count. At most 4,096 sources are kept: when all are inside their
+   minute, new sources share one entry with 10 tries of its own, and no kept source loses its count;
 3. signs the member's request with its own CA and adds the member as a node;
 4. hands it that certificate: `POST /node/v1/join/finish {"cert"}`, now with its own certificate.
 
@@ -849,7 +912,8 @@ joins with a code from B, and A is another member:
 
 1. B and N join as above.
 2. B sends A an introduction: a call in B's outbox for A, `{"method": "POST", "path":
-   "/node/v1/introduce", "body": {"member"}}`, where `member` is N's member record signed by B. It waits
+   "/node/v1/introduce", "body": {"member", "origin", "originProof"}}`, where `member` is N's member
+   record signed by B (`origin`: see "Who first brought a machine in" below). It waits
    while A is out of reach and survives a restart, like any outbox call. Unlike other calls it may run
    on A more than once: an introduction sent again (a dropped answer, a stop) is run again and gets a
    new token, and A doesn't keep its answer in `outbox-seen/`. `agentctl machines waiting` lists it.
@@ -859,8 +923,8 @@ joins with a code from B, and A is another member:
    most 4 kept per machine, and 128 in all, the oldest going first). When A is linked with N already it answers `{"already": true}`; a name A
    has with another CA, or for another kind of device, gets `409` and nothing is kept.
 4. B passes the token to N: a call in B's outbox for N, `{"path": "/node/v1/introduced", "body":
-   {"name", "ca", "addresses", "token", "expires"}}`, with A's CA as B pins it and every address B knows
-   for A. B takes the introduction out of its outbox only once this call is in it, so a stop in between
+   {"name", "ca", "addresses", "token", "expires", "origin", "originProof"}}`, with A's CA as B pins it
+   and every address B knows for A. B takes the introduction out of its outbox only once this call is in it, so a stop in between
    sends the introduction again. N keeps a token at most 7 days, whatever `expires` says, and a token it
    holds already only once.
 5. N joins A: `GET /node/v1/ca` and `POST /node/v1/join` on A, both pinned to A's CA (the listener
@@ -880,12 +944,29 @@ joins with a code from B, and A is another member:
 Only the machine that took a member in introduces it, never the new machine. That is how a deck behaves,
 not something another machine can check: any member with `admin` scope may introduce.
 
+**Who first brought a machine in.** Each machine keeps, per machine it is linked with, who introduced
+it there (`introducedBy` in `machines.json`). In step 6 that is A for every machine A passes N on to,
+and in step 4 it is B for every member N links with, though the machine may be in the workspace on
+another member's word. So both calls carry `origin`: the member that first brought the machine in, as
+the sender has it (its own `origin` for that machine, or else its `introducedBy`; nothing when the
+machine joined the sender with a code, or an admin there confirmed it). In step 2 it is about N, in
+step 4 about A. The receiver keeps it as `origin` next to `introducedBy`, and it decides which
+machines are held when a machine is removed (see "Removal and leaving").
+
+`originProof` is the sender's CA key's signature over its own name, the machine's name, the machine's
+CA fingerprint and the origin. The receiver checks it against the CA it pins for the sender, and
+refuses the call (`400`) when an origin comes without it. The machine the origin is about never
+handles it: in step 2 it goes from B to A, A keeps it with the token's hash, and N's join only
+presents the token, so N can't change or drop it. An origin that was removed from the workspace
+already gets `409`, and so does a join with a token given for such an introduction: the machine would
+be held the moment it joined. Tokens given or held with an origin go when that origin is removed.
+
 A token works
 once: until the join it started finishes, a retry must carry the same certificate request (the answer
 was lost). Once any join of that name finishes, with a code or a token, every token for the name is
 spent. After that, and for anything else (another name, another CA, another CA's proof, a made-up
-token), `POST /node/v1/join` answers `401`, with `"action": "join"`, `"status": 401` and `"introduction
-token refused: …"` in the audit log.
+token), `POST /node/v1/join` answers `401`, counted in the address's `"action": "join"` line in the
+audit log (see "Audit").
 
 A machine linked under a name keeps its place: a join of that name
 with another CA, with a token or a code, gets `409` before anything is signed (a token used so is
@@ -978,6 +1059,43 @@ record:
    left (it keeps their CA fingerprints in `left.json` until it joins again); else `404`. X checks the record as in step 2
    before it acts, and asks each member at most once every 5 minutes.
 
+**Machines a removed machine introduced are held.** Any member with `admin` scope may introduce a
+machine, and the machine it introduces joins every member with `admin` scope. So before it was removed,
+X may have introduced a second identity of its own (a CA it holds the key of), and kept its way in
+through it. Nothing can tell that one from a real machine X happened to bring in, so removal takes out
+nothing more, and doesn't leave it as it was either: when a member forgets X (step 1 or 2), every
+machine linked there with `introducedBy` X or `origin` X in its `machines.json` is held there. The
+origin is why this reaches every member: a machine X introduced to one member is passed on by that
+member to the others, which record that member as `introducedBy` and X as `origin` (see "Who first
+brought a machine in"). A held machine:
+
+- its device is revoked (its certificate stops working at once) and narrowed to `view`, so no check
+  that reads a machine's scope (whose removals, records and introductions are taken) counts it;
+- the member stops calling it, and its entry stays, with `"held": {"because": "X", "since", "scope",
+  "wasRevoked"}` (`scope`: what it had; `wasRevoked`: it was revoked there by hand before);
+- `POST /admin/v1/machines/remove` answers `"held"` with the machines X brought in, and GET
+  `/local/machines` (and `/admin/v1/machines`) carries `"held"` on each held machine's row. `agentctl
+  machines`, the Machines page and `agentctl doctor` (a `workspace` warning, also in
+  `workspaceProblems`) name it and who brought it in;
+- `agentctl machines confirm <name>` (`POST /local/machines/confirm {"name"}`, or
+  `/admin/v1/machines/confirm`) lets it back with `scope`, and clears `introducedBy` and `origin`: it
+  is linked there on that member's word from then on, and that member passes no origin on for it. A
+  join with a code made there does the same. A join with an introduction token is refused while it is
+  held (`409`). `agentctl machines remove` takes it out. A machine that was revoked there by hand
+  before it was held (`wasRevoked`) stays revoked: the confirm ends the hold, answers `"revoked":
+  true`, and `agentctl machines confirm` says that it is still cut off.
+
+A machine that joined a member with a code (no `introducedBy` there) is never held there: a person at
+that member made the code. Each member holds the machines X introduced to it, from the removal it
+takes anyway, so nothing new travels; a member that hears of the removal later holds them then. Holds
+are in the audit log (`"action": "hold"`, `"confirm"`).
+
+What a hold doesn't reach: a machine that a held machine brought in itself (with a code made on the
+held machine) has the held machine as its origin, not X. It is held when the held machine is removed,
+so removing a held machine you don't know, not leaving it held, is what closes that. Members record
+origins only from the version that has them: a machine whose introducer was removed before that isn't
+held afterwards, and a member on an older version passes no origin on.
+
 `agentctl machines leave` writes this machine's own removal, sends it to every machine it is linked
 with, and forgets them; the members pass it on with the list, so one out of reach hears it from the
 others. A machine that left answers members that still try to reach it with its own removal (step 5).
@@ -1004,7 +1122,7 @@ kind.
 | method | path | who | what |
 |---|---|---|---|
 | GET | `/node/v1/ca` | anyone | `{"name", "version", "ca"}`: the CA a join is checked against |
-| POST | `/node/v1/join` | anyone with a join code or an introduction token | see above; `401` for an expired, used or wrong code or token, or a token's proof that doesn't check |
+| POST | `/node/v1/join` | anyone with a join code or an introduction token | see above; `401` for an expired, used or wrong code or token, or a token's proof that doesn't check; `429` for a source (IPv4 address or IPv6 /64) with 10 such joins in the last minute |
 | POST | `/node/v1/join/finish` | the machine that just joined | `{"cert"}`: this machine's certificate there |
 | GET | `/node/v1/hello` | nodes | `{"name", "version", "fingerprint", "clock": {"wall", "logical", "node"}, "wall", "addresses", "started"}`: `clock` is the machine's hybrid logical clock, `wall` its wall clock (Unix milliseconds) (see "Clocks"); `addresses` where it listens for other machines, `"host:port"` each (see "Addresses"); all three absent from a machine on 0.8.0 or older; `started` when its service started (Unix milliseconds), so a restart shows, absent from older versions |
 | POST | `/node/v1/leave` | nodes | `{"why": "removed" \| "left"}`: the caller forgot this machine; it is forgotten here too (a removal of this machine comes on `/node/v1/members` first and starts its shared feed empty, see "Removal and leaving"; the leave doesn't empty it again) |
@@ -1607,7 +1725,7 @@ The calls the Settings page, the tray app and `agentctl` use to run this compute
 boards, USB ports and flashing, updates and diagnostics.
 
 **Where it is served.** On the unix socket, and on the loopback dashboard (`127.0.0.1:7340`) behind
-the same session cookie, `Host` check and `Origin` check as `/v1`. **Never on the network listener**:
+the same session (cookie and page key), `Host` check and `Origin` check as `/v1`. **Never on the network listener**:
 `:7341` answers 404 to every `/admin/` path, whatever the device's certificate or scope
 (`TestAdminNeverOnNetwork`). No board or phone can change settings, flash, update or read diagnostics.
 
@@ -1618,7 +1736,7 @@ admin package checks this table against its own routes (`TestDocsListEveryCall`)
 
 | method | admin path | body | result |
 |---|---|---|---|
-| GET | `/admin/v1/system` | – | `{"version", "platform", "install", "started", "boards": {"online", "total", "pending"}, "ports": {"new"}, "update": {"state", "version"}, "firmware_updates", "cpu", "configProblem", "tmuxProblem", "clockProblem", "feedProblem", "folderProblem", "workspaceProblems"}`: the tray app's status line. `workspaceProblems` is there while something keeps the machines of this workspace from seeing the same state, one `{"detail", "fix"}` each: a machine that refuses this machine's shared feed (with both versions, or its reason when they match) or pauses it for the clock, no feed key here, a join that didn't finish (a machine with no certificate here), a member not linked here an hour after the latest of its record, this machine joining the workspace, and this machine first seeing it unlinked (since the service started), or whose join failed (with the error); the fix names the port from `deviceAddr`, a name offered with two CAs (`agentctl machines resolve`), and a leave that didn't finish (machines still listed after this machine left). `agentctl doctor` prints each as a `workspace` line with its fix. `folderProblem` is there while some of this machine's project folders on the shared feed can't be used, so agents working there are in no project: one that isn't a full path, or no folder on this computer (moved, deleted, a drive not there). It names each project and folder (`"project folders left out of the project list, so agents there are in no project: shop: ~/dev/shop isn't a full path"`); `agentctl doctor` warns about it too, as "project folders". `feedProblem` is there while the shared feed (`feed.db`) can't be opened after this machine's projects, links and map went onto it: they are shown as they were and can't be changed; `agentctl doctor` warns about it too. `clockProblem` is there while another machine's clock is more than 30 seconds ahead of or behind this one's (`"attic's clock is 2 minutes ahead of this machine's: ..."`), or clock readings are more than 5 minutes ahead and not taken in, another machine's or this machine's own (see "Clocks" under Machines); `agentctl doctor` warns about it too. `tmuxProblem` is there once tmux, which runs the agents, hasn't answered the deck for 30 seconds or more (`"tmux not answering for 3 minutes: ..."`): meanwhile agents keep the status they last had and nothing is typed into them; `agentctl doctor` warns about it too. It goes away when tmux answers. `cpu` is the CPU guard, absent while it is off: `{"available", "why", "percent", "busy", "since", "limit", "limitFrom", "block", "until", "next", "by", "setAt", "scheduled", "for", "hold", "held", "released", "peak": {"percent", "at"}, "slowed", "slowedByYou"}`. `limit` is the limit in use now and `limitFrom` where it comes from: `limit` (the plain limit), `schedule` (a block of the schedule, named in `block`, `"Mon 09:00-18:00"`) or `override` (a limit picked by hand, by `by` at `setAt`); `until` is when it next changes by itself and `next` the limit then (both absent when it doesn't); `scheduled` while the schedule is on. `percent` is the whole computer's CPU over the last minute (100: every core busy); `busy` once the average over `for` is over `limit`, until the last minute's average is 10 points under it; `since` is when the CPU went over; `hold` while queued prompts are held (starting agents never is) (busy, Hold on, not released); `held` the queued prompts waiting for it; `released` after Send them now, until the computer is calm; `peak` the busiest minute today; `slowed` the ids of the agents in background mode (`[]` for none), `slowedByYou` those of them slowed with Slow it rather than by the guard. `available` is false, with `why`, where the CPU can't be read: the guard then never holds anything |
+| GET | `/admin/v1/system` | – | `{"version", "platform", "install", "started", "boards": {"online", "total", "pending"}, "ports": {"new"}, "update": {"state", "version"}, "firmware_updates", "cpu", "configProblem", "tmuxProblem", "clockProblem", "feedProblem", "folderProblem", "workspaceProblems", "herdrMachines"}`: the tray app's status line. `herdrMachines` is there while `"herdrMachines": true` is in `config.json`: one `{"label", "reachable", "checked", "error"}` per machine saved in herdr that the deck reads through `herdr --machine`, from its last read (`checked` false before the first; `error` the last read's, while `reachable` is false); `agentctl doctor` prints each as a `herdr machine` line. `workspaceProblems` is there while something keeps the machines of this workspace from seeing the same state, one `{"detail", "fix"}` each: a machine that refuses this machine's shared feed (with both versions, or its reason when they match) or pauses it for the clock, no feed key here, a join that didn't finish (a machine with no certificate here), a member not linked here an hour after the latest of its record, this machine joining the workspace, and this machine first seeing it unlinked (since the service started), or whose join failed (with the error); the fix names the port from `deviceAddr`, a name offered with two CAs (`agentctl machines resolve`), and a leave that didn't finish (machines still listed after this machine left). `agentctl doctor` prints each as a `workspace` line with its fix. `folderProblem` is there while some of this machine's project folders on the shared feed can't be used, so agents working there are in no project: one that isn't a full path, or no folder on this computer (moved, deleted, a drive not there). It names each project and folder (`"project folders left out of the project list, so agents there are in no project: shop: ~/dev/shop isn't a full path"`); `agentctl doctor` warns about it too, as "project folders". `feedProblem` is there while the shared feed (`feed.db`) can't be opened after this machine's projects, links and map went onto it: they are shown as they were and can't be changed; `agentctl doctor` warns about it too. `clockProblem` is there while another machine's clock is more than 30 seconds ahead of or behind this one's (`"attic's clock is 2 minutes ahead of this machine's: ..."`), or clock readings are more than 5 minutes ahead and not taken in, another machine's or this machine's own (see "Clocks" under Machines); `agentctl doctor` warns about it too. `tmuxProblem` is there once tmux, which runs the agents, hasn't answered the deck for 30 seconds or more (`"tmux not answering for 3 minutes: ..."`): meanwhile agents keep the status they last had and nothing is typed into them; `agentctl doctor` warns about it too. It goes away when tmux answers. `cpu` is the CPU guard, absent while it is off: `{"available", "why", "percent", "busy", "since", "limit", "limitFrom", "block", "until", "next", "by", "setAt", "scheduled", "for", "hold", "held", "released", "peak": {"percent", "at"}, "slowed", "slowedByYou"}`. `limit` is the limit in use now and `limitFrom` where it comes from: `limit` (the plain limit), `schedule` (a block of the schedule, named in `block`, `"Mon 09:00-18:00"`) or `override` (a limit picked by hand, by `by` at `setAt`); `until` is when it next changes by itself and `next` the limit then (both absent when it doesn't); `scheduled` while the schedule is on. `percent` is the whole computer's CPU over the last minute (100: every core busy); `busy` once the average over `for` is over `limit`, until the last minute's average is 10 points under it; `since` is when the CPU went over; `hold` while queued prompts are held (starting agents never is) (busy, Hold on, not released); `held` the queued prompts waiting for it; `released` after Send them now, until the computer is calm; `peak` the busiest minute today; `slowed` the ids of the agents in background mode (`[]` for none), `slowedByYou` those of them slowed with Slow it rather than by the guard. `available` is false, with `why`, where the CPU can't be read: the guard then never holds anything |
 | GET | `/admin/v1/settings` | – | every setting as one document: `startAtLogin` (`null` where there is none), `trayAtLogin` (Linux, when the tray app is installed), `notifications` (`off`, `attention`, `finished`), `sound`, `restore` (`ask`, `auto`), `updates` (`notify`, `auto`, `off`), `usageEverySession` (off by default: with it on, the deck's status line is in every Claude account's own `settings.json`, so sessions started outside the deck report their usage limits too; the status line it replaced is kept and still runs, and turning it off puts it back; a `settings.json` that changed can't be read is left alone and named in `message`), `pets` (Agent pets, on unless turned off), `stuckAfterMinutes` (an agent working or waiting with no status change for this long is `stuck`; default 30, 5 to 1440, or 0 for never), `countMessages` (count messages between Claude sessions as traffic; default true), `onAway` (`ask`, the default, or `nothing`: whether the screens ask what to do when another machine of the workspace is out of reach for a while; a workspace setting, kept on the shared feed for every machine, or in `config.json` on a deck without one), `startOn` (the machine new agents of a project start on when it has a folder there; `""`, the default, for the machine they are started from) and `startByTag` (`{"ios": "laptop"}`: the agents of projects with that tag start there), both workspace settings on the shared feed, naming machines of the workspace (see "Where new agents start"; `409` on a deck in no workspace, `400` for a machine it doesn't have or a bad tag, or a patch that would leave more than 50 tag rules, and then nothing in it is changed; a tag set to `""` or `null` in a patch goes), `startRules` (each of those rules as `{"rule", "tag", "machine", "by", "at", "stamp", "confirmed", "unknown"}`: `rule` its register, `startOn` or `startByTag/<tag>`; `tag` absent for `startOn`; `by` the machine its stamp names (the one that wrote it, as its seal proves; it never makes a rule trusted here), `at` when (Unix milliseconds), `stamp` the stamp itself; `confirmed` false for a rule this machine didn't write and nobody here confirmed, which never moves a start of a project with a folder here; `unknown` for a machine this machine doesn't know, with `note` saying so ("home-1 is not known to this machine: this rule never matches here"). `"dropStartRules": [{"rule", "stamp"}]` in a patch removes those rules, each only if it still has that stamp; the answer has `dropped` and `dropSkipped` (`[{"rule", "why"}]`). `"confirmStartRules": [{"rule", "stamp"}]` in a patch trusts those rules on this machine, each only if it still has that stamp; the answer has `confirmed` (the rules) and `skipped` (`[{"rule", "why"}]`)), `network`, `networkRunning`, `wifi.ssid`, `cli`, `cpuGuard` (`{"on", "limit", "for", "hold", "slow", "schedule", "override"}`, default `{"on": true, "limit": 80, "for": "2m", "hold": true, "slow": true, "schedule": {"on": false, "blocks": []}}`; `limit` 60 to 95, `for` `1m`, `2m` or `5m`; `slow`: while busy, the heaviest agent goes in background mode, macOS only; see `/admin/v1/cpu/slow/{id}`. `schedule.blocks` (at most 50) are `{"days": ["mon", …, "sun"], "from": "09:00", "to": "18:00", "limit": 60}`: other limits for parts of the week, on the computer's local clock, repeating every week; times on the half hour (`to` may be `"24:00"`), a `to` before `from` runs past midnight, limits 60 to 95 in fives, no two blocks covering the same time; `limit` is the limit for the rest of the week. `override` is `{"limit", "until", "by", "at"}`: a limit picked by hand, in use until `until`, then the schedule again; absent when there is none. The limit in use: an override not over yet, else the block covering now, else `limit`; looked at every minute) |
 | PATCH | `/admin/v1/settings` | any of those keys; `"wifi": {"ssid", "password", "send"}` or `{"forget": true}`; `cpuGuard` with only the keys that change | `{"settings", "message", "restartNeeded", "sent"}`. A new `cpuGuard` applies at once. With the schedule on, `cpuGuard.limit` alone is a limit picked by hand (an override by `Settings` until the schedule's next change); with `schedule` in the same patch it is the limit for the rest of the week. `"override": {"limit", "until", "by"}` picks one directly (`until` at most a week ahead; without it, the schedule's next change, or the plain limit while the schedule is off); `"override": null` is Back to schedule; turning the schedule off ends an override. A refused schedule answers `400` with what is wrong, naming the blocks that overlap. The Wi-Fi password goes to the OS secret store and to boards on USB or Bluetooth; it is never returned, logged or audited. Start at login registers or removes the service (and the Linux tray app's autostart entry) after answering, since that restarts or stops the service |
 | POST | `/admin/v1/restart` | – | `202`: restarts the service through what starts it at login |
@@ -1631,11 +1749,12 @@ admin package checks this table against its own routes (`TestDocsListEveryCall`)
 | POST | `/admin/v1/agents/restart-idle` | `{"dry"}` (optional) | `{"results": [{"id", "title", "result", "reason"}]}`: every idle agent that can restart is `restarting`, one at a time 3 s apart; the rest `skipped` or `failed` with why. One failing doesn't stop the others |
 | POST | `/admin/v1/accounts/{name}/color` | `{"color"}` | `204`; `409` on a demo deck, which never changes your accounts |
 | POST | `/admin/v1/accounts/{name}/default` | – | `204`: new agents start in this account, as `agentctl accounts default <name>` does; `404` for an account that isn't set up; `409` on a demo deck |
-| GET | `/admin/v1/machines` | – | the dashboard's Machines page: `{"enabled": true, "name", "color", "version", "fingerprint", "machines": [...], "members": [...], "seen": [...], "words": {"away"}}`, the same as `GET /local/machines` (`agentctl machines`): this machine's name, colour, version and CA fingerprint, and per machine its state as in `GET /v1/machines` with `address`, `joined`, `lastSeen`, `scope` and `caFingerprint` (the CA it is linked with here). `members` are the members of the workspace this machine isn't linked with yet, each `{"name", "state", "by", "addedBy", "caFingerprint"}` (`caFingerprint`: the CA in the record this machine holds for it; `state`: `joining` when this machine holds an introduction token for it, `expected` when it was introduced here and joins when it can, `member` when only another member's list has it). `seen` are decks heard on the LAN lately that aren't members, `{"name", "ca", "addresses", "at"}`. `removed` (only on a machine another one removed, until it joins a workspace again or leave runs on it) is who removed it and when, `{"by", "at"}`, from the removal record it took and checked; it is kept in `left.json`. A machine or member can carry notes: `returned` (each time the name, removed, came back with another CA on its introducer's word: `{"by", "caFingerprint", "wasCA", "at"}`), `conflicts` (records refused for naming another CA: `{"by", "caFingerprint", "at", "record"}`), `removedWith` (the CA it had here when its removal was taken) and `disputed` (since when the name was offered with two CAs, until an admin here resolves it); the newest five of each. `words.away` is what screens say for a machine that can't be reached ("out of reach"). Without a network listener: `{"enabled": false, "why"}` (`/local/machines` answers `501`). These machine routes are the same handlers as `/local/machines…`, on the unix socket and the dashboard only |
+| GET | `/admin/v1/machines` | – | the dashboard's Machines page: `{"enabled": true, "name", "color", "version", "fingerprint", "machines": [...], "members": [...], "seen": [...], "words": {"away"}}`, the same as `GET /local/machines` (`agentctl machines`): this machine's name, colour, version and CA fingerprint, and per machine its state as in `GET /v1/machines` with `address`, `joined`, `lastSeen`, `scope` and `caFingerprint` (the CA it is linked with here), and `held` (`{"because", "since", "scope"}`) on a machine cut off here since the machine that introduced it was removed. `members` are the members of the workspace this machine isn't linked with yet, each `{"name", "state", "by", "addedBy", "caFingerprint"}` (`caFingerprint`: the CA in the record this machine holds for it; `state`: `joining` when this machine holds an introduction token for it, `expected` when it was introduced here and joins when it can, `member` when only another member's list has it). `seen` are decks heard on the LAN lately that aren't members, `{"name", "ca", "addresses", "at"}`. `removed` (only on a machine another one removed, until it joins a workspace again or leave runs on it) is who removed it and when, `{"by", "at"}`, from the removal record it took and checked; it is kept in `left.json`. A machine or member can carry notes: `returned` (each time the name, removed, came back with another CA on its introducer's word: `{"by", "caFingerprint", "wasCA", "at"}`), `conflicts` (records refused for naming another CA: `{"by", "caFingerprint", "at", "record"}`), `removedWith` (the CA it had here when its removal was taken) and `disputed` (since when the name was offered with two CAs, until an admin here resolves it); the newest five of each. `words.away` is what screens say for a machine that can't be reached ("out of reach"). Without a network listener: `{"enabled": false, "why"}` (`/local/machines` answers `501`). These machine routes are the same handlers as `/local/machines…`, on the unix socket and the dashboard only |
 | POST | `/admin/v1/machines/check` | `{"address", "code"}` | `{"name", "fingerprint"}`: the first step of joining on its own, before Join: the machine at `address` sent a CA that matches the fingerprint in the code, and its listener answers with a server certificate of that CA that hasn't expired: the same checks as Join's first step. The code is not sent, so it stays good for Join. `502` with why, said from your side (`nothing answers at attic.lan:7341: is agents deck running there, and is port 7341 open?`, no machine of that name, it doesn't answer, something other than agents deck answers there, another machine made the code, its name can't join); `400` without both |
 | POST | `/admin/v1/machines/invite` | – | `{"name", "code", "expires", "port", "fingerprint", "addresses"}`: a one-time join code (`agentctl machines invite`); `addresses` is where other machines can reach this one (`host:port`, as said in every hello; empty when it doesn't know) |
 | POST | `/admin/v1/machines/join` | `{"address", "code"}` | `{"name", "address", "scope"}`: this machine joins the workspace of the machine at `address` (`agentctl machines join`); `502` with why |
-| POST | `/admin/v1/machines/remove` | `{"name"}` | `{"name", "told"}` (`agentctl machines remove`) |
+| POST | `/admin/v1/machines/remove` | `{"name"}` | `{"name", "told", "held"}` (`agentctl machines remove`); `held`: the machines it introduced here, cut off until confirmed (see "Removal and leaving") |
+| POST | `/admin/v1/machines/confirm` | `{"name"}` | `{"name", "revoked"}`: lets back a machine held since the machine that introduced it was removed (`agentctl machines confirm`); `revoked`: it was revoked here by hand before it was held, and stays so; `409` with why (not held, not listed) |
 | POST | `/admin/v1/machines/resolve` | `{"name", "ca"}` | `{"name", "ca"}`: a disputed name keeps the CA with that fingerprint and the other goes (`agentctl machines resolve`); `409` with why (not disputed, not listed, linked with the other CA, or a CA it was never offered with) |
 | POST | `/admin/v1/machines/leave` | – | `{"left"}` (`agentctl machines leave`): the machines told. Linked with no machine, it only cancels the introductions under way and empties nothing shared; `"cancelled"` names them |
 | GET | `/admin/v1/outbox` | – | `{"outbox": [{"machine", "waiting", "answers"}]}`: the calls waiting for each machine (`agentctl machines waiting`) |

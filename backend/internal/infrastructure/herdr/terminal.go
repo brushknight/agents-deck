@@ -12,8 +12,9 @@ type AdapterClient interface {
 }
 
 // Adapter is the terminal port's adapter for herdr. A handle's ID is the
-// pane, its Socket the herdr session's socket. herdr runs its agents: Kill
-// refuses.
+// pane, its Socket the herdr session's socket, or a herdr machine
+// (MachineSocket), reached through the herdr CLI. herdr runs its agents:
+// Kill refuses.
 type Adapter struct {
 	Dial    func(socket string) AdapterClient // default: a Client on the socket
 	Sockets func() []string                   // for List; default: Sockets
@@ -30,6 +31,9 @@ var herdrKeys = map[terminal.Key]string{
 func (t Adapter) client(socket string) AdapterClient {
 	if t.Dial != nil {
 		return t.Dial(socket)
+	}
+	if id, ok := MachineOf(socket); ok {
+		return CLIClient{Bin: Bin(), Machine: id}
 	}
 	return Client{Socket: socket}
 }
