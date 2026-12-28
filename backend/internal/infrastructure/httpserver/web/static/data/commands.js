@@ -106,3 +106,20 @@ export const openDataFolder = () => api('POST', '/admin/v1/open-data-folder', {}
 // ---- Telegram: one endpoint, an op each (setup, pair, approve, link...)
 
 export const telegram = (op, body = {}) => api('POST', '/admin/v1/telegram', { op, ...body });
+
+// ---- viewing another machine, and this machine's view password
+
+// viewOpen: open a view of another machine with its view password. The
+// password goes to this machine's service once, in this request's body,
+// and is kept nowhere (not here, not there).
+export const viewOpen = (name, password) => api('POST', `/admin/v1/machines/${enc(name)}/view`, { password });
+export const viewLeave = (name) => api('POST', `/admin/v1/machines/${enc(name)}/view/leave`, {});
+// viewPasswordSet: this machine's view password. current is the one set
+// now, needed once one is set (403 without it or with a wrong one).
+export const viewPasswordSet = (password, current) => api('POST', '/admin/v1/machines/view-password', current ? { password, current } : { password });
+export const viewPasswordClear = (current) => api('POST', '/admin/v1/machines/view-password/clear', { current });
+// viewPasswordReset: a new one without the current one, for one that was
+// forgotten. Every open view ends, and the machine says so for a day.
+export const viewPasswordReset = (password) => api('POST', '/admin/v1/machines/view-password/reset', { password });
+// viewsEnd: end that machine's view of this one; no name ends every view.
+export const viewsEnd = (name) => api('POST', '/admin/v1/machines/views/end', name ? { name } : {});

@@ -154,9 +154,11 @@ _agentctl() {
       if (( CURRENT == 3 )); then
         local -a sub; sub=('invite:a one-time code for a new machine' 'join:join a machine'"'"'s workspace'
           'remove:take a machine out' 'leave:take this machine out'
-          'waiting:calls waiting for a machine' 'cancel:take a waiting call back')
+          'waiting:calls waiting for a machine' 'cancel:take a waiting call back'
+          'view-password:let other machines view this one' 'views:which machines view this one')
         _describe -t machines 'machines command' sub
       elif (( CURRENT == 4 )) && [[ ${words[3]} == remove ]]; then _agentctl_values machines 'machines'
+      elif (( CURRENT == 4 )) && [[ ${words[3]} == view-password ]]; then _values 'view password' status set clear reset
       fi ;;
     telegram)
       if (( CURRENT == 3 )); then

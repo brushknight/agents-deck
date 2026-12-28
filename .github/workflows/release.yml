@@ -496,6 +496,18 @@ jobs:
           pattern: windows*
           path: dist
           merge-multiple: true
+      - name: no known vulnerabilities (govulncheck; a release never ships with one)
+        working-directory: backend
+        # Binary mode on agentctl built from this tag with this Go: CI only
+        # warns on a new advisory, the release stops here before anything is
+        # uploaded.
+        run: |
+          go install golang.org/x/vuln/cmd/govulncheck@v1.11.0
+          CGO_ENABLED=0 go build -trimpath -o "$RUNNER_TEMP/agentctl-vuln" ./cmd/agentctl
+          if ! "$(go env GOPATH)/bin/govulncheck" -mode=binary "$RUNNER_TEMP/agentctl-vuln"; then
+            echo "::error::govulncheck found known vulnerabilities in agentctl: bump the Go toolchain in backend/go.mod, then tag again"
+            exit 1
+          fi
       - name: checksums
         run: |
           cd dist

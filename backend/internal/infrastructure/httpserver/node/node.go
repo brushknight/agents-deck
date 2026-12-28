@@ -89,6 +89,8 @@ type Manager struct {
 	feedState      // feed.go
 	lanState       // lan.go
 	attachState    // attach.go
+	viewState      // view.go
+	viewerState    // viewer.go
 	joinGuard      // joinguard.go
 
 	mu      sync.Mutex

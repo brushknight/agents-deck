@@ -11,6 +11,7 @@ import (
 	"context"
 	resultsport "github.com/brushknight/agents-deck/backend/internal/application/ports/out/results"
 	agentsvc "github.com/brushknight/agents-deck/backend/internal/application/services/agent"
+	"github.com/brushknight/agents-deck/backend/internal/domain/access"
 	"github.com/brushknight/agents-deck/backend/internal/domain/placement"
 	"io/fs"
 	"net/http"
@@ -130,6 +131,9 @@ type Server struct {
 	// unix socket and on the loopback dashboard behind its session, never on
 	// the network listener. nil: not served.
 	Admin http.Handler
+	// AdminRead answers the management API's reads for another machine's
+	// view (view.go; admin.ViewRead). nil: a view reads the deck only.
+	AdminRead func(ctx context.Context, what string, by access.Caller) (any, error)
 	// AgentCalls are the API's calls for an agent, by route (the HTTP
 	// adapter's httpserver.AgentCalls): a call another machine sent runs
 	// through them (runFromMachine). nil: such a call answers 404.

@@ -25,6 +25,13 @@ type MachineRow struct {
 	// CAFingerprint: the CA this machine is linked with it under, so a
 	// dispute (a code join is allowed while one lasts) shows both CAs.
 	CAFingerprint string `json:"caFingerprint,omitempty"`
+	// View: whether it can be viewed from here: "on" (it has a view
+	// password), "off" (it has none), "old" (its version is from before
+	// viewing); absent until it answered a hello. Viewing: this machine's
+	// open view of it, if any. Both are here and not in machines.State,
+	// which the web API and Deck Link share.
+	View    string         `json:"view,omitempty"`
+	Viewing *node.ViewOpen `json:"viewing,omitempty"`
 	// Held: it is cut off here because the machine that introduced it was
 	// removed, until an admin here confirms it (absent: it isn't).
 	Held *node.Held `json:"held,omitempty"`
@@ -101,6 +108,10 @@ func MachinesRoutes(mux *http.ServeMux, deps func() Deps, prefix string) {
 		for _, x := range d.Node.List() {
 			row := MachineRow{State: states[x.Name], Address: x.Address, Joined: x.Joined, LastSeen: d.Node.LastSeen(x.Name), MemberNote: notes[x.Name]}
 			row.Name, row.CAFingerprint, row.Held = x.Name, x.CAFingerprint, x.Held
+			row.View = d.Node.CanView(x.Name)
+			if v, ok := d.Node.Viewing(x.Name); ok {
+				row.Viewing = &v
+			}
 			if dev, ok := d.Devices.Get(x.Name); ok {
 				row.Scope = string(dev.Scope)
 			}
@@ -112,17 +123,23 @@ func MachinesRoutes(mux *http.ServeMux, deps func() Deps, prefix string) {
 		// be reached (node.AwayWord), so no screen writes it itself.
 		// version and fingerprint: this machine's, to compare with the rows
 		// and with what another machine pinned for it.
+		// viewPassword: whether the other machines can view this one (a
+		// view password is set here), and since when.
 		// removed: who removed this machine from its workspace and when,
 		// from the removal record it took; absent when it wasn't, or joined
 		// a workspace since.
 		out := map[string]any{"enabled": true, "name": d.Node.Name, "color": d.Node.Color(), "machines": rows,
 			"version": d.Node.Version, "fingerprint": d.CA.Fingerprint(),
 			"members": memberRows(d.Node), "seen": d.Node.SeenOnLAN(), "words": map[string]string{"away": node.AwayWord}}
+		if d.Node.Views != nil {
+			out["viewPassword"] = d.Node.Views.Status()
+		}
 		if by, at := d.Node.RemovedBy(); by != "" {
 			out["removed"] = Removed{By: by, At: at}
 		}
 		httpapi.WriteJSON(w, http.StatusOK, out)
 	})
+	viewRoutes(mux, need, prefix)
 	mux.HandleFunc("POST "+prefix+"/machines/check", func(w http.ResponseWriter, r *http.Request) {
 		d, ok := need(w)
 		if !ok {

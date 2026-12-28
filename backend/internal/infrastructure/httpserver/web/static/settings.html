@@ -27,6 +27,7 @@
       <svg class="ic-r" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3.5" y="4.5" width="17" height="15" rx="1"/><path d="M9 4.5v15M13 9.5l2.5 2.5-2.5 2.5"/></svg>
     </button>
   </div>
+  <div class="vsw" id="vsw" hidden></div>
   <nav class="nav" aria-label="Settings pages">
     <div class="grp">Deck</div>
     <a href="#home" data-page="home" title="Home">
@@ -70,6 +71,7 @@
 
 <main class="main" id="main" tabindex="-1">
   <div class="topbar" id="topbar" hidden></div>
+  <div id="view-banners" class="vbanners" hidden></div>
   <div id="banner" class="banner" role="alert" hidden></div>
   <div id="config-banner" class="banner" role="alert" hidden></div>
   <div class="page">
@@ -101,6 +103,9 @@
     <section data-page="kit" aria-label="Kit" hidden><div class="body" id="kit-body" aria-busy="true"></div></section>
   </div>
 </main>
+
+<div id="view-menu" class="vmenuat" hidden></div>
+<div id="view-dialog" hidden></div>
 
 <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
 
