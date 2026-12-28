@@ -25,6 +25,9 @@ type MachineRow struct {
 	// CAFingerprint: the CA this machine is linked with it under, so a
 	// dispute (a code join is allowed while one lasts) shows both CAs.
 	CAFingerprint string `json:"caFingerprint,omitempty"`
+	// Held: it is cut off here because the machine that introduced it was
+	// removed, until an admin here confirms it (absent: it isn't).
+	Held *node.Held `json:"held,omitempty"`
 	node.MemberNote
 }
 
@@ -97,7 +100,7 @@ func MachinesRoutes(mux *http.ServeMux, deps func() Deps, prefix string) {
 		notes := shownNotes(d.Node)
 		for _, x := range d.Node.List() {
 			row := MachineRow{State: states[x.Name], Address: x.Address, Joined: x.Joined, LastSeen: d.Node.LastSeen(x.Name), MemberNote: notes[x.Name]}
-			row.Name, row.CAFingerprint = x.Name, x.CAFingerprint
+			row.Name, row.CAFingerprint, row.Held = x.Name, x.CAFingerprint, x.Held
 			if dev, ok := d.Devices.Get(x.Name); ok {
 				row.Scope = string(dev.Scope)
 			}
@@ -190,7 +193,35 @@ func MachinesRoutes(mux *http.ServeMux, deps func() Deps, prefix string) {
 			httpapi.WriteError(w, http.StatusNotFound, err.Error())
 			return
 		}
-		httpapi.WriteJSON(w, http.StatusOK, map[string]any{"name": b.Name, "told": told})
+		// held: the machines it introduced here, cut off now until an
+		// admin here confirms them (node/held.go).
+		held := []string{}
+		for name, h := range d.Node.HeldMachines() {
+			if h.Because == b.Name {
+				held = append(held, name)
+			}
+		}
+		sort.Strings(held)
+		httpapi.WriteJSON(w, http.StatusOK, map[string]any{"name": b.Name, "told": told, "held": held})
+	})
+	mux.HandleFunc("POST "+prefix+"/machines/confirm", func(w http.ResponseWriter, r *http.Request) {
+		d, ok := need(w)
+		if !ok {
+			return
+		}
+		var b struct{ Name string }
+		if err := json.NewDecoder(io.LimitReader(r.Body, 4096)).Decode(&b); err != nil || b.Name == "" {
+			httpapi.WriteError(w, http.StatusBadRequest, `body must be {"name": "…"}`)
+			return
+		}
+		// revoked: it was revoked here by hand before it was held, and
+		// the confirm leaves that as it is.
+		revoked, err := d.Node.Confirm(b.Name)
+		if err != nil {
+			httpapi.WriteError(w, http.StatusConflict, err.Error())
+			return
+		}
+		httpapi.WriteJSON(w, http.StatusOK, map[string]any{"name": b.Name, "revoked": revoked})
 	})
 	mux.HandleFunc("POST "+prefix+"/machines/resolve", func(w http.ResponseWriter, r *http.Request) {
 		d, ok := need(w)

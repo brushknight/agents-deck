@@ -56,12 +56,11 @@ func TestTerminalContract(t *testing.T) {
 	}
 }
 
-// Once cmux lets the deck in, focus shows the terminal, asks cmux where its
-// app is, and brings that app forward.
+// Once cmux lets the deck in, focus shows the terminal and brings the cmux
+// app forward by its bundle id, never by a path cmux reports.
 func TestAdapterFocus(t *testing.T) {
 	r := terminaltest.Recording{Exchanges: []terminaltest.Exchange{
 		{Ask: "focus", Request: []byte(`{"method":"surface.focus","params":{"surface_id":"S1"}}`), Answer: []byte(`{"ok":true,"id":"agentsdeck","result":{}}`)},
-		{Ask: "focus", Request: []byte(`{"method":"system.identify","params":{}}`), Answer: []byte(`{"ok":true,"id":"agentsdeck","result":{"app_bundle_path":"/Applications/Sample.app"}}`)},
 	}}
 	f, sock := terminaltest.Serve(t, r, `{"ok":false,"error":{"message":"not in the recording"}}`)
 	var opened []string
@@ -69,7 +68,7 @@ func TestAdapterFocus(t *testing.T) {
 	if err := a.Focus(terminal.Handle{App: "cmux", ID: "S1"}); err != nil {
 		t.Fatal(err)
 	}
-	if got, want := f.Sent(t, ""), r.Want()["focus"]; got != want || len(opened) != 1 || opened[0] != "/Applications/Sample.app" {
+	if got, want := f.Sent(t, ""), r.Want()["focus"]; got != want || len(opened) != 1 || opened[0] != BundleID {
 		t.Errorf("sent %q, want %q; opened %q", got, want, opened)
 	}
 }

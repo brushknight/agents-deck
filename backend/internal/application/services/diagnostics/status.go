@@ -55,6 +55,9 @@ type System struct {
 	// WorkspaceProblems: each way the machines of this workspace can be
 	// stuck (WorkspaceProblemsOf; absent: none, or no workspace).
 	WorkspaceProblems []WorkspaceProblem `json:"workspaceProblems,omitempty"`
+	// HerdrMachines: each machine saved in herdr that the deck reads
+	// (absent while "herdrMachines" is off), and how its last read went.
+	HerdrMachines []HerdrMachine `json:"herdrMachines,omitempty"`
 }
 
 // ClockProblemOf words what is wrong with the clocks between machines,
@@ -153,5 +156,18 @@ func StatusOf(st deckfacts.Status) System {
 	s.TmuxProblem = TmuxProblemOf(st.TmuxQuiet)
 	s.ClockProblem = ClockProblemOf(st.Clocks)
 	s.WorkspaceProblems = WorkspaceProblemsOf(st.Workspace)
+	for _, m := range st.HerdrMachines {
+		s.HerdrMachines = append(s.HerdrMachines, HerdrMachine(m))
+	}
 	return s
+}
+
+// HerdrMachine is a machine saved in herdr, as the deck last read it:
+// reachable once a read through herdr's SSH worked, with the error of the
+// last one that didn't ("" before the first read).
+type HerdrMachine struct {
+	Label     string `json:"label"`
+	Reachable bool   `json:"reachable"`
+	Checked   bool   `json:"checked"`
+	Error     string `json:"error,omitempty"`
 }

@@ -22,7 +22,7 @@ How the three that exist get these:
 | | agents and state | Claude session | screen, typing, focus |
 |---|---|---|---|
 | Orca | `orca worktree ps`, `orca terminal list` (CLI) | the one Claude session in the worktree's folder | `orca terminal read`, `send`, `switch` |
-| herdr | `session.snapshot` on its socket | herdr's hook, else the pane's process | `pane.read`, `pane.send_text`, `pane.send_keys`, `agent.focus` |
+| herdr | `session.snapshot` on its socket; with `"herdrMachines": true` (opt-in), the machines saved in herdr through `herdr --machine <id> api snapshot` | herdr's hook, else the pane's process (none for a herdr machine) | `pane.read`, `pane.send_text`, `pane.send_keys`, `agent.focus`; for a herdr machine the same through `herdr --machine <id> pane read`, `pane send-text`, `pane send-keys`, `agent focus` |
 | cmux | its Claude hooks' file, `~/.cmuxterm/claude-hook-sessions.json` | in that file | `surface.read_text`, `send_text`, `send_key`, `focus` on its socket |
 
 Prefer what the harness documents (a CLI, a socket API, a state file) over reading its window or its

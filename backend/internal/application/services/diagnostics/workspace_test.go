@@ -28,6 +28,8 @@ func TestWorkspaceProblemsOf(t *testing.T) {
 		{"paused", deckfacts.WorkspaceFacts{Peers: []deckfacts.PeerWorkspace{{Machine: "attic", FeedPaused: since}}},
 			"clock readings are ahead", "automatic date and time"},
 		{"no feed key", deckfacts.WorkspaceFacts{NoFeedKey: true}, "no feed key", "restart agentctl"},
+		{"held", deckfacts.WorkspaceFacts{Peers: []deckfacts.PeerWorkspace{{Machine: "build-2", HeldBecause: "attic", HeldSince: since}}},
+			"build-2 is cut off here since", "agentctl machines confirm build-2; if not, take it out: agentctl machines remove build-2"},
 		{"half joined", deckfacts.WorkspaceFacts{Peers: []deckfacts.PeerWorkspace{{Machine: "loft", HalfJoined: true, Joined: since}}},
 			"loft's join didn't finish", "agentctl machines remove loft"},
 		{"member never links", deckfacts.WorkspaceFacts{Members: []deckfacts.PendingMember{{Machine: "loft", State: "member", By: "attic", Since: since}}},

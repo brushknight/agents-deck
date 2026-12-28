@@ -98,6 +98,18 @@ deck until its state changes. The daemon talks to herdr through its socket API o
 (`session.snapshot`, `pane.read`, `pane.send_text`, `pane.send_keys`, `pane.process_info`,
 `agent.focus`). `config.json`: `"herdr": false` turns it off.
 
+**Machines you added to herdr.** With `"herdrMachines": true` in `config.json` (off by default), the
+agents on the machines you added to herdr (`herdr machine add`) show on the deck too, with that
+machine's name after their title (`review · Build machine`). Prompts, answers and interrupts go
+through herdr's own SSH: the deck runs your herdr command, `herdr --machine <id> …`, and opens no
+connection of its own. Each enabled machine is read every 5 seconds; one that doesn't answer is tried
+again after 30 seconds, and its agents stay on the deck for 30 seconds after its last good read.
+**open in herdr** marks the agent seen there but brings up no tab on this computer, and their tokens
+and cost aren't shown (the transcript is on the other machine). Anyone who may prompt agents on this
+deck (its other machines, boards, MCP tokens) can then prompt these too, which is why it is opt-in.
+Other machines of your deck see them as this machine's agents. `agentctl doctor` prints a
+`herdr machine` line for each, from the deck's last read. A test deck never reads them.
+
 ### cmux
 
 Claude Code sessions you run in [cmux](https://cmux.com)'s terminals show up on the deck by themselves
@@ -284,7 +296,7 @@ schedule` goes back to the schedule.
 ## Agent terminals
 
 - **Focus.** iTerm's local API selects the agent's tab and pane, then iTerm's `StealFocus` escape brings the window forward, including a hidden hotkey window. `agentctl set term tmux` switches your last-used tab to the agent instead; `window` only raises its window.
-- **Mouse.** tmux mouse mode is on, so the wheel scrolls the agent's history. A drag selection stays highlighted and goes to the clipboard; double-click selects a word, path or URL, triple-click a line; typing afterwards goes to the agent. A click on a link opens it (http, https and file links only). `agentctl set mouse native` hands the mouse to iTerm instead.
+- **Mouse.** tmux mouse mode is on, so the wheel scrolls the agent's history. A drag selection stays highlighted and goes to the clipboard; double-click selects a word, path or URL, triple-click a line; typing afterwards goes to the agent. A click on an http or https link opens it in the browser. A click on a file link shows the file in Finder and never opens it, so a script or an app in a repository can't start from a click. Other links do nothing. `agentctl set mouse native` hands the mouse to iTerm instead.
 - **Tab names** follow the name Claude Code gives the session.
 - **Header.** Each agent terminal has a band at the top: the agent's critter (Claude Code's logo, in quarter blocks) in its hat, its name, status and how long it has been in it, folder, branch, model and effort, the context bar, tokens, cost and turns, what it is doing or asking, and its subagents. `agentctl set header off` removes it.
 - **After an iTerm crash** the agents keep running in tmux; `agentctl reopen` opens a tab for each one again.
