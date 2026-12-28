@@ -293,3 +293,50 @@ func TestALocalProcessCantReplaceThePasswordQuietly(t *testing.T) {
 		t.Fatalf("status: %+v", st.ViewPassword)
 	}
 }
+
+// VA-10, for the reads. A machine whose scope the owner lowered to view
+// used to keep reading settings, devices and MCP token names, which are
+// admin pages on the machine itself. Now it reads nothing: not through the
+// view it had, and it gets no other.
+func TestALowerScopeReadsNothing(t *testing.T) {
+	garage, studio := viewPair(t)
+	garage.s.AdminRead = func(context.Context, string, access.Caller) (any, error) {
+		return map[string]any{"sound": true}, nil
+	}
+	garage.s.WireNode()
+	if err := garage.s.Node.Views.SetPassword("local", viewPassword); err != nil {
+		t.Fatal(err)
+	}
+	code, o := tryView(t, studio, garage, viewPassword)
+	if code != http.StatusOK {
+		t.Fatalf("open: %d", code)
+	}
+	read := func(what string) (int, map[string]any) {
+		var got map[string]any
+		return nodePost(t, studio, garage, "/node/v1/view/read", map[string]any{"session": o.Session, "what": what}, &got), got
+	}
+	if code, got := read("settings"); code != http.StatusOK || got["sound"] != true {
+		t.Fatalf("a read with admin scope: %d %v", code, got)
+	}
+	if err := garage.s.Devices.SetScope("studio", access.View); err != nil {
+		t.Fatal(err)
+	}
+	for _, what := range []string{"settings", "devices", "mcp", "state"} {
+		if code, got := read(what); code != http.StatusForbidden || got["sound"] != nil {
+			t.Errorf("read %s with view scope: %d %v", what, code, got)
+		}
+	}
+	if views, _ := garage.s.Node.Viewers(); len(views) != 0 {
+		t.Fatalf("the view is still open: %+v", views)
+	}
+	if code, _ := tryView(t, studio, garage, viewPassword); code != http.StatusForbidden {
+		t.Fatalf("a new view with view scope: %d", code)
+	}
+	// With admin again the old view stays ended: the password is asked again.
+	if err := garage.s.Devices.SetScope("studio", access.Admin); err != nil {
+		t.Fatal(err)
+	}
+	if code, _ := read("settings"); code != http.StatusUnauthorized {
+		t.Fatalf("the old view after the scope came back: %d", code)
+	}
+}

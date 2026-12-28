@@ -5,6 +5,7 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"strconv"
 	"time"
 
 	"github.com/brushknight/agents-deck/backend/internal/application/devices"
@@ -242,6 +243,43 @@ func (m *Manager) ServeViewClose(w http.ResponseWriter, r *http.Request, from de
 	}
 	m.Views.Close(v, b.Session)
 	w.WriteHeader(http.StatusNoContent)
+}
+
+// ServeViewRead: POST /node/v1/view/read from a node: one read of this
+// machine for the calling machine's open view. The read is a name
+// (viewpass.Reads), never a path. The answer is the read's JSON, with only
+// the fields a view may have.
+func (m *Manager) ServeViewRead(w http.ResponseWriter, r *http.Request, from devices.Device) {
+	_, v, ok := m.viewer(w, from, false)
+	if !ok {
+		return
+	}
+	var b struct{ Session, What string }
+	if err := json.NewDecoder(io.LimitReader(r.Body, 4096)).Decode(&b); err != nil || b.What == "" {
+		writeErr(w, http.StatusBadRequest, "bad json")
+		return
+	}
+	body, err := m.Views.Read(r.Context(), v, b.Session, b.What)
+	var unread *viewsvc.UnreadError
+	switch {
+	case errors.Is(err, viewsvc.ErrNoRead):
+		writeErr(w, http.StatusBadRequest, "a view can't read "+strconv.Quote(clip(b.What, 40)))
+	case errors.As(err, &unread):
+		writeErr(w, http.StatusBadGateway, m.Name+": "+err.Error())
+	case err != nil:
+		m.viewRefused(w, err)
+	default:
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write(body)
+	}
+}
+
+// clip is s, cut to n bytes.
+func clip(s string, n int) string {
+	if len(s) > n {
+		return s[:n]
+	}
+	return s
 }
 
 // Viewers are the machines viewing this one now and the ones locked out,

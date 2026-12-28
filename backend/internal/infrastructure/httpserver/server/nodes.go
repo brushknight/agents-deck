@@ -81,6 +81,8 @@ func (s *Server) ServeNode(w http.ResponseWriter, r *http.Request, d devices.Dev
 		s.Node.ServeViewOpen(w, r, d)
 	case "POST /view/close":
 		s.Node.ServeViewClose(w, r, d)
+	case "POST /view/read":
+		s.Node.ServeViewRead(w, r, d)
 	case "GET /hello":
 		s.Node.ServeHello(w, r, d)
 	case "POST /join/finish":
@@ -159,6 +161,7 @@ func (s *Server) WireNode() {
 	if n.ReadResults == nil {
 		n.ReadResults = s.readForMachine
 	}
+	s.wireViews()
 	d.Machine = readdeck.MachineFunc(func() string {
 		if len(n.List()) == 0 {
 			return ""
