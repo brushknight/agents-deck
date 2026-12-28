@@ -784,9 +784,15 @@ smaller token (`"action": "mcp restart_agent"`; `start_agent` as its route, `"PO
 caller's other lines: `mcp:<name>/<agent id>` for a token bound to an agent. Each of `device`, `action`
 and `detail` keeps at most 512 bytes; a longer one (a path a caller made up) is cut and ends with
 `[cut: <length> bytes]`, so a line stays a few KB at most, even after escaping. A request without a
-device certificate names no caller and writes no line, with one exception: a machine join with an
-expired, used or wrong code (`POST /node/v1/join`) writes `"action": "join"`, `"status": 401`, under the
-name the caller sent.
+device certificate names no caller and writes no line, with one exception: machine joins that don't
+go through (`POST /node/v1/join` with an expired, used or wrong code or token) are written under the
+address they came from, at most one line per address per minute, with a count and never with what the
+caller sent: `{"device": "192.0.2.9", "action": "join", "status": 401, "detail": "3 joins with a code or
+token that didn't work (…), 0 refused for too many tries, since the last line"}`. Counts after an
+address's last line come with its next one.
+
+`audit.log` has a cap of 8 MB: the line that reaches it moves the file to `audit.log.1` (replacing the
+one there), and the next line starts a new `audit.log`. So the audit log takes at most about 16 MB.
 
 ### Machines (multi-node)
 
@@ -803,7 +809,9 @@ on `127.0.0.1`, and `/admin/v1` and MCP are never on the network.
    the listener's certificate is signed by it; a mismatch stops before the secret is sent;
 2. sends `POST /node/v1/join {"code", "name", "csr", "ca", "port"}` (no certificate, pinned to that
    CA): the member signs the new machine's certificate request, adds it as a node and answers
-   `{"name", "cert", "csr"}`;
+   `{"name", "cert", "csr"}`. Joins that don't go through are limited per address: 10 a minute,
+   those under way included, after which the address gets `429` (with `Retry-After`) at once until its
+   minute is up; a join that goes through doesn't count;
 3. signs the member's request with its own CA and adds the member as a node;
 4. hands it that certificate: `POST /node/v1/join/finish {"cert"}`, now with its own certificate.
 
@@ -884,8 +892,8 @@ A token works
 once: until the join it started finishes, a retry must carry the same certificate request (the answer
 was lost). Once any join of that name finishes, with a code or a token, every token for the name is
 spent. After that, and for anything else (another name, another CA, another CA's proof, a made-up
-token), `POST /node/v1/join` answers `401`, with `"action": "join"`, `"status": 401` and `"introduction
-token refused: …"` in the audit log.
+token), `POST /node/v1/join` answers `401`, counted in the address's `"action": "join"` line in the
+audit log (see "Audit").
 
 A machine linked under a name keeps its place: a join of that name
 with another CA, with a token or a code, gets `409` before anything is signed (a token used so is
@@ -1004,7 +1012,7 @@ kind.
 | method | path | who | what |
 |---|---|---|---|
 | GET | `/node/v1/ca` | anyone | `{"name", "version", "ca"}`: the CA a join is checked against |
-| POST | `/node/v1/join` | anyone with a join code or an introduction token | see above; `401` for an expired, used or wrong code or token, or a token's proof that doesn't check |
+| POST | `/node/v1/join` | anyone with a join code or an introduction token | see above; `401` for an expired, used or wrong code or token, or a token's proof that doesn't check; `429` for an address with 10 such joins in the last minute |
 | POST | `/node/v1/join/finish` | the machine that just joined | `{"cert"}`: this machine's certificate there |
 | GET | `/node/v1/hello` | nodes | `{"name", "version", "fingerprint", "clock": {"wall", "logical", "node"}, "wall", "addresses", "started"}`: `clock` is the machine's hybrid logical clock, `wall` its wall clock (Unix milliseconds) (see "Clocks"); `addresses` where it listens for other machines, `"host:port"` each (see "Addresses"); all three absent from a machine on 0.8.0 or older; `started` when its service started (Unix milliseconds), so a restart shows, absent from older versions |
 | POST | `/node/v1/leave` | nodes | `{"why": "removed" \| "left"}`: the caller forgot this machine; it is forgotten here too (a removal of this machine comes on `/node/v1/members` first and starts its shared feed empty, see "Removal and leaving"; the leave doesn't empty it again) |

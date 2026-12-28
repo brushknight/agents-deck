@@ -100,9 +100,19 @@ func (m *Manager) ServeJoin(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, "bad json")
 		return
 	}
+	// Until the code or token checks out, nothing the caller sent is
+	// trusted: its tries are limited by address, and what fails is audited
+	// by address, counted, without its name (joinguard.go).
+	src := joinSource(r)
+	if !m.joinTry(src) {
+		m.joinRefused(src)
+		w.Header().Set("Retry-After", m.joinWait(src))
+		writeErr(w, http.StatusTooManyRequests, "too many joins from this address that didn't work: wait a minute and try again with a new code (agentctl machines invite)")
+		return
+	}
 	by := ""
 	if req.hasToken() && m.isDisputed(req.Name) {
-		m.audit(req.Name, "join", http.StatusConflict, "refused: "+errDisputed.Error())
+		m.joinFailed(src)
 		writeErr(w, http.StatusConflict, errDisputed.Error())
 		return
 	}
@@ -110,16 +120,17 @@ func (m *Manager) ServeJoin(w http.ResponseWriter, r *http.Request) {
 		var err error
 		if by, err = m.redeemToken(req); err != nil {
 			time.Sleep(300 * time.Millisecond) // slow down guessing
-			m.audit(req.Name, "join", http.StatusUnauthorized, "introduction token refused: "+err.Error())
+			m.joinFailed(src)
 			writeErr(w, http.StatusUnauthorized, err.Error())
 			return
 		}
 	} else if !m.redeem(req.Code) {
 		time.Sleep(300 * time.Millisecond) // slow down guessing
-		m.audit(req.Name, "join", http.StatusUnauthorized, "code expired, used or wrong")
+		m.joinFailed(src)
 		writeErr(w, http.StatusUnauthorized, "the join code expired, was used already or is wrong: run `agentctl machines invite` again")
 		return
 	}
+	m.joinWent(src)
 	if err := devices.ValidName(req.Name); errors.Is(err, devices.ErrReservedName) {
 		writeErr(w, http.StatusBadRequest, fmt.Sprintf("machine name %q is kept for the deck itself: set another machineName in config.json (its projects' folders, links and map tiles move to the new name at the restart), restart and join again", req.Name))
 		return
