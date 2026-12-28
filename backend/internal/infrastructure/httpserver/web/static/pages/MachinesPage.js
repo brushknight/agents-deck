@@ -199,7 +199,7 @@ export function MachinesPage({ el }) {
     const n = removedNote(p.machines, whenAt);
     if (!n) return null;
     return h('span', { class: 'mnnote gone', 'data-k': 'mn-removed' },
-      h('span', { class: 'mngone' }, n.title), h('span', { class: 'txt' }, n.text));
+      h('span', { class: 'mnremovedttl' }, n.title), h('span', { class: 'txt' }, n.text));
   }
 
   function rows(compact) {
