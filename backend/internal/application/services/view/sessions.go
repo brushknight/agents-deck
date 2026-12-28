@@ -278,6 +278,7 @@ func (s *Service) Open(from Viewer, id string, proof []byte, by string) (Opened,
 		// locked read the count a moment ago, under this lock: it is there.
 		a, locked := s.tries.Machines[from.Name].Failed(now)
 		s.tries.Machines[from.Name] = a
+		hour := s.tries.All.Count(now) + 1 // with this one, before a lock starts the count again
 		all, allLocked := s.tries.All.Failed(now)
 		s.tries.All = all
 		s.saveAttempts()
@@ -293,11 +294,13 @@ func (s *Service) Open(from Viewer, id string, proof []byte, by string) (Opened,
 		if allLocked {
 			// Under the name that sent the last one, with the names behind
 			// the others in the view-open lines above it.
-			s.audit(from.Name, "view-lock-all", 429, fmt.Sprintf("%d wrong passwords within %s from all machines together: viewing is locked for every machine until %s",
-				viewpass.TotalTries, viewpass.TotalWindow, all.LockedUntil.UTC().Format(time.RFC3339)))
+			count := fmt.Sprintf("%d wrong passwords within %s", viewpass.TotalTries, viewpass.TotalWindow)
+			if hour < viewpass.TotalTries {
+				count = fmt.Sprintf("%d wrong passwords within %s", viewpass.DayTries, viewpass.DayWindow)
+			}
+			s.audit(from.Name, "view-lock-all", 429, count+" from all machines together: viewing is locked for every machine until "+all.LockedUntil.UTC().Format(time.RFC3339))
 			s.lockNoted.Allow(allMachines, now)
-			log.Printf("view password: %d wrong passwords within %s from all machines together: viewing is locked for every machine until %s",
-				viewpass.TotalTries, viewpass.TotalWindow, all.LockedUntil.Local().Format("2 Jan 15:04"))
+			log.Printf("view password: %s from all machines together: viewing is locked for every machine until %s", count, all.LockedUntil.Local().Format("2 Jan 15:04"))
 		}
 		switch {
 		case locked:
@@ -449,6 +452,9 @@ type Guard struct {
 	// Wrong: the wrong passwords of the last viewpass.TotalWindow, from all
 	// machines together; viewpass.TotalTries lock.
 	Wrong int `json:"wrong"`
+	// WrongDay: the same for the last viewpass.DayWindow;
+	// viewpass.DayTries lock.
+	WrongDay int `json:"wrongDay"`
 	// Unreadable: the kept count can't be read, so every machine is locked
 	// out for as long as that lasts ("": it reads).
 	Unreadable string `json:"unreadable,omitempty"`
@@ -463,7 +469,7 @@ func (s *Service) Guard() Guard {
 	if !ok {
 		return Guard{Unreadable: s.storeSaid["view attempts"]}
 	}
-	g := Guard{Wrong: t.All.Count(now)}
+	g := Guard{Wrong: t.All.Count(now), WrongDay: t.All.CountDay(now)}
 	if until, locked := t.All.Locked(now); locked {
 		g.LockedUntil = until
 	}
