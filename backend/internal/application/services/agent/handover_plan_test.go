@@ -229,7 +229,7 @@ func TestHandoverPackingFails(t *testing.T) {
 	sf := &sizedFiles{files: 2, bytes: 100, packErr: errors.New("made-up: disk full")}
 	here, src, hm, sm := planPair(sf, &sizedFiles{free: 40 << 30}, nil)
 	_, err := hoHere(here, "/w/shop")
-	if err == nil || !strings.Contains(err.Error(), "couldn't be packed: made-up: disk full") || !strings.Contains(err.Error(), "resumable") {
+	if err == nil || !strings.Contains(err.Error(), "couldn't be packed: made-up: disk full") || !strings.Contains(err.Error(), "agentctl resume k3f9a2@a brings it back there") {
 		t.Fatalf("said: %v", err)
 	}
 	if hm.arrived != 0 || len(sm.dismissed) != 0 {

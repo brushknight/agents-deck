@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -26,14 +27,28 @@ type hoMover struct {
 	arriveErr error
 	arrived   int
 	stopped   int
+	emu       sync.Mutex
+	moveEnds  []bool // MoveEnded, each handed or not
 }
 
-func (m *hoMover) StopForMove(string) error { m.stopped++; return nil }
+func (m *hoMover) StopForMove(string, string) error { m.stopped++; return nil }
+func (m *hoMover) MoveEnded(_ string, handed bool) {
+	m.emu.Lock()
+	defer m.emu.Unlock()
+	m.moveEnds = append(m.moveEnds, handed)
+}
+func (m *hoMover) ends() []bool {
+	m.emu.Lock()
+	defer m.emu.Unlock()
+	return append([]bool(nil), m.moveEnds...)
+}
 
 func (m *hoMover) Leaving(string) (controller.Leaving, error) {
 	return controller.Leaving{SessionID: hoSession, Transcript: "/p/x/" + hoSession + ".jsonl", ProjectsDir: "/p", Cwd: "/w/shop"}, nil
 }
-func (m *hoMover) StillEnded(string) bool                  { return !m.resumed }
+func (m *hoMover) StillEnded(string) (bool, string) {
+	return !m.resumed, "the agent was resumed or restarted here"
+}
 func (m *hoMover) HasSession(s string) bool                { return m.sessions[s] }
 func (m *hoMover) Busy(f string) bool                      { return f == m.busy }
 func (m *hoMover) ArriveIn(string) (string, string, error) { return "/q", "", nil }

@@ -86,7 +86,10 @@ func (c ExportCommand) Agent() string         { return c.AgentID }
 type ReadCommand struct {
 	AgentID string
 	Offset  int64
-	Caller  access.Caller
+	// Max is the most bytes the part may have (handover.ChunkOf; 0: the
+	// default part of a machine from before sizes).
+	Max    int
+	Caller access.Caller
 }
 
 func (ReadCommand) Name() string            { return "node handover/read" }

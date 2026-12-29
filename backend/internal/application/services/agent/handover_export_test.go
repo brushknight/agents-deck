@@ -27,10 +27,11 @@ func (m *fakeMover) Land(f string) (func(), bool) { return m.landing.Hold(f) }
 func (m *fakeMover) Leaving(string) (controller.Leaving, error) {
 	return controller.Leaving{SessionID: "0f6c1e2a-aaaa", Transcript: "/p/x/0f6c1e2a-aaaa.jsonl", ProjectsDir: "/p", Cwd: "/w/shop"}, nil
 }
-func (m *fakeMover) StopForMove(string) error                   { return nil }
+func (m *fakeMover) StopForMove(string, string) error           { return nil }
+func (m *fakeMover) MoveEnded(string, bool)                     {}
 func (m *fakeMover) ArriveIn(string) (string, string, error)    { return "", "", nil }
 func (m *fakeMover) Arrive(controller.Arriving) (string, error) { return "", nil }
-func (m *fakeMover) StillEnded(string) bool                     { return true }
+func (m *fakeMover) StillEnded(string) (bool, string)           { return true, "" }
 func (m *fakeMover) HasSession(string) bool                     { return false }
 func (m *fakeMover) Busy(string) bool                           { return false }
 func (m *fakeMover) FolderKey(f string) string                  { return f }
@@ -42,9 +43,9 @@ func (fakeSessionFiles) Size(string, string, string) (int, int64, int64, error) 
 func (fakeSessionFiles) Pack(context.Context, string, string, string, string) (string, handover.Packed, error) {
 	return "/a/handover-1.tar.gz", handover.Packed{Files: 1, Bytes: 6, Archive: handover.Archive{Size: 30, SHA256: strings.Repeat("c", 64)}}, nil
 }
-func (fakeSessionFiles) ReadArchive(string, int64) ([]byte, error) { return []byte("secret"), nil }
-func (fakeSessionFiles) DropArchive(string)                        {}
-func (fakeSessionFiles) Free(string) (int64, error)                { return 100 << 30, nil }
+func (fakeSessionFiles) ReadArchive(string, int64, int) ([]byte, error) { return []byte("secret"), nil }
+func (fakeSessionFiles) DropArchive(string)                             {}
+func (fakeSessionFiles) Free(string) (int64, error)                     { return 100 << 30, nil }
 func (fakeSessionFiles) Write(string, string, handover.Manifest, func(int64) ([]byte, error)) (string, error) {
 	return "", nil
 }

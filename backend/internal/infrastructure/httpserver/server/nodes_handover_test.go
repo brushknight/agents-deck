@@ -34,6 +34,7 @@ type moveCtl struct {
 	arrived   []controller.Arriving
 	dismissed []string
 	restarts  []string
+	moveEnds  []bool
 }
 
 func (c *moveCtl) Leaving(id string) (controller.Leaving, error) {
@@ -47,7 +48,13 @@ func (c *moveCtl) Leaving(id string) (controller.Leaving, error) {
 		Transcript: filepath.Join(c.projects, handover.ProjectDir(c.cwd), c.session+".jsonl")}, nil
 }
 
-func (c *moveCtl) StopForMove(id string) error {
+func (c *moveCtl) MoveEnded(id string, handed bool) {
+	c.hmu.Lock()
+	defer c.hmu.Unlock()
+	c.moveEnds = append(c.moveEnds, handed)
+}
+
+func (c *moveCtl) StopForMove(id, _ string) error {
 	c.hmu.Lock()
 	defer c.hmu.Unlock()
 	c.stopped = append(c.stopped, id)
@@ -63,10 +70,13 @@ func (c *moveCtl) Arrive(a controller.Arriving) (string, error) {
 	return "n3w1d0", nil
 }
 
-func (c *moveCtl) StillEnded(id string) bool {
+func (c *moveCtl) StillEnded(id string) (bool, string) {
 	c.hmu.Lock()
 	defer c.hmu.Unlock()
-	return id == "k3f9a2" && len(c.stopped) > 0 && len(c.dismissed) == 0
+	if id == "k3f9a2" && len(c.stopped) > 0 && len(c.dismissed) == 0 {
+		return true, ""
+	}
+	return false, "the agent was taken off this deck"
 }
 
 func (c *moveCtl) HasSession(session string) bool {

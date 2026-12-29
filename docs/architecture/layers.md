@@ -202,7 +202,7 @@ flowchart LR
 | bus | application | the one dispatcher: scope, lock, audit | `bus` | domain/access, apperrors, agentlock |
 | apperrors | application | the errors a transport can see | `apperrors` | domain rules, ports/out, state |
 | agentlock | application | one action at a time per agent | `agentlock` |  |
-| ports/in | application | the commands and queries | `ports/in/commands/... (57)`, `ports/in/queries/... (30)` | domain/access, domain rules, ports/out |
+| ports/in | application | the commands and queries | `ports/in/commands/... (57)`, `ports/in/queries/... (31)` | domain/access, domain rules, ports/out |
 | ports/out | application | what the application needs from outside | `ports/controller`, `ports/out/... (27)`, `ports/out/terminal/terminaltest`, `ports/repository`, `ports/repository/repositorytest` | domain/access, domain/model, domain rules, agentlock, state |
 | services | application | one per area | `services/agent`, `services/agentmap`, `services/boards`, `services/chat`, `services/control`, `services/cpu`, `services/device`, `services/diagnostics`, `services/feed`, `services/firmware`, `services/link`, `services/machine`, `services/project`, `services/queue`, `services/records`, `services/results`, `services/settings`, `services/update`, `services/view` | domain/access, domain/model, domain rules, bus, apperrors, agentlock, ports/in, ports/out, read models, state |
 | read models | application | what the screens read: the deck, the map | `readmodel/agentmap`, `readmodel/deck` | domain/access, domain/model, domain rules, bus, apperrors, ports/in, ports/out |

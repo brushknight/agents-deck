@@ -38,6 +38,7 @@ import (
 	"github.com/brushknight/agents-deck/backend/internal/application/devices"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/machines"
 	resultsport "github.com/brushknight/agents-deck/backend/internal/application/ports/out/results"
+	"github.com/brushknight/agents-deck/backend/internal/domain/handover"
 	machinerule "github.com/brushknight/agents-deck/backend/internal/domain/machine"
 	"github.com/brushknight/agents-deck/backend/internal/infrastructure/filestore"
 )
@@ -392,13 +393,21 @@ func (m *Manager) ServeAct(w http.ResponseWriter, r *http.Request, from devices.
 		writeErr(w, http.StatusBadRequest, "bad json")
 		return
 	}
-	m.rmu.Lock()
-	seen, err := m.loadSeen(from.Name)
 	var a machines.Answer
-	if err == nil {
-		a, err = m.runOnce(from, seen, c)
+	var err error
+	if machinerule.Repeatable(c.Path) {
+		// A part of an archive: run at once, beside other calls, and kept
+		// nowhere (it is safe to run twice).
+		a, err = m.runRepeatable(from, c)
+	} else {
+		m.rmu.Lock()
+		var seen map[string]machines.Answer
+		seen, err = m.loadSeen(from.Name)
+		if err == nil {
+			a, err = m.runOnce(from, seen, c)
+		}
+		m.rmu.Unlock()
 	}
-	m.rmu.Unlock()
 	switch {
 	case errors.Is(err, errNotTrusted):
 		writeErr(w, http.StatusForbidden, m.Name+" no longer has "+from.Name+" in its workspace, or not with this certificate")
@@ -428,6 +437,9 @@ func (m *Manager) runOnce(from devices.Device, seen map[string]machines.Answer, 
 			return machines.Answer{}, errNotTrusted
 		}
 		from = d
+	}
+	if machinerule.Repeatable(c.Path) {
+		return m.runRepeatable(from, c) // safe twice: not kept
 	}
 	if nodeCall(c.Path) {
 		// An introduction runs again when it is sent again, and isn't kept
@@ -478,6 +490,28 @@ var (
 	errNotTrusted = errors.New("not a machine of this workspace")
 )
 
+// runRepeatable runs a call that changes nothing (machinerule.Repeatable)
+// from a machine, checked again by its certificate as runOnce does, and
+// keeps neither its key nor its answer.
+func (m *Manager) runRepeatable(from devices.Device, c machines.Call) (machines.Answer, error) {
+	if m.Devices != nil {
+		d, ok := m.Devices.ByCertSerial(from.CertSerial)
+		if !ok || d.Kind != devices.Node || d.Name != from.Name {
+			return machines.Answer{}, errNotTrusted
+		}
+		from = d
+	}
+	code, body := http.StatusNotImplemented, []byte(`{"error":"this machine runs no calls from others"}`)
+	if m.Exec != nil {
+		code, body = m.Exec(from, c)
+	}
+	a := machines.Answer{Key: c.Key, Code: code, At: m.clock().UTC()}
+	if json.Valid(body) {
+		a.Body = body
+	}
+	return a, nil
+}
+
 // unsure is the answer to a call this machine was running when it stopped.
 func (m *Manager) unsure(key string) machines.Answer {
 	b, _ := json.Marshal(map[string]string{"error": m.Name + " stopped while it ran this call, so it may have run: it was not run again"})
@@ -486,6 +520,11 @@ func (m *Manager) unsure(key string) machines.Answer {
 
 // ActTimeout is how long a live call waits for the other machine's answer.
 var ActTimeout = 30 * time.Second
+
+// MaxActAnswer is the most a live call's answer may take: the largest
+// part of a handover's archive (handover.MaxChunk), base64 in JSON in the
+// answer, with room to spare. A longer answer doesn't read.
+const MaxActAnswer = handover.MaxChunk/3*4 + 2<<20
 
 // Forward runs a call on another machine: now, over this machine's dial,
 // when it is reachable. When it isn't (or the live call doesn't run), a
@@ -558,7 +597,7 @@ func (m *Manager) act(ctx context.Context, machine string, call machines.Call) (
 		return a, false, machinerule.Away
 	}
 	defer resp.Body.Close()
-	body, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+	body, err := io.ReadAll(io.LimitReader(resp.Body, MaxActAnswer))
 	switch {
 	case err != nil:
 		return a, false, machinerule.NoAnswer

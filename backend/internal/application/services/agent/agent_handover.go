@@ -33,8 +33,10 @@ func (d *Lifecycle) MoveCheck(id string) (sessions.Entry, error) {
 }
 
 // StopForMove stops agent id's Claude and waits for it to finish
-// writing, as a handoff does; the agent stays ended and resumable.
-func (d *Lifecycle) StopForMove(id string) error {
+// writing, as a handoff does; the agent stays ended and resumable, and
+// marked as moving to machine to, so the board keeps it for the whole
+// move (MoveEnded clears it).
+func (d *Lifecycle) StopForMove(id, to string) error {
 	e, err := d.MoveCheck(id)
 	if err != nil {
 		return err
@@ -48,7 +50,26 @@ func (d *Lifecycle) StopForMove(id string) error {
 	d.Store.Update(id, func(x *sessions.Entry) bool {
 		x.Apply(agent.Ended)
 		x.A.Resumable = true
+		x.MovingTo = to
 		return true
 	})
 	return nil
+}
+
+// MoveEnded clears agent id's moving mark when its export ends. A move
+// that didn't hand it over leaves it on the board as it was stopped,
+// ended and resumable under the same id, for the whole time an ended
+// agent stays (counted from now, not from when it was stopped).
+func (d *Lifecycle) MoveEnded(id string, handed bool) {
+	d.Store.Update(id, func(x *sessions.Entry) bool {
+		if x.MovingTo == "" {
+			return false
+		}
+		x.MovingTo = ""
+		if !handed {
+			x.A.Resumable = true
+			x.A.StatusSince = d.Now()
+		}
+		return true
+	})
 }
