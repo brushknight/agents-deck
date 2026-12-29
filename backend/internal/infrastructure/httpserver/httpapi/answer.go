@@ -50,6 +50,10 @@ type Answer struct {
 	Code int
 	Body any
 	Note string
+	// Quiet: a call that ran as asked writes no audit line (a part of a
+	// handover's archive, an ask whether it is packed yet). Set from the
+	// decoded command; an answer of 300 or more is written all the same.
+	Quiet bool
 }
 
 // BadBody is the answer to a body the route can't take.

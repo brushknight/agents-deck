@@ -195,19 +195,19 @@ func (s *Server) runFromMachine(from devices.Device, c machines.Call) (int, []by
 	action := c.Method + " " + c.Path
 	asked := devices.AuditEntry{Device: from.Name, Action: action, Detail: "from " + from.Name + ", asked by " + c.By + ", key " + c.Key}
 	// A part of a handover's archive, or an ask whether it is packed yet,
-	// writes no lines when it runs: the export's end writes one.
-	quiet := false
-	if p, ok := strings.CutPrefix(c.Path, "/v1/agents/"); ok {
-		if _, rest, ok := strings.Cut(p, "/"); ok {
-			quiet = quietHandoverCall(rest, c.Body)
-		}
-	}
-	if !quiet {
+	// writes no lines when it runs as asked: the export's end writes one.
+	// Whether it is one is said by the command decoded (Answer.Quiet), so
+	// the line saying who asked waits for the answer, with its own time;
+	// a refusal or a failure writes both lines.
+	wait := mayBeQuiet(c.Path)
+	if wait {
+		asked.Time = time.Now().UTC()
+	} else {
 		s.Audit.Log(asked)
 	}
 	a, err := s.machineService().Admit(from, c)
 	if err != nil {
-		if quiet {
+		if wait {
 			s.Audit.Log(asked)
 		}
 		detail := "not run: not a call for an agent"
@@ -241,6 +241,10 @@ func (s *Server) runFromMachine(from devices.Device, c machines.Call) (int, []by
 		ans = call(ctx, s.Commands(), by, a.AgentID, a.QueueID, bytes.NewReader(a.Body))
 	} else if call, ok := nodeCall(a.Route); ok {
 		ans = call(ctx, s.Commands(), by, a.AgentID, a.QueueID, bytes.NewReader(a.Body))
+	}
+	quiet := wait && ans.Quiet && ans.Code < 300
+	if wait && !quiet {
+		s.Audit.Log(asked)
 	}
 	switch {
 	case logged && quiet:

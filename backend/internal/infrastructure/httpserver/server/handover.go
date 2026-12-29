@@ -201,19 +201,36 @@ func (s *Server) actOn(ctx context.Context, by access.Caller, id, rest string, b
 	machine, a, err := s.machineService().ActOn(ctx, by, id, rest, body)
 	// One line per handover step: not per part of the archive, nor per
 	// time this machine asks whether it is packed yet.
-	if s.Audit != nil && !quietHandoverCall(rest, body) {
+	// A refusal or a call that didn't go is written all the same.
+	if s.Audit != nil && !(err == nil && a.Code < 300 && quietHandoverAsk(rest, body)) {
 		s.Audit.Log(auditForward(by, "POST", "/v1/agents/"+id+"/"+rest, machine, a.Code, err))
 	}
 	return machine, a.Code, a.Body, err
 }
 
-// quietHandoverCall: rest (as "handover/read") with body is a call of a
-// handover that writes no audit line on either machine: a part of the
-// archive, or an ask whether it is packed yet. A handover sends hundreds
-// of them; the machine it leaves writes one line when its export ends
-// (MoveParts.Ended), with how much was sent.
-func quietHandoverCall(rest string, body []byte) bool {
-	return rest == "handover/read" || rest == "handover/export" && bytes.Contains(body, []byte(`"again":true`))
+// quietHandoverAsk: rest (as "handover/read") with body, which this
+// machine made (Moves.Here), decoded, is a part of the archive or an ask
+// whether it is packed yet. A handover sends hundreds of them; the
+// machine it leaves writes one line when its export ends
+// (MoveParts.Ended), with how much was sent. That machine decides from
+// the command it decoded (httpapi.Answer.Quiet), never from these bytes.
+func quietHandoverAsk(rest string, body []byte) bool {
+	switch rest {
+	case "handover/read":
+		return true
+	case "handover/export":
+		var in struct {
+			Again bool `json:"again"`
+		}
+		return onceEach(body) && json.Unmarshal(body, &in) == nil && in.Again
+	}
+	return false
+}
+
+// mayBeQuiet: a NodeCall to path may answer Quiet, so its "asked" line
+// waits for the answer (handoverCall).
+func mayBeQuiet(path string) bool {
+	return strings.HasSuffix(path, "/handover/read") || strings.HasSuffix(path, "/handover/export")
 }
 
 // handoverCall answers a handover NodeCall: the bus command for it, the
@@ -250,7 +267,9 @@ func handoverCall(route string) (httpapi.Call, bool) {
 			if m.Packing {
 				note = "packing its conversation"
 			}
-			return httpapi.Answer{Code: http.StatusOK, Body: m, Note: note}
+			// An ask again never starts an export (the command says so,
+			// decoded): no line. A first ask always has its lines.
+			return httpapi.Answer{Code: http.StatusOK, Body: m, Note: note, Quiet: in.Again}
 		}, true
 	case agenthandover.ReadCommand{}.Name():
 		return func(ctx context.Context, b *bus.Bus, by access.Caller, id, _ string, body io.Reader) httpapi.Answer {
@@ -268,7 +287,7 @@ func handoverCall(route string) (httpapi.Call, bool) {
 			if err != nil {
 				return httpapi.Acted(err)
 			}
-			return httpapi.Answer{Code: http.StatusOK, Body: ch}
+			return httpapi.Answer{Code: http.StatusOK, Body: ch, Quiet: true}
 		}, true
 	case agenthandover.DoneCommand{}.Name():
 		return func(ctx context.Context, b *bus.Bus, by access.Caller, id, _ string, body io.Reader) httpapi.Answer {
@@ -293,10 +312,39 @@ func handoverCall(route string) (httpapi.Call, bool) {
 }
 
 // readSmall reads a JSON body of at most 4 KB into v; an empty one is {}.
+// A key given twice is refused: encoding/json would keep the last one,
+// and a reader of the first would take the call for another.
 func readSmall(body io.Reader, v any) bool {
 	raw, _ := io.ReadAll(io.LimitReader(body, 4<<10+1))
 	if len(raw) > 4<<10 {
 		return false
 	}
-	return len(bytes.TrimSpace(raw)) == 0 || json.Unmarshal(raw, v) == nil
+	if len(bytes.TrimSpace(raw)) == 0 {
+		return true
+	}
+	return onceEach(raw) && json.Unmarshal(raw, v) == nil
+}
+
+// onceEach: raw is a JSON object with no key twice (at its top level,
+// where a node call's fields are).
+func onceEach(raw []byte) bool {
+	dec := json.NewDecoder(bytes.NewReader(raw))
+	if t, err := dec.Token(); err != nil || t != json.Delim('{') {
+		return false
+	}
+	seen := map[string]bool{}
+	for dec.More() {
+		t, err := dec.Token()
+		k, ok := t.(string)
+		if err != nil || !ok || seen[k] {
+			return false
+		}
+		seen[k] = true
+		var skip json.RawMessage
+		if dec.Decode(&skip) != nil {
+			return false
+		}
+	}
+	t, err := dec.Token()
+	return err == nil && t == json.Delim('}')
 }

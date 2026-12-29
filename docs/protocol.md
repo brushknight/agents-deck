@@ -1765,8 +1765,10 @@ crash are removed when the service starts. A handover still running holds a lock
 folder and on a copy it set aside, so a deck starting meanwhile on the same Claude account leaves them
 alone; a copy set aside with nothing in its place goes back. Words from the other machine are cleaned of control
 characters before they are shown. No listener takes these paths. Both audit logs have the plan, the
-first export ask and the done step; the reads of the archive and the `"again"` asks write no line on
-either machine (one this machine refuses to admit, such as a scope too low, still does). Instead, the machine the
+first export ask and the done step. A read of the archive and an `"again"` ask write no line on
+either machine when they run as asked; the machine the agent leaves decides that from the call it
+decoded, and any of them refused or failed (an answer of 300 or more) writes its lines. A body that
+gives a key twice is refused (`400`). Instead, the machine the
 agent left writes one line when the export ends: how much of the archive was sent, of its size, and
 how it ended (handed over, cancelled, expired, packing failed, or the agent resumed there). Only
 Claude agents move for now.
