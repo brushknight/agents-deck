@@ -21,7 +21,11 @@ type MoveHereCommand struct {
 	Force   bool   // move even with work that isn't pushed
 	// Yes: the person confirmed the folder; needed when Folder is "" (the
 	// project's folder here, which the other machine's manifest names).
-	Yes    bool
+	Yes bool
+	// Plan: move nothing; say what the move would do (the folder here, the
+	// conversation's size) and every reason it would be refused that can
+	// be known before (too big, no room here, work not pushed, the folder).
+	Plan   bool
 	Caller access.Caller
 }
 
@@ -33,14 +37,37 @@ func (c MoveHereCommand) By() access.Caller     { return c.Caller }
 // Action is its audit action, with the agent as the path has it.
 func (c MoveHereCommand) Action() string { return strings.Replace(c.Name(), "{id}", c.AgentID, 1) }
 
+// PlanCommand: the machine an agent may move to asks the one it would
+// leave what the move would carry (POST /v1/agents/<id>/handover/plan
+// over the node link): its conversation's size and where its work stands
+// in git. Nothing changes there.
+type PlanCommand struct {
+	AgentID string
+	Caller  access.Caller
+}
+
+func (PlanCommand) Name() string            { return "node handover/plan" }
+func (PlanCommand) Need() access.Scope      { return access.Admin }
+func (PlanCommand) Surface() access.Surface { return access.Network }
+func (c PlanCommand) By() access.Caller     { return c.Caller }
+func (c PlanCommand) Agent() string         { return c.AgentID }
+
+// Unlocked: reads only.
+func (PlanCommand) Unlocked() {}
+
 // ExportCommand: the machine an agent moves to asks the one it leaves
 // for it (POST /v1/agents/<id>/handover/export over the node link): its
-// conversation's manifest, once its Claude is stopped. Refused while its
-// work isn't pushed, unless Force.
+// Claude is stopped and its conversation packed into one archive. The
+// answer says it is still packing until the archive is ready; the same
+// machine asks again (Again) for the manifest. Refused while its work
+// isn't pushed, unless Force.
 type ExportCommand struct {
 	AgentID string
 	Force   bool
-	Caller  access.Caller
+	// Again: only the export this machine asked for already, as it stands
+	// now; never a new one.
+	Again  bool
+	Caller access.Caller
 }
 
 func (ExportCommand) Name() string            { return "node handover/export" }
@@ -49,12 +76,11 @@ func (ExportCommand) Surface() access.Surface { return access.Network }
 func (c ExportCommand) By() access.Caller     { return c.Caller }
 func (c ExportCommand) Agent() string         { return c.AgentID }
 
-// ReadCommand reads part of a file of a conversation being moved (POST
-// /v1/agents/<id>/handover/read): a file by its place in the manifest, never
-// by path, and only of an agent exported in the last few minutes.
+// ReadCommand reads part of the archive of a conversation being moved
+// (POST /v1/agents/<id>/handover/read): by its offset, never by a path,
+// and only of an agent exported in the last few minutes.
 type ReadCommand struct {
 	AgentID string
-	File    int
 	Offset  int64
 	Caller  access.Caller
 }

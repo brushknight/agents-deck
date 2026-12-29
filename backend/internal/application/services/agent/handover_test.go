@@ -25,7 +25,10 @@ type hoMover struct {
 	busy      string
 	arriveErr error
 	arrived   int
+	stopped   int
 }
+
+func (m *hoMover) StopForMove(string) error { m.stopped++; return nil }
 
 func (m *hoMover) Leaving(string) (controller.Leaving, error) {
 	return controller.Leaving{SessionID: hoSession, Transcript: "/p/x/" + hoSession + ".jsonl", ProjectsDir: "/p", Cwd: "/w/shop"}, nil
@@ -47,13 +50,13 @@ type hoFiles struct {
 	writing                   chan struct{} // Write says it runs, then waits for the go
 }
 
-func (f *hoFiles) List(string, string, string) ([]handover.File, error) {
-	return []handover.File{{Path: "", Size: 6, SHA256: strings.Repeat("a", 64)}}, nil
-}
-func (f *hoFiles) Write(_ string, _ string, _ handover.Manifest, fetch func(int, int64) ([]byte, error)) (string, error) {
+// hoArchive is an archive as a manifest names it.
+var hoArchive = handover.Archive{Size: 30, SHA256: strings.Repeat("c", 64)}
+
+func (f *hoFiles) Write(_ string, _ string, _ handover.Manifest, fetch func(int64) ([]byte, error)) (string, error) {
 	f.plain++
 	if f.fetch {
-		if _, err := fetch(0, 0); err != nil {
+		if _, err := fetch(0); err != nil {
 			return "", err
 		}
 	}
@@ -63,7 +66,7 @@ func (f *hoFiles) Write(_ string, _ string, _ handover.Manifest, fetch func(int,
 	}
 	return "/q/t.jsonl", nil
 }
-func (f *hoFiles) WriteBack(string, string, handover.Manifest, func(int, int64) ([]byte, error)) (string, error) {
+func (f *hoFiles) WriteBack(string, string, handover.Manifest, func(int64) ([]byte, error)) (string, error) {
 	f.back++
 	return "/q/t.jsonl", nil
 }
@@ -108,8 +111,12 @@ func hoPairWith(t *testing.T, hook hoHook) (here *Moves, src *Moves, hm, sm *hoM
 		var out any
 		var err error
 		switch rest {
+		case "handover/plan":
+			out, err = src.PlanExport(ctx, agenthandover.PlanCommand{AgentID: "k3f9a2", Caller: studio})
 		case "handover/export":
-			out, err = src.Export(ctx, agenthandover.ExportCommand{AgentID: "k3f9a2", Caller: studio})
+			var in struct{ Force, Again bool }
+			_ = json.Unmarshal(body, &in)
+			out, err = src.Export(ctx, agenthandover.ExportCommand{AgentID: "k3f9a2", Force: in.Force, Again: in.Again, Caller: studio})
 		case "handover/read":
 			out, err = src.Read(ctx, agenthandover.ReadCommand{AgentID: "k3f9a2", Caller: studio})
 		case "handover/done":

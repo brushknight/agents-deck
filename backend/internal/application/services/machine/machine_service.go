@@ -461,6 +461,8 @@ func nodeCommand(rest string) string {
 	switch rest {
 	case "restart":
 		return agentrestart.AgentRestartCommand{}.Name()
+	case "handover/plan":
+		return agenthandover.PlanCommand{}.Name()
 	case "handover/export":
 		return agenthandover.ExportCommand{}.Name()
 	case "handover/read":

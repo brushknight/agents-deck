@@ -1,8 +1,6 @@
 package sessionfiles
 
 import (
-	"crypto/sha256"
-	"encoding/hex"
 	"os"
 	"path/filepath"
 	"testing"
@@ -32,10 +30,7 @@ func TestWriteBackUndoKeepSweep(t *testing.T) {
 	read := func(p string) string { b, _ := os.ReadFile(p); return string(b) }
 	write(old, "old copy\n")
 	write(filepath.Join(proj, sid, "subagents", "a.jsonl"), "old side\n")
-	sent := []byte("new copy\n")
-	h := sha256.Sum256(sent)
-	m := handover.Manifest{SessionID: sid, Files: []handover.File{{Path: "", Size: int64(len(sent)), SHA256: hex.EncodeToString(h[:])}}}
-	fetch := func(int, int64) ([]byte, error) { return sent, nil }
+	m, fetch := oneFile(t, sid, []byte("new copy\n"), "")
 	if _, err := Write(dir, cwd, m, fetch); err != ErrExists {
 		t.Fatalf("plain write over a copy: %v", err)
 	}

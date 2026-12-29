@@ -84,12 +84,16 @@ machine. Answering, prompts, interrupts and stops go to the agent's machine.
 ## Move an agent to this machine
 
 `agentctl handover <id>@<tag>`, run on the machine the agent moves to, brings a Claude agent from
-another machine here. Its conversation comes over. Its work comes through git: the folder here is
-fast-forwarded to the agent's branch and commit.
+another machine here. Its conversation comes over, packed in one compressed archive. Its work comes
+through git: the folder here is fast-forwarded to the agent's branch and commit.
 
-- agentctl first says which folder here the agent resumes in, and asks you to confirm. By default that
-  is the first folder of its project on this machine; `--folder <path>` picks another one. `--yes`
-  skips the question.
+- Without `--yes`, agentctl only prints the plan and changes nothing: the folder here the agent would
+  resume in, how many files its conversation has and how big it is, the free disk here, the branch its
+  work is on, and anything that would stop the move. Run it again with `--yes` to move it. By default
+  the folder is the first folder of its project on this machine; `--folder <path>` picks another one.
+  Flags go before or after the agent.
+- A conversation moves when it has at most 20000 files and 4 GB, and this machine has that much free
+  disk plus 1 GB to spare. Long conversations take a few minutes: the other machine packs them first.
 - Work that isn't committed and pushed doesn't move. The handover is refused until you push it, unless
   you add `--force`, which moves the conversation and leaves that work behind.
 - A folder here that has changes of its own is left alone. So is one that can't be fast-forwarded. The

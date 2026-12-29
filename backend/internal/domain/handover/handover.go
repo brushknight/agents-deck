@@ -6,8 +6,9 @@
 // and the folder of the same name beside it (subagents' transcripts,
 // tool results), each a regular file under the account's projects
 // folder. Never the account's own files (credentials, settings), never a
-// symbolic link, never a path out of that folder. The agent's work
-// travels through git: the machine it leaves says which branch and
+// symbolic link, never a path out of that folder. It travels packed in
+// one tar.gz archive, with its file list (ListName) last. The agent's
+// work travels through git: the machine it leaves says which branch and
 // commit it was on, and refuses while there is work that isn't pushed.
 package handover
 
@@ -21,13 +22,35 @@ import (
 	"unicode/utf8"
 )
 
-// Caps on what one move carries.
+// Caps on what one move carries. They guard the receiving machine: a
+// conversation over them is refused before anything is written there,
+// and an archive that holds more than it said stops unpacking.
 const (
-	MaxFiles = 500      // files in one conversation
-	MaxBytes = 64 << 20 // all of them together
-	Chunk    = 512 << 10
-	maxRel   = 255
+	MaxFiles = 20000   // files in one conversation
+	MaxBytes = 4 << 30 // all of them together, unpacked
+	// Spare is the free disk the receiving machine keeps beyond the
+	// conversation's size: with less, the move is refused before anything
+	// is written.
+	Spare = 1 << 30
+	Chunk = 512 << 10 // one part of the archive on the link
+	// MaxList is the most the file list in the archive may take.
+	MaxList = 16 << 20
+	// MaxArchive is the most an archive may take: gzip and tar add little
+	// more than a header per file to what they pack.
+	MaxArchive = MaxBytes + MaxFiles*2048 + MaxList + 1<<20
+	maxRel     = 255
 )
+
+// ListName is the archive's last entry: the conversation's file list (a
+// JSON array of File), each file's size and hash as the machine it left
+// read them. The receiving machine checks every file it unpacked against
+// it. The list travels in the archive, not in the manifest: a call's
+// answer on the link stays small.
+const ListName = ".files.json"
+
+// TranscriptName is the transcript's name in the archive (the File with
+// Path "").
+func TranscriptName(session string) string { return session + ".jsonl" }
 
 // sessionRe is a Claude session id: a UUID as Claude writes them, or the
 // deck's own ids for tests (letters, digits, dashes).
@@ -56,16 +79,48 @@ type Work struct {
 	Unpushed string `json:"unpushed,omitempty"`
 }
 
-// Manifest is what the machine an agent leaves gives for it.
+// Archive is the conversation packed in one tar.gz: its size and SHA-256.
+type Archive struct {
+	Size   int64  `json:"size"`
+	SHA256 string `json:"sha256"`
+}
+
+// Manifest is what the machine an agent leaves gives for it: the
+// conversation's file count and size unpacked, and the archive it is
+// packed in. Packing is set while the archive is still being made: the
+// machine asking asks again.
 type Manifest struct {
-	SessionID  string `json:"sessionId"`
-	Title      string `json:"title,omitempty"`
-	AITitle    string `json:"aiTitle,omitempty"`
-	LastPrompt string `json:"lastPrompt,omitempty"`
-	Project    string `json:"project,omitempty"` // its project's name, "" for none
-	Folder     string `json:"folder,omitempty"`  // the folder's last part there, for a project-less agent
-	Work       Work   `json:"work"`
-	Files      []File `json:"files"`
+	SessionID  string  `json:"sessionId"`
+	Title      string  `json:"title,omitempty"`
+	AITitle    string  `json:"aiTitle,omitempty"`
+	LastPrompt string  `json:"lastPrompt,omitempty"`
+	Project    string  `json:"project,omitempty"` // its project's name, "" for none
+	Folder     string  `json:"folder,omitempty"`  // the folder's last part there, for a project-less agent
+	Work       Work    `json:"work"`
+	Files      int     `json:"files"`
+	Bytes      int64   `json:"bytes"`
+	Archive    Archive `json:"archive"`
+	Packing    bool    `json:"packing,omitempty"`
+}
+
+// Packed is a conversation as it was packed: its file count, its size
+// unpacked, and the archive.
+type Packed struct {
+	Files   int
+	Bytes   int64
+	Archive Archive
+}
+
+// Plan is what the machine an agent leaves says of it before a move,
+// changing nothing there: its conversation's file count and size, about
+// how big its archive will be, and where its work stands in git.
+type Plan struct {
+	SessionID string `json:"sessionId"`
+	Project   string `json:"project,omitempty"`
+	Work      Work   `json:"work"`
+	Files     int    `json:"files"`
+	Bytes     int64  `json:"bytes"`
+	Estimate  int64  `json:"estimate,omitempty"`
 }
 
 var (
@@ -75,6 +130,46 @@ var (
 	// no leading "-", no "..", no spaces or control characters.
 	branchRe = regexp.MustCompile(`^[A-Za-z0-9_][A-Za-z0-9._/-]{0,199}$`)
 )
+
+// Fits refuses a conversation of files files and bytes bytes over the
+// caps, with its size and the caps.
+func Fits(files int, bytes int64) error {
+	if files <= MaxFiles && bytes <= MaxBytes {
+		return nil
+	}
+	return fmt.Errorf("the conversation is %s in %d files, and a handover carries at most %s and %d files",
+		Size(bytes), files, Size(MaxBytes), MaxFiles)
+}
+
+// Room refuses a conversation of bytes bytes on a disk with free bytes
+// free: it needs its size and Spare more. The words name both numbers.
+func Room(bytes, free int64) error {
+	if free >= bytes+Spare {
+		return nil
+	}
+	return fmt.Errorf("not enough free disk here: the conversation needs %s (%s, and %s to spare), and %s is free",
+		Size(bytes+Spare), Size(bytes), Size(Spare), Size(free))
+}
+
+// Size is n bytes as people read it: "512 KB", "749 MB", "1.2 GB".
+func Size(n int64) string {
+	switch {
+	case n >= 1<<30:
+		return trim(float64(n)/(1<<30)) + " GB"
+	case n >= 1<<20:
+		return trim(float64(n)/(1<<20)) + " MB"
+	case n >= 1<<10:
+		return trim(float64(n)/(1<<10)) + " KB"
+	}
+	return fmt.Sprintf("%d bytes", n)
+}
+
+func trim(f float64) string {
+	if f >= 100 {
+		return fmt.Sprintf("%.0f", f)
+	}
+	return strings.TrimSuffix(fmt.Sprintf("%.1f", f), ".0")
+}
 
 // ValidRel says whether rel is a file of the session's folder as a
 // manifest writes it: "<session>/<a>/<b>", clean, relative, no "..", no
@@ -107,22 +202,43 @@ func ValidRel(session, rel string) bool {
 }
 
 // Check is m as another machine sent it, refused when it breaks a rule:
-// a session id, the transcript first and once, every other file under the
-// session's folder, sizes and the count within the caps, hashes shaped
-// as SHA-256, and a branch and commit git takes as names only.
+// a session id, a file count and size within the caps, an archive no
+// bigger than such a conversation packs into, with a hash shaped as
+// SHA-256, and a branch and commit git takes as names only.
 func Check(m Manifest) error {
 	if !ValidSession(m.SessionID) {
 		return errors.New("not a session id")
 	}
-	if len(m.Files) == 0 || m.Files[0].Path != "" {
+	if m.Files < 1 || m.Bytes < 0 {
 		return errors.New("no transcript")
 	}
-	if len(m.Files) > MaxFiles {
-		return fmt.Errorf("more than %d files", MaxFiles)
+	if err := Fits(m.Files, m.Bytes); err != nil {
+		return err
+	}
+	if m.Archive.Size <= 0 || m.Archive.Size > MaxArchive || !shaRe.MatchString(m.Archive.SHA256) {
+		return errors.New("no archive, or one bigger than its files")
+	}
+	if w := m.Work; w.Branch != "" && !branchRe.MatchString(w.Branch) || strings.Contains(w.Branch, "..") ||
+		w.Commit != "" && !commitRe.MatchString(w.Commit) || w.Upstream != "" && !branchRe.MatchString(w.Upstream) {
+		return errors.New("a branch or commit git wouldn't take as a name")
+	}
+	return nil
+}
+
+// CheckList is the file list from m's archive, refused when it breaks a
+// rule: the transcript first and once, every other file under the
+// session's folder, sizes and hashes shaped as such, and as many files
+// and bytes as m says.
+func CheckList(m Manifest, files []File) error {
+	if len(files) == 0 || files[0].Path != "" {
+		return errors.New("no transcript")
+	}
+	if len(files) != m.Files {
+		return fmt.Errorf("%d files listed, %d said", len(files), m.Files)
 	}
 	var total int64
 	seen := map[string]bool{}
-	for i, f := range m.Files {
+	for i, f := range files {
 		if i > 0 && f.Path == "" || seen[f.Path] {
 			return errors.New("a file twice")
 		}
@@ -134,13 +250,12 @@ func Check(m Manifest) error {
 			return errors.New("a file with no size or hash")
 		}
 		total += f.Size
-		if total > MaxBytes {
-			return fmt.Errorf("more than %d MB", MaxBytes>>20)
+		if total > m.Bytes {
+			return errors.New("more bytes listed than said")
 		}
 	}
-	if w := m.Work; w.Branch != "" && !branchRe.MatchString(w.Branch) || strings.Contains(w.Branch, "..") ||
-		w.Commit != "" && !commitRe.MatchString(w.Commit) || w.Upstream != "" && !branchRe.MatchString(w.Upstream) {
-		return errors.New("a branch or commit git wouldn't take as a name")
+	if total != m.Bytes {
+		return errors.New("fewer bytes listed than said")
 	}
 	return nil
 }

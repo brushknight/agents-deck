@@ -59,6 +59,41 @@ func helpFor(cmd string) string {
 	return b.String()
 }
 
+// helpForArgs is helpFor, except for a subcommand of agentctl machines
+// (agentctl machines start-on --help): that subcommand's own lines.
+func helpForArgs(cmd string, args []string) string {
+	if a, ok := aliases[cmd]; ok {
+		cmd = a
+	}
+	if cmd == "machines" && len(args) > 0 && !strings.HasPrefix(args[0], "-") {
+		if h := subHelp(machinesUsage, "agentctl machines "+args[0]); h != "" {
+			return h
+		}
+	}
+	return helpFor(cmd)
+}
+
+// subHelp is the lines of text that name the command prefix, each with
+// the lines that go on under it; "" when none does.
+func subHelp(text, prefix string) string {
+	var b strings.Builder
+	in := false
+	for _, line := range strings.Split(text, "\n") {
+		t := strings.TrimPrefix(strings.TrimSpace(line), "usage: ")
+		switch {
+		case t == prefix || strings.HasPrefix(t, prefix+" "):
+			in = true
+		case in && t != "" && !strings.HasPrefix(t, "agentctl "): // goes on under the entry
+		default:
+			in = false
+		}
+		if in {
+			b.WriteString("  " + strings.TrimPrefix(strings.TrimPrefix(line, "usage: "), "       ") + "\n")
+		}
+	}
+	return b.String()
+}
+
 // noArgs refuses any argument to a command that takes none (install,
 // uninstall), so a word it doesn't know never runs it.
 func noArgs(cmd string, args []string) error {

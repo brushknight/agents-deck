@@ -104,7 +104,7 @@ var toolCommands = map[string]struct {
 // nodeCommands are on the bus for calls only another machine sends (a
 // handover): no listener has a route for them (TestHandoverStaysDirect,
 // TestNodeCommandsHaveNoRoute).
-var nodeCommands = map[string]bool{"node handover/export": true, "node handover/read": true, "node handover/done": true}
+var nodeCommands = map[string]bool{"node handover/plan": true, "node handover/export": true, "node handover/read": true, "node handover/done": true}
 
 // No listener takes a node command's path: an admin device gets 400 or
 // 404, never the command.

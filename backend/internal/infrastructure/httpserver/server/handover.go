@@ -34,13 +34,28 @@ import (
 // Moves is this machine's handovers, over what it has now; nil parts
 // (no Mover) where the controller can't (the demo).
 func (s *Server) Moves() *agentsvc.Moves {
-	s.movesOnce.Do(func() { s.moves = agentsvc.NewMoves(s.moveParts) })
+	s.movesOnce.Do(func() {
+		if d := s.archives(); d != "" {
+			sessionfiles.SweepArchives(d) // left by a deck that stopped mid-handover
+		}
+		s.moves = agentsvc.NewMoves(s.moveParts)
+	})
 	return s.moves
+}
+
+// archives is the folder a conversation leaving this machine is packed
+// in: handover in the data folder ("" without one: the system's
+// temporary folder).
+func (s *Server) archives() string {
+	if s.Node == nil || s.Node.Dir == "" {
+		return ""
+	}
+	return filepath.Join(s.Node.Dir, "handover")
 }
 
 // moveParts is what a handover works on here.
 func (s *Server) moveParts() agentsvc.MoveParts {
-	p := agentsvc.MoveParts{Files: sessionfiles.Files{}, Work: s.Git, Now: time.Now}
+	p := agentsvc.MoveParts{Files: sessionfiles.Files{}, Work: s.Git, Now: time.Now, Archives: s.archives()}
 	if p.Work == nil {
 		p.Work = gitwork.Git{}
 	}
@@ -174,7 +189,9 @@ func (a *awayFile) Clear(session string) {
 // the forward's audit line here.
 func (s *Server) actOn(ctx context.Context, by access.Caller, id, rest string, body []byte) (string, int, []byte, error) {
 	machine, a, err := s.machineService().ActOn(ctx, by, id, rest, body)
-	if s.Audit != nil && rest != "handover/read" { // one line per handover step, not per part of a file
+	// One line per handover step: not per part of the archive, nor per
+	// time this machine asks whether it is packed yet.
+	if s.Audit != nil && rest != "handover/read" && !(rest == "handover/export" && bytes.Contains(body, []byte(`"again":true`))) {
 		s.Audit.Log(auditForward(by, "POST", "/v1/agents/"+id+"/"+rest, machine, a.Code, err))
 	}
 	return machine, a.Code, a.Body, err
@@ -184,30 +201,50 @@ func (s *Server) actOn(ctx context.Context, by access.Caller, id, rest string, b
 // answer as JSON.
 func handoverCall(route string) (httpapi.Call, bool) {
 	switch route {
+	case agenthandover.PlanCommand{}.Name():
+		return func(ctx context.Context, b *bus.Bus, by access.Caller, id, _ string, body io.Reader) httpapi.Answer {
+			if !readSmall(body, &struct{}{}) {
+				return httpapi.BadBody(`a plan's body is {}`)
+			}
+			pl, err := bus.Send[agenthandover.PlanCommand, handover.Plan](ctx, b, agenthandover.PlanCommand{AgentID: id, Caller: by})
+			if err != nil {
+				return httpapi.Acted(err)
+			}
+			return httpapi.Answer{Code: http.StatusOK, Body: pl, Note: "said what a handover would carry"}
+		}, true
 	case agenthandover.ExportCommand{}.Name():
 		return func(ctx context.Context, b *bus.Bus, by access.Caller, id, _ string, body io.Reader) httpapi.Answer {
 			var in struct {
 				Force bool `json:"force"`
+				Again bool `json:"again"`
 			}
 			if !readSmall(body, &in) {
-				return httpapi.BadBody(`a handover's body is {"force": true|false}`)
+				return httpapi.BadBody(`a handover's body is {"force": true|false, "again": true|false}`)
 			}
-			m, err := bus.Send[agenthandover.ExportCommand, handover.Manifest](ctx, b, agenthandover.ExportCommand{AgentID: id, Force: in.Force, Caller: by})
+			m, err := bus.Send[agenthandover.ExportCommand, handover.Manifest](ctx, b,
+				agenthandover.ExportCommand{AgentID: id, Force: in.Force, Again: in.Again, Caller: by})
 			if err != nil {
 				return httpapi.Acted(err)
 			}
-			return httpapi.Answer{Code: http.StatusOK, Body: m, Note: "handing over its conversation"}
+			note := "handing over its conversation"
+			if m.Packing {
+				note = "packing its conversation"
+			}
+			return httpapi.Answer{Code: http.StatusOK, Body: m, Note: note}
 		}, true
 	case agenthandover.ReadCommand{}.Name():
 		return func(ctx context.Context, b *bus.Bus, by access.Caller, id, _ string, body io.Reader) httpapi.Answer {
 			var in struct {
-				File   int   `json:"file"`
-				Offset int64 `json:"offset"`
+				Archive bool  `json:"archive"`
+				Offset  int64 `json:"offset"`
 			}
 			if !readSmall(body, &in) {
-				return httpapi.BadBody(`a read's body is {"file": n, "offset": n}`)
+				return httpapi.BadBody(`a read's body is {"archive": true, "offset": n}`)
 			}
-			ch, err := bus.Send[agenthandover.ReadCommand, agentsvc.Chunk](ctx, b, agenthandover.ReadCommand{AgentID: id, File: in.File, Offset: in.Offset, Caller: by})
+			if !in.Archive {
+				return httpapi.BadBody("this machine sends a conversation as one archive: update agents deck on the machine it moves to")
+			}
+			ch, err := bus.Send[agenthandover.ReadCommand, agentsvc.Chunk](ctx, b, agenthandover.ReadCommand{AgentID: id, Offset: in.Offset, Caller: by})
 			if err != nil {
 				return httpapi.Acted(err)
 			}

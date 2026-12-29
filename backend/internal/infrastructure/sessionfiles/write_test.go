@@ -16,6 +16,18 @@ import (
 
 func sha256Hex(b []byte) string { h := sha256.Sum256(b); return hex.EncodeToString(h[:]) }
 
+// oneFile is the manifest and the fetch of a conversation that is only a
+// transcript, body; its list gives sum as the hash ("": body's).
+func oneFile(t *testing.T, session string, body []byte, sum string) (handover.Manifest, func(int64) ([]byte, error)) {
+	t.Helper()
+	f := fileOf("", body)
+	if sum != "" {
+		f.SHA256 = sum
+	}
+	path, a := makeArchive(t, []tarEntry{{name: session + ".jsonl", body: body}, listEntry(f)})
+	return handover.Manifest{SessionID: session, Files: 1, Bytes: int64(len(body)), Archive: a}, fetchFrom(path)
+}
+
 // A failed handover into a session id that already exists here deletes
 // the conversation that was here (undo removes, it doesn't restore).
 func TestUndoDeletesAnExistingTranscript(t *testing.T) {
@@ -34,8 +46,8 @@ func TestUndoDeletesAnExistingTranscript(t *testing.T) {
 	must(os.WriteFile(orig, []byte("the conversation that was here\n"), 0o600))
 
 	sent := []byte("attacker\n")
-	m := handover.Manifest{SessionID: sid, Files: []handover.File{{Path: "", Size: int64(len(sent)), SHA256: sha256Hex([]byte("other"))}}}
-	_, err := Write(dir, cwd, m, func(i int, off int64) ([]byte, error) { return sent[off:], nil })
+	m, fetch := oneFile(t, sid, sent, sha256Hex([]byte("other")))
+	_, err := Write(dir, cwd, m, fetch)
 	if err == nil {
 		t.Fatal("hash mismatch accepted")
 	}
@@ -57,8 +69,8 @@ func TestOverwritesAnotherSession(t *testing.T) {
 	orig := filepath.Join(proj, sid+".jsonl")
 	_ = os.WriteFile(orig, []byte("local live conversation\n"), 0o600)
 	sent := []byte("{\"type\":\"user\",\"message\":\"planted\"}\n")
-	m := handover.Manifest{SessionID: sid, Files: []handover.File{{Path: "", Size: int64(len(sent)), SHA256: sha256Hex(sent)}}}
-	if _, err := Write(dir, cwd, m, func(i int, off int64) ([]byte, error) { return sent[off:], nil }); !errors.Is(err, ErrExists) {
+	m, fetch := oneFile(t, sid, sent, "")
+	if _, err := Write(dir, cwd, m, fetch); !errors.Is(err, ErrExists) {
 		t.Errorf("writing over a session here: %v, want ErrExists", err)
 	}
 	got, _ := os.ReadFile(orig)
