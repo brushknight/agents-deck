@@ -92,8 +92,9 @@ through git: the folder here is fast-forwarded to the agent's branch and commit.
   work is on, and anything that would stop the move. Run it again with `--yes` to move it. By default
   the folder is the first folder of its project on this machine; `--folder <path>` picks another one.
   Flags go before or after the agent.
-- A conversation moves when it has at most 20000 files and 4 GB, and this machine has that much free
-  disk plus 1 GB to spare. Long conversations take a few minutes: the other machine packs them first.
+- A conversation moves when it has at most 20000 files and 4 GB. This machine needs room for the
+  conversation and its packed copy plus 1 GB to spare, and the other machine room for the packed copy
+  plus 1 GB. Long conversations take a few minutes: the other machine packs them first.
 - Work that isn't committed and pushed doesn't move. The handover is refused until you push it, unless
   you add `--force`, which moves the conversation and leaves that work behind.
 - A folder here that has changes of its own is left alone. So is one that can't be fast-forwarded. The

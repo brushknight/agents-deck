@@ -29,11 +29,14 @@ func TestCheck(t *testing.T) {
 		"too big":         func(m *Manifest) { m.Bytes = MaxBytes + 1 },
 		"too many":        func(m *Manifest) { m.Files = MaxFiles + 1 },
 		"no archive":      func(m *Manifest) { m.Archive.Size = 0 },
-		"archive too big": func(m *Manifest) { m.Archive.Size = MaxArchive + 1 },
-		"archive hash":    func(m *Manifest) { m.Archive.SHA256 = "zz" },
-		"branch option":   func(m *Manifest) { m.Work.Branch = "--upload-pack=x" },
-		"branch dotdot":   func(m *Manifest) { m.Work.Branch = "a..b" },
-		"commit":          func(m *Manifest) { m.Work.Commit = "HEAD~1" },
+		"archive too big": func(m *Manifest) { m.Archive.Size = ArchiveCap(m.Files, m.Bytes) + 1 },
+		"archive of nothing": func(m *Manifest) {
+			m.Files, m.Bytes, m.Archive.Size = 1, 0, 1<<30
+		},
+		"archive hash":  func(m *Manifest) { m.Archive.SHA256 = "zz" },
+		"branch option": func(m *Manifest) { m.Work.Branch = "--upload-pack=x" },
+		"branch dotdot": func(m *Manifest) { m.Work.Branch = "a..b" },
+		"commit":        func(m *Manifest) { m.Work.Commit = "HEAD~1" },
 	} {
 		m := good()
 		change(&m)
@@ -86,8 +89,19 @@ func TestFitsAndRoom(t *testing.T) {
 		t.Error("too many files passed")
 	}
 	err = Room(526<<20, 900<<20)
-	if err == nil || !strings.Contains(err.Error(), "needs 1.5 GB (526 MB, and 1 GB to spare)") || !strings.Contains(err.Error(), "900 MB is free") {
+	if err == nil || !strings.Contains(err.Error(), "needs 1.5 GB (526 MB for the conversation and its archive, and 1 GB to spare)") ||
+		!strings.Contains(err.Error(), "900 MB is free") {
 		t.Errorf("no room: %v", err)
+	}
+	if PackRoom(100<<20, 1<<30+100<<20) != nil {
+		t.Error("pack refused at the line")
+	}
+	err = PackRoom(5<<30, 6<<30-1)
+	if err == nil || !strings.Contains(err.Error(), "needs 6 GB (about 5 GB packed, and 1 GB to spare)") || !strings.Contains(err.Error(), "6 GB is free") {
+		t.Errorf("no room to pack: %v", err)
+	}
+	if Needs(100, 20) != 120 || Needs(100, 0) != 200 {
+		t.Error("Needs")
 	}
 }
 

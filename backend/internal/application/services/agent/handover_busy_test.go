@@ -71,6 +71,9 @@ func TestBusyCheckedTooEarly(t *testing.T) {
 	remote := func(_ context.Context, _ access.Caller, id, rest string, _ []byte) (string, int, []byte, error) {
 		local := strings.SplitN(id, "@", 2)[0]
 		switch rest {
+		case "handover/plan":
+			b, _ := json.Marshal(handover.Plan{SessionID: sess[local], Files: 1, Work: handover.Work{Branch: branch[local], Commit: strings.Repeat("b", 40)}})
+			return "attic", 200, b, nil
 		case "handover/export":
 			b, _ := json.Marshal(handover.Manifest{SessionID: sess[local], Files: 1, Archive: handover.Archive{Size: 30, SHA256: sum},
 				Work: handover.Work{Branch: branch[local], Commit: strings.Repeat("b", 40)}})

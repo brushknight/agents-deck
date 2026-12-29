@@ -10,6 +10,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"log"
 	"net/http"
@@ -20,6 +21,7 @@ import (
 	"time"
 
 	"github.com/brushknight/agents-deck/backend/internal/application/bus"
+	"github.com/brushknight/agents-deck/backend/internal/application/devices"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/controller"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/in/commands/agenthandover"
 	agentsvc "github.com/brushknight/agents-deck/backend/internal/application/services/agent"
@@ -56,6 +58,14 @@ func (s *Server) archives() string {
 // moveParts is what a handover works on here.
 func (s *Server) moveParts() agentsvc.MoveParts {
 	p := agentsvc.MoveParts{Files: sessionfiles.Files{}, Work: s.Git, Now: time.Now, Archives: s.archives()}
+	if s.Audit != nil {
+		// The reads of an archive and the asks whether it is packed get no
+		// line each (runFromMachine): this one says how the export ended.
+		p.Ended = func(agent, by string, sent, size int64, outcome string) {
+			s.Audit.Log(devices.AuditEntry{Device: by, Action: "handover of " + agent + " ended", Status: http.StatusOK,
+				Detail: fmt.Sprintf("%s: %s of the %s archive sent to %s", outcome, handover.Size(sent), handover.Size(size), by)})
+		}
+	}
 	if p.Work == nil {
 		p.Work = gitwork.Git{}
 	}
@@ -191,10 +201,19 @@ func (s *Server) actOn(ctx context.Context, by access.Caller, id, rest string, b
 	machine, a, err := s.machineService().ActOn(ctx, by, id, rest, body)
 	// One line per handover step: not per part of the archive, nor per
 	// time this machine asks whether it is packed yet.
-	if s.Audit != nil && rest != "handover/read" && !(rest == "handover/export" && bytes.Contains(body, []byte(`"again":true`))) {
+	if s.Audit != nil && !quietHandoverCall(rest, body) {
 		s.Audit.Log(auditForward(by, "POST", "/v1/agents/"+id+"/"+rest, machine, a.Code, err))
 	}
 	return machine, a.Code, a.Body, err
+}
+
+// quietHandoverCall: rest (as "handover/read") with body is a call of a
+// handover that writes no audit line on either machine: a part of the
+// archive, or an ask whether it is packed yet. A handover sends hundreds
+// of them; the machine it leaves writes one line when its export ends
+// (MoveParts.Ended), with how much was sent.
+func quietHandoverCall(rest string, body []byte) bool {
+	return rest == "handover/read" || rest == "handover/export" && bytes.Contains(body, []byte(`"again":true`))
 }
 
 // handoverCall answers a handover NodeCall: the bus command for it, the
@@ -215,14 +234,15 @@ func handoverCall(route string) (httpapi.Call, bool) {
 	case agenthandover.ExportCommand{}.Name():
 		return func(ctx context.Context, b *bus.Bus, by access.Caller, id, _ string, body io.Reader) httpapi.Answer {
 			var in struct {
-				Force bool `json:"force"`
-				Again bool `json:"again"`
+				Force   bool `json:"force"`
+				Again   bool `json:"again"`
+				Archive bool `json:"archive"`
 			}
 			if !readSmall(body, &in) {
-				return httpapi.BadBody(`a handover's body is {"force": true|false, "again": true|false}`)
+				return httpapi.BadBody(`a handover's body is {"force": true|false, "again": true|false, "archive": true}`)
 			}
 			m, err := bus.Send[agenthandover.ExportCommand, handover.Manifest](ctx, b,
-				agenthandover.ExportCommand{AgentID: id, Force: in.Force, Again: in.Again, Caller: by})
+				agenthandover.ExportCommand{AgentID: id, Force: in.Force, Again: in.Again, Archive: in.Archive, Caller: by})
 			if err != nil {
 				return httpapi.Acted(err)
 			}

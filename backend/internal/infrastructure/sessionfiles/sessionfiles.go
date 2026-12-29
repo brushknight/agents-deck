@@ -165,18 +165,21 @@ func WriteBack(dir, cwd string, m handover.Manifest, fetch func(off int64) ([]by
 	return write(dir, cwd, m, true, fetch)
 }
 
+// diskFree is Free, a variable for tests.
+var diskFree = Free
+
 // write fetches the archive into a staging folder beside the session,
 // checks its hash, unpacks it there, each file checked against its size
 // and hash, and only when all arrived whole renames them into place;
 // nothing that was here is touched before that. A disk without room for
-// the conversation and handover.Spare more is refused before anything is
-// written. It gives the transcript's path.
+// the conversation, its archive beside it and handover.Spare more is
+// refused before anything is fetched. It gives the transcript's path.
 func write(dir, cwd string, m handover.Manifest, back bool, fetch func(off int64) ([]byte, error)) (string, error) {
 	if err := handover.Check(m); err != nil {
 		return "", err
 	}
-	if free, err := Free(dir); err == nil {
-		if err := handover.Room(m.Bytes, free); err != nil {
+	if free, err := diskFree(dir); err == nil {
+		if err := handover.Room(m.Bytes+m.Archive.Size, free); err != nil {
 			return "", err
 		}
 	}

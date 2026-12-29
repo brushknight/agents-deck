@@ -25,6 +25,7 @@ type sizedFiles struct {
 	files   int
 	bytes   int64
 	free    int64
+	later   []int64 // free disk said first, before free
 	packErr error
 	packing chan struct{} // Pack waits for it, when set
 
@@ -36,7 +37,22 @@ type sizedFiles struct {
 func (f *sizedFiles) Size(string, string, string) (int, int64, int64, error) {
 	return f.files, f.bytes, f.bytes / 8, nil
 }
-func (f *sizedFiles) Free(string) (int64, error) { return f.free, nil }
+
+// Free is the free disk set (none set: plenty), or the next of later,
+// once each, when set.
+func (f *sizedFiles) Free(string) (int64, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if len(f.later) > 0 {
+		n := f.later[0]
+		f.later = f.later[1:]
+		return n, nil
+	}
+	if f.free == 0 {
+		return 100 << 30, nil
+	}
+	return f.free, nil
+}
 func (f *sizedFiles) Pack(ctx context.Context, _, _, _, _ string) (string, handover.Packed, error) {
 	if f.packing != nil {
 		select {
@@ -85,9 +101,9 @@ func planPair(sf, hf *sizedFiles, git GitWork) (here, src *Moves, hm, sm *hoMove
 		case "handover/plan":
 			out, err = src.PlanExport(ctx, agenthandover.PlanCommand{AgentID: "k3f9a2", Caller: studio})
 		case "handover/export":
-			var in struct{ Force, Again bool }
+			var in struct{ Force, Again, Archive bool }
 			_ = json.Unmarshal(body, &in)
-			out, err = src.Export(ctx, agenthandover.ExportCommand{AgentID: "k3f9a2", Force: in.Force, Again: in.Again, Caller: studio})
+			out, err = src.Export(ctx, agenthandover.ExportCommand{AgentID: "k3f9a2", Force: in.Force, Again: in.Again, Archive: in.Archive, Caller: studio})
 		case "handover/read":
 			out, err = src.Read(ctx, agenthandover.ReadCommand{AgentID: "k3f9a2", Caller: studio})
 		case "handover/done":
@@ -231,7 +247,8 @@ func TestHandoverPackingFails(t *testing.T) {
 // other machine is told, and its archive goes.
 func TestHandoverNoRoomDropsTheArchive(t *testing.T) {
 	sf := &sizedFiles{files: 2, bytes: 3 << 30}
-	here, _, hm, sm := planPair(sf, &sizedFiles{free: 3 << 30}, nil)
+	// Room when the plan asks; the disk filled before the archive came.
+	here, _, hm, sm := planPair(sf, &sizedFiles{free: 3 << 30, later: []int64{40 << 30}}, nil)
 	_, err := hoHere(here, "/w/shop")
 	if err == nil || !strings.Contains(err.Error(), "not enough free disk here") || !strings.Contains(err.Error(), "3 GB is free") {
 		t.Fatalf("said: %v", err)
@@ -266,11 +283,11 @@ func TestUnclaimedExportExpires(t *testing.T) {
 	m := NewMoves(func() MoveParts { return MoveParts{Mover: &hoMover{}, Files: sf, Now: clock} })
 	m.expireEvery = time.Millisecond
 	studio := access.Caller{Kind: access.KindDevice, Name: "studio", Scope: access.Admin, Via: access.Network, FromMachine: true}
-	if _, err := m.Export(context.Background(), agenthandover.ExportCommand{AgentID: "k3f9a2", Caller: studio}); err != nil {
+	if _, err := m.Export(context.Background(), agenthandover.ExportCommand{AgentID: "k3f9a2", Archive: true, Caller: studio}); err != nil {
 		t.Fatal(err)
 	}
 	for i := 0; i < 1000; i++ {
-		if mf, err := m.Export(context.Background(), agenthandover.ExportCommand{AgentID: "k3f9a2", Again: true, Caller: studio}); err == nil && !mf.Packing {
+		if mf, err := m.Export(context.Background(), agenthandover.ExportCommand{AgentID: "k3f9a2", Again: true, Archive: true, Caller: studio}); err == nil && !mf.Packing {
 			break
 		}
 		time.Sleep(time.Millisecond)

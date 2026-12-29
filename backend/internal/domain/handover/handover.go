@@ -35,11 +35,15 @@ const (
 	Chunk = 512 << 10 // one part of the archive on the link
 	// MaxList is the most the file list in the archive may take.
 	MaxList = 16 << 20
-	// MaxArchive is the most an archive may take: gzip and tar add little
-	// more than a header per file to what they pack.
-	MaxArchive = MaxBytes + MaxFiles*2048 + MaxList + 1<<20
-	maxRel     = 255
+	maxRel  = 255
 )
+
+// ArchiveCap is the most the archive of files files and bytes bytes may
+// take: gzip grows what doesn't pack by a few bytes per 64 KB, and tar
+// adds a header and padding per file, and the list.
+func ArchiveCap(files int, bytes int64) int64 {
+	return bytes + bytes/1000 + int64(files)*4096 + MaxList + 1<<20
+}
 
 // ListName is the archive's last entry: the conversation's file list (a
 // JSON array of File), each file's size and hash as the machine it left
@@ -121,6 +125,9 @@ type Plan struct {
 	Files     int    `json:"files"`
 	Bytes     int64  `json:"bytes"`
 	Estimate  int64  `json:"estimate,omitempty"`
+	// Refused is why the machine the agent leaves would refuse the move
+	// once it is asked (not enough free disk there to pack it).
+	Refused []string `json:"refused,omitempty"`
 }
 
 var (
@@ -141,14 +148,36 @@ func Fits(files int, bytes int64) error {
 		Size(bytes), files, Size(MaxBytes), MaxFiles)
 }
 
-// Room refuses a conversation of bytes bytes on a disk with free bytes
-// free: it needs its size and Spare more. The words name both numbers.
-func Room(bytes, free int64) error {
-	if free >= bytes+Spare {
+// Room refuses a move on the receiving machine when its disk, with free
+// bytes free, can't take need bytes (the conversation unpacked and its
+// archive beside it) and Spare more. The words name both numbers.
+func Room(need, free int64) error {
+	if free >= need+Spare {
 		return nil
 	}
-	return fmt.Errorf("not enough free disk here: the conversation needs %s (%s, and %s to spare), and %s is free",
-		Size(bytes+Spare), Size(bytes), Size(Spare), Size(free))
+	return fmt.Errorf("not enough free disk here: the move needs %s (%s for the conversation and its archive, and %s to spare), and %s is free",
+		Size(need+Spare), Size(need), Size(Spare), Size(max(free, 0)))
+}
+
+// PackRoom refuses packing an archive of about archive bytes on the
+// machine an agent leaves, with free bytes free: it needs that and Spare
+// more.
+func PackRoom(archive, free int64) error {
+	if free >= archive+Spare {
+		return nil
+	}
+	return fmt.Errorf("not enough free disk to pack the conversation there: it needs %s (about %s packed, and %s to spare), and %s is free",
+		Size(archive+Spare), Size(archive), Size(Spare), Size(max(free, 0)))
+}
+
+// Needs is what a move of a conversation of bytes bytes, with an archive
+// of about estimate bytes, takes on the receiving machine's disk: both
+// (twice its size when there is no estimate).
+func Needs(bytes, estimate int64) int64 {
+	if estimate <= 0 {
+		return 2 * bytes
+	}
+	return bytes + estimate
 }
 
 // Size is n bytes as people read it: "512 KB", "749 MB", "1.2 GB".
@@ -215,7 +244,7 @@ func Check(m Manifest) error {
 	if err := Fits(m.Files, m.Bytes); err != nil {
 		return err
 	}
-	if m.Archive.Size <= 0 || m.Archive.Size > MaxArchive || !shaRe.MatchString(m.Archive.SHA256) {
+	if m.Archive.Size <= 0 || m.Archive.Size > ArchiveCap(m.Files, m.Bytes) || !shaRe.MatchString(m.Archive.SHA256) {
 		return errors.New("no archive, or one bigger than its files")
 	}
 	if w := m.Work; w.Branch != "" && !branchRe.MatchString(w.Branch) || strings.Contains(w.Branch, "..") ||

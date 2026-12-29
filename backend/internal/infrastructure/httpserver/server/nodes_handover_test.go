@@ -239,6 +239,17 @@ func TestHandoverAcrossMachines(t *testing.T) {
 			t.Errorf("audit misses %s:\nstudio:\n%s\nattic:\n%s", step, logA, logB)
 		}
 	}
+	// No line per part of the archive or per ask whether it is packed, on
+	// either machine; attic says once how the export ended.
+	for name, log := range map[string][]byte{"studio": logA, "attic": logB} {
+		if strings.Contains(string(log), "handover/read") || strings.Contains(string(log), `\"again\":true`) {
+			t.Errorf("%s logs the reads:\n%s", name, log)
+		}
+	}
+	if !strings.Contains(string(logB), "handover of k3f9a2 ended") || !strings.Contains(string(logB), "handed over: ") ||
+		!strings.Contains(string(logB), "archive sent to studio") {
+		t.Errorf("attic has no line for the export's end:\n%s", logB)
+	}
 	// attic's archive went with the move.
 	if d := b.s.archives(); d != "" {
 		if ents, _ := os.ReadDir(d); len(ents) != 0 {

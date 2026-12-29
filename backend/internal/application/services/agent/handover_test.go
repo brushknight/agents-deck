@@ -114,9 +114,9 @@ func hoPairWith(t *testing.T, hook hoHook) (here *Moves, src *Moves, hm, sm *hoM
 		case "handover/plan":
 			out, err = src.PlanExport(ctx, agenthandover.PlanCommand{AgentID: "k3f9a2", Caller: studio})
 		case "handover/export":
-			var in struct{ Force, Again bool }
+			var in struct{ Force, Again, Archive bool }
 			_ = json.Unmarshal(body, &in)
-			out, err = src.Export(ctx, agenthandover.ExportCommand{AgentID: "k3f9a2", Force: in.Force, Again: in.Again, Caller: studio})
+			out, err = src.Export(ctx, agenthandover.ExportCommand{AgentID: "k3f9a2", Force: in.Force, Again: in.Again, Archive: in.Archive, Caller: studio})
 		case "handover/read":
 			out, err = src.Read(ctx, agenthandover.ReadCommand{AgentID: "k3f9a2", Caller: studio})
 		case "handover/done":
@@ -204,7 +204,7 @@ func TestHandoverExportGoneWhenResumed(t *testing.T) {
 	_, src, _, sm, _, _ := hoPair(t)
 	studio := access.Caller{Kind: access.KindDevice, Name: "studio", Scope: access.Admin, Via: access.Network, FromMachine: true}
 	ctx := context.Background()
-	if _, err := src.Export(ctx, agenthandover.ExportCommand{AgentID: "k3f9a2", Caller: studio}); err != nil {
+	if _, err := src.Export(ctx, agenthandover.ExportCommand{AgentID: "k3f9a2", Archive: true, Caller: studio}); err != nil {
 		t.Fatal(err)
 	}
 	sm.resumed = true

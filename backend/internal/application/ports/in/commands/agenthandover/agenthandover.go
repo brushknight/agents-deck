@@ -66,8 +66,12 @@ type ExportCommand struct {
 	Force   bool
 	// Again: only the export this machine asked for already, as it stands
 	// now; never a new one.
-	Again  bool
-	Caller access.Caller
+	Again bool
+	// Archive: the machine asking reads the conversation as one archive.
+	// Without it (a machine from before the archive) the export is refused
+	// before anything stops.
+	Archive bool
+	Caller  access.Caller
 }
 
 func (ExportCommand) Name() string            { return "node handover/export" }

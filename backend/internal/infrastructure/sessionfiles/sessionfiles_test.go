@@ -6,6 +6,7 @@ import (
 	"crypto/rand"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/brushknight/agents-deck/backend/internal/domain/handover"
@@ -157,11 +158,27 @@ func TestWriteRefusesOverTheCaps(t *testing.T) {
 	for _, m := range []handover.Manifest{
 		{SessionID: sid, Files: handover.MaxFiles + 1, Bytes: 1, Archive: handover.Archive{Size: 1, SHA256: sha256Hex(nil)}},
 		{SessionID: sid, Files: 1, Bytes: handover.MaxBytes + 1, Archive: handover.Archive{Size: 1, SHA256: sha256Hex(nil)}},
+		// Nothing to unpack, and an archive of 3 GB to fetch.
+		{SessionID: sid, Files: 1, Bytes: 0, Archive: handover.Archive{Size: 3 << 30, SHA256: sha256Hex(nil)}},
 	} {
 		fetched := false
 		_, err := Write(filepath.Join(t.TempDir(), "projects"), "/elsewhere/shop", m, func(int64) ([]byte, error) { fetched = true; return nil, nil })
 		if err == nil || fetched {
 			t.Errorf("%+v: %v, fetched %v", m, err, fetched)
 		}
+	}
+}
+
+// The archive takes disk beside the files it unpacks: a disk with room
+// for the files but not for both is refused before anything is fetched.
+func TestWriteCountsTheArchive(t *testing.T) {
+	old := diskFree
+	t.Cleanup(func() { diskFree = old })
+	diskFree = func(string) (int64, error) { return handover.Spare + 3<<20, nil }
+	m := handover.Manifest{SessionID: sid, Files: 1, Bytes: 2 << 20, Archive: handover.Archive{Size: 2 << 20, SHA256: sha256Hex(nil)}}
+	fetched := false
+	_, err := Write(filepath.Join(t.TempDir(), "projects"), "/elsewhere/shop", m, func(int64) ([]byte, error) { fetched = true; return nil, nil })
+	if err == nil || fetched || !strings.Contains(err.Error(), "(4 MB for the conversation and its archive") {
+		t.Errorf("%v, fetched %v", err, fetched)
 	}
 }

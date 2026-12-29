@@ -261,8 +261,12 @@ func SweepArchives(dir string) {
 }
 
 // Free is the disk space free at dir, or at the nearest folder above it
-// that exists (dir may not be made yet).
+// that exists (dir may not be made yet); "" is the system's temporary
+// folder, where Pack packs then.
 func Free(dir string) (int64, error) {
+	if dir == "" {
+		dir = os.TempDir()
+	}
 	d := filepath.Clean(dir)
 	for {
 		if fi, err := os.Stat(d); err == nil && fi.IsDir() {

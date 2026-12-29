@@ -68,7 +68,7 @@ func TestExportReadByAnotherMachine(t *testing.T) {
 		return MoveParts{Mover: mv, Files: fakeSessionFiles{}, Now: func() time.Time { return now }}
 	})
 	ctx := context.Background()
-	if _, err := m.Export(ctx, agenthandover.ExportCommand{AgentID: "k3f9a2", Caller: handoverMachine("studio")}); err != nil {
+	if _, err := m.Export(ctx, agenthandover.ExportCommand{AgentID: "k3f9a2", Archive: true, Caller: handoverMachine("studio")}); err != nil {
 		t.Fatal(err)
 	}
 	ch, err := m.Read(ctx, agenthandover.ReadCommand{AgentID: "k3f9a2", Caller: handoverMachine("attic")})
@@ -86,10 +86,10 @@ func TestSecondExportWhileTheFirstRuns(t *testing.T) {
 	mv := &fakeMover{}
 	m := NewMoves(func() MoveParts { return MoveParts{Mover: mv, Files: fakeSessionFiles{}, Now: time.Now} })
 	ctx := context.Background()
-	if _, err := m.Export(ctx, agenthandover.ExportCommand{AgentID: "k3f9a2", Caller: handoverMachine("studio")}); err != nil {
+	if _, err := m.Export(ctx, agenthandover.ExportCommand{AgentID: "k3f9a2", Archive: true, Caller: handoverMachine("studio")}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := m.Export(ctx, agenthandover.ExportCommand{AgentID: "k3f9a2", Caller: handoverMachine("attic")}); err == nil {
+	if _, err := m.Export(ctx, agenthandover.ExportCommand{AgentID: "k3f9a2", Archive: true, Caller: handoverMachine("attic")}); err == nil {
 		t.Error("BUG: a second export of an agent already being moved was accepted")
 	}
 }

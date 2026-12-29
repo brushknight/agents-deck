@@ -1674,14 +1674,21 @@ never waits for one out of reach:
 0. `POST /v1/agents/<id>/handover/plan` (the plan, and the first step of every move): the machine
    the agent would leave checks it as for the export, asks git where its work stands, and answers
    with the conversation's file count, its size and an estimate of its archive's size (from packing
-   the transcript's first 2 MB), reading no file whole and stopping nothing. This machine adds its own
-   checks: the caps, free disk, the folder, a conversation already here. A machine too old for the
-   plan answers `bad path`, said as "runs an older agents deck".
-1. `POST /v1/agents/<id>/handover/export` `{"force", "again"}`: the machine the agent leaves checks it
+   the transcript's first 2 MB), reading no file whole and stopping nothing; its `refused` says when
+   its own disk hasn't room to pack the archive (the estimate plus 1 GB). This machine adds its own
+   checks: the caps, free disk (the conversation's size plus the estimate, or twice its size without
+   one, plus 1 GB, less what moves arriving here now hold), the folder, a conversation already here.
+   A machine too old for the plan answers `bad path`, said as "runs an older agents deck". A move
+   with `"yes"` runs the plan first too, and any refusal in it refuses the move before step 1, so
+   nothing stops on the other machine.
+1. `POST /v1/agents/<id>/handover/export` `{"force", "again", "archive": true}`: an export without
+   `"archive": true` (a machine from before the archive) is refused (`400`, "update agents deck on
+   the machine it moves to") before anything stops. The machine the agent leaves checks it
    is a Claude agent it started (not a session started by hand, Codex or a shell), with a
    conversation; asks git where its folder's work stands, and refuses (`409`) while it has changes
    not committed or commits not pushed (`--force` moves it anyway, and that work stays behind);
-   refuses (`422`) a conversation over the caps, with its size and the caps; stops its Claude, waiting
+   refuses (`422`) a conversation over the caps, with its size and the caps; refuses (`507`) when its
+   disk hasn't room for the archive's estimate plus 1 GB, naming both; stops its Claude, waiting
    for it to finish writing; and packs the conversation into one tar.gz archive in its data folder
    (`handover/`), streamed to disk: the transcript (`<session>.jsonl`), the regular files in the
    folder beside it, then their list (`.files.json`: each file's path, size and SHA-256, hashed as it
@@ -1701,8 +1708,9 @@ never waits for one out of reach:
    archive) is refused (`400`).
 3. This machine checks the manifest (a session id, the caps, an archive no bigger than such a
    conversation packs into, a branch and commit git takes only as names) and refuses (`507`) when its
-   disk has less free than the conversation's size plus 1 GB, naming both, before anything is
-   written. It fetches the archive into a staging folder beside the session in its Claude account and
+   disk has less free than the conversation's size plus the archive's size plus 1 GB, naming both,
+   before anything is fetched. That room is held until the move ends, so two moves arriving at once
+   are counted together. It fetches the archive into a staging folder beside the session in its Claude account and
    checks its SHA-256, then unpacks it there, one file at a time: only regular files (no links,
    devices or folders), each named as the transcript or a file under the session's folder (no `..`,
    no absolute path), once, and no more files or bytes than the manifest says, whatever a header
@@ -1756,8 +1764,12 @@ on the machine it left, and moves only with `--force`, which leaves it behind. S
 crash are removed when the service starts. A handover still running holds a lock on its staging
 folder and on a copy it set aside, so a deck starting meanwhile on the same Claude account leaves them
 alone; a copy set aside with nothing in its place goes back. Words from the other machine are cleaned of control
-characters before they are shown. No listener takes these paths; both audit logs have each step but
-the reads and the "again" asks. Only Claude agents move for now.
+characters before they are shown. No listener takes these paths. Both audit logs have the plan, the
+first export ask and the done step; the reads of the archive and the `"again"` asks write no line on
+either machine (one this machine refuses to admit, such as a scope too low, still does). Instead, the machine the
+agent left writes one line when the export ends: how much of the archive was sent, of its size, and
+how it ended (handed over, cancelled, expired, packing failed, or the agent resumed there). Only
+Claude agents move for now.
 
 **Viewing another machine.** A machine can let the other machines of its workspace view it: its
 dashboard, its agents and its settings, as it sees them. That needs a **view password**, set on the
