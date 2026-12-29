@@ -10,6 +10,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"log"
 	"net/http"
@@ -20,6 +21,7 @@ import (
 	"time"
 
 	"github.com/brushknight/agents-deck/backend/internal/application/bus"
+	"github.com/brushknight/agents-deck/backend/internal/application/devices"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/controller"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/in/commands/agenthandover"
 	agentsvc "github.com/brushknight/agents-deck/backend/internal/application/services/agent"
@@ -34,13 +36,36 @@ import (
 // Moves is this machine's handovers, over what it has now; nil parts
 // (no Mover) where the controller can't (the demo).
 func (s *Server) Moves() *agentsvc.Moves {
-	s.movesOnce.Do(func() { s.moves = agentsvc.NewMoves(s.moveParts) })
+	s.movesOnce.Do(func() {
+		if d := s.archives(); d != "" {
+			sessionfiles.SweepArchives(d) // left by a deck that stopped mid-handover
+		}
+		s.moves = agentsvc.NewMoves(s.moveParts)
+	})
 	return s.moves
+}
+
+// archives is the folder a conversation leaving this machine is packed
+// in: handover in the data folder ("" without one: the system's
+// temporary folder).
+func (s *Server) archives() string {
+	if s.Node == nil || s.Node.Dir == "" {
+		return ""
+	}
+	return filepath.Join(s.Node.Dir, "handover")
 }
 
 // moveParts is what a handover works on here.
 func (s *Server) moveParts() agentsvc.MoveParts {
-	p := agentsvc.MoveParts{Files: sessionfiles.Files{}, Work: s.Git, Now: time.Now}
+	p := agentsvc.MoveParts{Files: sessionfiles.Files{}, Work: s.Git, Now: time.Now, Archives: s.archives()}
+	if s.Audit != nil {
+		// The reads of an archive and the asks whether it is packed get no
+		// line each (runFromMachine): this one says how the export ended.
+		p.Ended = func(agent, by string, sent, size int64, outcome string) {
+			s.Audit.Log(devices.AuditEntry{Device: by, Action: "handover of " + agent + " ended", Status: http.StatusOK,
+				Detail: fmt.Sprintf("%s: %s of the %s archive sent to %s", outcome, handover.Size(sent), handover.Size(size), by)})
+		}
+	}
 	if p.Work == nil {
 		p.Work = gitwork.Git{}
 	}
@@ -174,44 +199,95 @@ func (a *awayFile) Clear(session string) {
 // the forward's audit line here.
 func (s *Server) actOn(ctx context.Context, by access.Caller, id, rest string, body []byte) (string, int, []byte, error) {
 	machine, a, err := s.machineService().ActOn(ctx, by, id, rest, body)
-	if s.Audit != nil && rest != "handover/read" { // one line per handover step, not per part of a file
+	// One line per handover step: not per part of the archive, nor per
+	// time this machine asks whether it is packed yet.
+	// A refusal or a call that didn't go is written all the same.
+	if s.Audit != nil && !(err == nil && a.Code < 300 && quietHandoverAsk(rest, body)) {
 		s.Audit.Log(auditForward(by, "POST", "/v1/agents/"+id+"/"+rest, machine, a.Code, err))
 	}
 	return machine, a.Code, a.Body, err
+}
+
+// quietHandoverAsk: rest (as "handover/read") with body, which this
+// machine made (Moves.Here), decoded, is a part of the archive or an ask
+// whether it is packed yet. A handover sends hundreds of them; the
+// machine it leaves writes one line when its export ends
+// (MoveParts.Ended), with how much was sent. That machine decides from
+// the command it decoded (httpapi.Answer.Quiet), never from these bytes.
+func quietHandoverAsk(rest string, body []byte) bool {
+	switch rest {
+	case "handover/read":
+		return true
+	case "handover/export":
+		var in struct {
+			Again bool `json:"again"`
+		}
+		return onceEach(body) && json.Unmarshal(body, &in) == nil && in.Again
+	}
+	return false
+}
+
+// mayBeQuiet: a NodeCall to path may answer Quiet, so its "asked" line
+// waits for the answer (handoverCall).
+func mayBeQuiet(path string) bool {
+	return strings.HasSuffix(path, "/handover/read") || strings.HasSuffix(path, "/handover/export")
 }
 
 // handoverCall answers a handover NodeCall: the bus command for it, the
 // answer as JSON.
 func handoverCall(route string) (httpapi.Call, bool) {
 	switch route {
-	case agenthandover.ExportCommand{}.Name():
+	case agenthandover.PlanCommand{}.Name():
 		return func(ctx context.Context, b *bus.Bus, by access.Caller, id, _ string, body io.Reader) httpapi.Answer {
-			var in struct {
-				Force bool `json:"force"`
+			if !readSmall(body, &struct{}{}) {
+				return httpapi.BadBody(`a plan's body is {}`)
 			}
-			if !readSmall(body, &in) {
-				return httpapi.BadBody(`a handover's body is {"force": true|false}`)
-			}
-			m, err := bus.Send[agenthandover.ExportCommand, handover.Manifest](ctx, b, agenthandover.ExportCommand{AgentID: id, Force: in.Force, Caller: by})
+			pl, err := bus.Send[agenthandover.PlanCommand, handover.Plan](ctx, b, agenthandover.PlanCommand{AgentID: id, Caller: by})
 			if err != nil {
 				return httpapi.Acted(err)
 			}
-			return httpapi.Answer{Code: http.StatusOK, Body: m, Note: "handing over its conversation"}
+			return httpapi.Answer{Code: http.StatusOK, Body: pl, Note: "said what a handover would carry"}
+		}, true
+	case agenthandover.ExportCommand{}.Name():
+		return func(ctx context.Context, b *bus.Bus, by access.Caller, id, _ string, body io.Reader) httpapi.Answer {
+			var in struct {
+				Force   bool `json:"force"`
+				Again   bool `json:"again"`
+				Archive bool `json:"archive"`
+			}
+			if !readSmall(body, &in) {
+				return httpapi.BadBody(`a handover's body is {"force": true|false, "again": true|false, "archive": true}`)
+			}
+			m, err := bus.Send[agenthandover.ExportCommand, handover.Manifest](ctx, b,
+				agenthandover.ExportCommand{AgentID: id, Force: in.Force, Again: in.Again, Archive: in.Archive, Caller: by})
+			if err != nil {
+				return httpapi.Acted(err)
+			}
+			note := "handing over its conversation"
+			if m.Packing {
+				note = "packing its conversation"
+			}
+			// An ask again never starts an export (the command says so,
+			// decoded): no line. A first ask always has its lines.
+			return httpapi.Answer{Code: http.StatusOK, Body: m, Note: note, Quiet: in.Again}
 		}, true
 	case agenthandover.ReadCommand{}.Name():
 		return func(ctx context.Context, b *bus.Bus, by access.Caller, id, _ string, body io.Reader) httpapi.Answer {
 			var in struct {
-				File   int   `json:"file"`
-				Offset int64 `json:"offset"`
+				Archive bool  `json:"archive"`
+				Offset  int64 `json:"offset"`
 			}
 			if !readSmall(body, &in) {
-				return httpapi.BadBody(`a read's body is {"file": n, "offset": n}`)
+				return httpapi.BadBody(`a read's body is {"archive": true, "offset": n}`)
 			}
-			ch, err := bus.Send[agenthandover.ReadCommand, agentsvc.Chunk](ctx, b, agenthandover.ReadCommand{AgentID: id, File: in.File, Offset: in.Offset, Caller: by})
+			if !in.Archive {
+				return httpapi.BadBody("this machine sends a conversation as one archive: update agents deck on the machine it moves to")
+			}
+			ch, err := bus.Send[agenthandover.ReadCommand, agentsvc.Chunk](ctx, b, agenthandover.ReadCommand{AgentID: id, Offset: in.Offset, Caller: by})
 			if err != nil {
 				return httpapi.Acted(err)
 			}
-			return httpapi.Answer{Code: http.StatusOK, Body: ch}
+			return httpapi.Answer{Code: http.StatusOK, Body: ch, Quiet: true}
 		}, true
 	case agenthandover.DoneCommand{}.Name():
 		return func(ctx context.Context, b *bus.Bus, by access.Caller, id, _ string, body io.Reader) httpapi.Answer {
@@ -236,10 +312,39 @@ func handoverCall(route string) (httpapi.Call, bool) {
 }
 
 // readSmall reads a JSON body of at most 4 KB into v; an empty one is {}.
+// A key given twice is refused: encoding/json would keep the last one,
+// and a reader of the first would take the call for another.
 func readSmall(body io.Reader, v any) bool {
 	raw, _ := io.ReadAll(io.LimitReader(body, 4<<10+1))
 	if len(raw) > 4<<10 {
 		return false
 	}
-	return len(bytes.TrimSpace(raw)) == 0 || json.Unmarshal(raw, v) == nil
+	if len(bytes.TrimSpace(raw)) == 0 {
+		return true
+	}
+	return onceEach(raw) && json.Unmarshal(raw, v) == nil
+}
+
+// onceEach: raw is a JSON object with no key twice (at its top level,
+// where a node call's fields are).
+func onceEach(raw []byte) bool {
+	dec := json.NewDecoder(bytes.NewReader(raw))
+	if t, err := dec.Token(); err != nil || t != json.Delim('{') {
+		return false
+	}
+	seen := map[string]bool{}
+	for dec.More() {
+		t, err := dec.Token()
+		k, ok := t.(string)
+		if err != nil || !ok || seen[k] {
+			return false
+		}
+		seen[k] = true
+		var skip json.RawMessage
+		if dec.Decode(&skip) != nil {
+			return false
+		}
+	}
+	t, err := dec.Token()
+	return err == nil && t == json.Delim('}')
 }

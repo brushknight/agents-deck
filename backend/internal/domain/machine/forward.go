@@ -29,8 +29,8 @@ var agentCalls = map[string]bool{
 // over to the machine that asks for it. Such a call never waits for a
 // machine out of reach.
 var nodeCalls = map[string]bool{
-	"restart":         true,
-	"handover/export": true, "handover/read": true, "handover/done": true, // handing an agent over (domain/handover)
+	"restart":       true,
+	"handover/plan": true, "handover/export": true, "handover/read": true, "handover/done": true, // handing an agent over (domain/handover)
 }
 
 // NodeCall says whether rest is a call for an agent that only another

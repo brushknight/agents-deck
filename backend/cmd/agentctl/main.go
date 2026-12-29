@@ -68,7 +68,10 @@ Agents
                                  over the link, the folder here fast-forwards to its branch and
                                  commit with git, and it resumes here. Its work must be pushed
                                  (--force leaves unpushed work behind); the folder is its project's
-                                 here unless given, and is shown to confirm first (--yes skips that).
+                                 here unless given. Without --yes it only prints the plan (the folder
+                                 here, the conversation's size, its work) and anything that stops the
+                                 move, and changes nothing: run it again with --yes to move it.
+                                 Flags go before or after the agent.
                                  Not to be confused with handoff (another Claude account)
   agentctl resume <agent or session>... [-d] [--force]
                                  bring an agent back and open it: lost with the tmux server
@@ -208,7 +211,7 @@ func main() {
 	}
 	cmd, args := os.Args[1], os.Args[2:]
 	if !noHelpCheck[cmd] && wantsHelp(args) { // before anything reads config or acts
-		fmt.Print(helpFor(cmd))
+		fmt.Print(helpForArgs(cmd, args))
 		return
 	}
 	versionQuiet = quietVersion[cmd]

@@ -4,6 +4,7 @@ package agent
 
 import (
 	"context"
+	"strings"
 	"testing"
 	"time"
 
@@ -12,6 +13,9 @@ import (
 	"github.com/brushknight/agents-deck/backend/internal/domain/access"
 	"github.com/brushknight/agents-deck/backend/internal/domain/handover"
 )
+
+// The machine asking asks again at once while an archive is packed.
+func init() { packPoll = time.Millisecond }
 
 type fakeMover struct {
 	dismissed []string
@@ -34,16 +38,17 @@ func (m *fakeMover) Dismiss(id string) error                    { m.dismissed = 
 
 type fakeSessionFiles struct{}
 
-func (fakeSessionFiles) List(string, string, string) ([]handover.File, error) {
-	return []handover.File{{Path: "", Size: 6, SHA256: "x"}}, nil
+func (fakeSessionFiles) Size(string, string, string) (int, int64, int64, error) { return 1, 6, 30, nil }
+func (fakeSessionFiles) Pack(context.Context, string, string, string, string) (string, handover.Packed, error) {
+	return "/a/handover-1.tar.gz", handover.Packed{Files: 1, Bytes: 6, Archive: handover.Archive{Size: 30, SHA256: strings.Repeat("c", 64)}}, nil
 }
-func (fakeSessionFiles) Read(string, string, handover.File, int64) ([]byte, error) {
-	return []byte("secret"), nil
-}
-func (fakeSessionFiles) Write(string, string, handover.Manifest, func(int, int64) ([]byte, error)) (string, error) {
+func (fakeSessionFiles) ReadArchive(string, int64) ([]byte, error) { return []byte("secret"), nil }
+func (fakeSessionFiles) DropArchive(string)                        {}
+func (fakeSessionFiles) Free(string) (int64, error)                { return 100 << 30, nil }
+func (fakeSessionFiles) Write(string, string, handover.Manifest, func(int64) ([]byte, error)) (string, error) {
 	return "", nil
 }
-func (fakeSessionFiles) WriteBack(string, string, handover.Manifest, func(int, int64) ([]byte, error)) (string, error) {
+func (fakeSessionFiles) WriteBack(string, string, handover.Manifest, func(int64) ([]byte, error)) (string, error) {
 	return "", nil
 }
 func (fakeSessionFiles) Undo(string, string, string) error { return nil }
@@ -59,12 +64,14 @@ func handoverMachine(name string) access.Caller {
 func TestExportReadByAnotherMachine(t *testing.T) {
 	mv := &fakeMover{}
 	now := time.Unix(1_800_000_000, 0)
-	m := NewMoves(func() MoveParts { return MoveParts{Mover: mv, Files: fakeSessionFiles{}, Now: func() time.Time { return now }} })
+	m := NewMoves(func() MoveParts {
+		return MoveParts{Mover: mv, Files: fakeSessionFiles{}, Now: func() time.Time { return now }}
+	})
 	ctx := context.Background()
-	if _, err := m.Export(ctx, agenthandover.ExportCommand{AgentID: "k3f9a2", Caller: handoverMachine("studio")}); err != nil {
+	if _, err := m.Export(ctx, agenthandover.ExportCommand{AgentID: "k3f9a2", Archive: true, Caller: handoverMachine("studio")}); err != nil {
 		t.Fatal(err)
 	}
-	ch, err := m.Read(ctx, agenthandover.ReadCommand{AgentID: "k3f9a2", File: 0, Caller: handoverMachine("attic")})
+	ch, err := m.Read(ctx, agenthandover.ReadCommand{AgentID: "k3f9a2", Caller: handoverMachine("attic")})
 	if err == nil {
 		t.Errorf("BUG: attic read studio's export: %q", ch.Data)
 	}
@@ -79,10 +86,10 @@ func TestSecondExportWhileTheFirstRuns(t *testing.T) {
 	mv := &fakeMover{}
 	m := NewMoves(func() MoveParts { return MoveParts{Mover: mv, Files: fakeSessionFiles{}, Now: time.Now} })
 	ctx := context.Background()
-	if _, err := m.Export(ctx, agenthandover.ExportCommand{AgentID: "k3f9a2", Caller: handoverMachine("studio")}); err != nil {
+	if _, err := m.Export(ctx, agenthandover.ExportCommand{AgentID: "k3f9a2", Archive: true, Caller: handoverMachine("studio")}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := m.Export(ctx, agenthandover.ExportCommand{AgentID: "k3f9a2", Caller: handoverMachine("attic")}); err == nil {
+	if _, err := m.Export(ctx, agenthandover.ExportCommand{AgentID: "k3f9a2", Archive: true, Caller: handoverMachine("attic")}); err == nil {
 		t.Error("BUG: a second export of an agent already being moved was accepted")
 	}
 }

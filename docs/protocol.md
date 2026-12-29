@@ -1656,9 +1656,13 @@ logs have it.
 **Handing an agent over to another machine.** `agentctl handover <id>@<tag> [--folder <path>]
 [--account <name>] [--force] [--yes]` (`POST /admin/v1/agents/<id>@<tag>/handover`, on this computer
 only, admin) moves another machine's Claude agent here: its conversation comes over the link and
-Claude resumes it here; its work comes through git. agentctl first says which folder here it resumes
-in (the one `--folder` names, else its project's first folder here) and asks you to confirm; `--yes`
-skips that for scripts. The API needs a `folder`, or `"yes": true` to take the project's folder here.
+Claude resumes it here; its work comes through git. agentctl always prints the plan first: the folder
+here it resumes in (the one `--folder` names, else its project's first folder here), the
+conversation's file count and size (and about how much will be sent), this machine's free disk, the
+branch and commit its work is on, and every reason the move would be refused that can be known before
+anything stops (step 0). Without `--yes` it stops there and changes nothing; run it again with
+`--yes` to move it. Flags go before or after the agent. The API needs a `folder`, or `"yes": true`
+to take the project's folder here; `"plan": true` moves nothing and answers with the plan.
 A folder where an agent of this machine is working is refused (`409`): one in the same repository
 counts (the folder, a folder above or below it, another worktree of it), checked again right before git
 touches the folder, and from then until the agent runs here no other handover puts an agent in that
@@ -1667,25 +1671,51 @@ agent moves to, and every call is between the two machines, direct, with who ask
 (admin on both: at most the machine's own scope there), so it never goes on to a third machine and
 never waits for one out of reach:
 
-1. `POST /v1/agents/<id>/handover/export`: the machine the agent leaves checks it is a Claude agent
-   it started (not a session started by hand, Codex or a shell), with a conversation; asks git where
-   its folder's work stands, and refuses (`409`) while it has changes not committed or commits not
-   pushed (`--force` moves it anyway, and that work stays behind); stops its Claude, waiting for it
-   to finish writing; and answers with the conversation's list of files: the transcript
-   (`<session>.jsonl`) and the regular files in the folder beside it, each with its size and
-   SHA-256, and the branch, commit and upstream it was on. Never the Claude account's own files
-   (credentials, settings) and never anything outside that session's files: every read goes through
-   the account's projects folder with no way out of it, and a symbolic link anywhere in the
-   conversation refuses the handover (`422`). At most 500 files and 64 MB. The export belongs to the
-   machine that asked: only it reads the files and finishes it. While one holds (10 minutes, and only
-   while the agent is still ended there), another export of the same agent is refused (`409`); the
-   agent resumed or restarted there ends it.
-2. `POST /v1/agents/<id>/handover/read` `{"file", "offset"}`: the files, 512 KB at a time, named by
-   their place in that list, never by a path.
-3. This machine checks the list (paths only under the session's folder, the caps, a branch and
-   commit git takes only as names), and fetches every file into a staging folder beside the session
-   in its Claude account, each checked against its size and hash. Only when all arrived whole are
-   they renamed into place. A session already here (its transcript or folder, names compared without
+0. `POST /v1/agents/<id>/handover/plan` (the plan, and the first step of every move): the machine
+   the agent would leave checks it as for the export, asks git where its work stands, and answers
+   with the conversation's file count, its size and an estimate of its archive's size (from packing
+   the transcript's first 2 MB), reading no file whole and stopping nothing; its `refused` says when
+   its own disk hasn't room to pack the archive (the estimate plus 1 GB). This machine adds its own
+   checks: the caps, free disk (the conversation's size plus the estimate, or twice its size without
+   one, plus 1 GB, less what moves arriving here now hold), the folder, a conversation already here.
+   A machine too old for the plan answers `bad path`, said as "runs an older agents deck". A move
+   with `"yes"` runs the plan first too, and any refusal in it refuses the move before step 1, so
+   nothing stops on the other machine.
+1. `POST /v1/agents/<id>/handover/export` `{"force", "again", "archive": true}`: an export without
+   `"archive": true` (a machine from before the archive) is refused (`400`, "update agents deck on
+   the machine it moves to") before anything stops. The machine the agent leaves checks it
+   is a Claude agent it started (not a session started by hand, Codex or a shell), with a
+   conversation; asks git where its folder's work stands, and refuses (`409`) while it has changes
+   not committed or commits not pushed (`--force` moves it anyway, and that work stays behind);
+   refuses (`422`) a conversation over the caps, with its size and the caps; refuses (`507`) when its
+   disk hasn't room for the archive's estimate plus 1 GB, naming both; stops its Claude, waiting
+   for it to finish writing; and packs the conversation into one tar.gz archive in its data folder
+   (`handover/`), streamed to disk: the transcript (`<session>.jsonl`), the regular files in the
+   folder beside it, then their list (`.files.json`: each file's path, size and SHA-256, hashed as it
+   was packed). Never the Claude account's own files (credentials, settings) and never anything
+   outside that session's files: every read goes through the account's projects folder with no way
+   out of it, and a symbolic link anywhere in the conversation refuses the handover (`422`). The
+   answer says `"packing": true` until the archive is ready; this machine asks again every 2 seconds
+   with `"again": true` (which never starts an export) and then gets the manifest: the file count, the
+   size unpacked, the archive's size and SHA-256, and the branch, commit and upstream it was on. At
+   most 20000 files and 4 GB unpacked. The export belongs to the machine that asked: only it reads
+   the archive and finishes it. While one holds (10 minutes after the last call for it, and only while
+   the agent is still ended there), another export of the same agent is refused (`409`); the agent
+   resumed or restarted there ends it. An export that ends removes its archive; archives left by a
+   deck that stopped are removed when it starts.
+2. `POST /v1/agents/<id>/handover/read` `{"archive": true, "offset"}`: the archive, 512 KB at a
+   time, by offset, never by a path. A read without `"archive": true` (a machine from before the
+   archive) is refused (`400`).
+3. This machine checks the manifest (a session id, the caps, an archive no bigger than such a
+   conversation packs into, a branch and commit git takes only as names) and refuses (`507`) when its
+   disk has less free than the conversation's size plus the archive's size plus 1 GB, naming both,
+   before anything is fetched. That room is held until the move ends, so two moves arriving at once
+   are counted together. It fetches the archive into a staging folder beside the session in its Claude account and
+   checks its SHA-256, then unpacks it there, one file at a time: only regular files (no links,
+   devices or folders), each named as the transcript or a file under the session's folder (no `..`,
+   no absolute path), once, and no more files or bytes than the manifest says, whatever a header
+   claims; then the list, which every file unpacked must match, path, size and SHA-256. Only when
+   all arrived whole are they renamed into place. A session already here (its transcript or folder, names compared without
    case) is never written over (`409`), except an agent moving back: this machine handed that session
    to the machine it now comes from, and no agent here holds it now. Then the old copy is set aside, and put back if the
    handover fails. Only then is the folder put on the agent's branch and commit, and only by
@@ -1719,20 +1749,29 @@ never waits for one out of reach:
    it), the same check the results reader makes, made again right before git writes files by the index; reading where the work stands refuses it too. On the machine the agent
    leaves, git only reads, through a private git folder with none of the repository's config or
    attributes. git 2.44 or later. Then the conversation resumes here as a new agent.
-4. `POST /v1/agents/<id>/handover/done`: the machine it left takes it off its deck (refused unless
-   the agent is still ended there).
+4. `POST /v1/agents/<id>/handover/done`: the machine it left takes it off its deck and removes the
+   archive (refused unless the agent is still ended there).
 
 The answer is `{"id", "from", "work", "left"}`: the agent's id here, the machine it left, what
-happened to the folder, and (when step 4 failed) that it still shows there, ended. Until step 4 the
-agent stays on the machine it left, ended and resumable. A handover that fails after the export takes
-out the files it placed here and tells the other machine (`handover/done` with `{"cancel": true}`),
-which drops the export; `agentctl resume` there brings the agent back. Work that wasn't pushed stays
+happened to the folder, and (when step 4 failed) that it still shows there, ended. With `"plan":
+true` it is `{"from", "plan": {"from", "folder", "files", "bytes", "estimate", "free", "work",
+"refused"}}`, and `refused` lists every reason the move would be refused (empty when it would run).
+Until step 4 the agent stays on the machine it left, ended and resumable. A handover that fails after
+the export takes out the files it placed here (the staging folder and the archive in it) and tells the
+other machine (`handover/done` with `{"cancel": true}`), which drops the export and removes its
+archive; `agentctl resume` there brings the agent back. Work that wasn't pushed stays
 on the machine it left, and moves only with `--force`, which leaves it behind. Staged files left by a
 crash are removed when the service starts. A handover still running holds a lock on its staging
 folder and on a copy it set aside, so a deck starting meanwhile on the same Claude account leaves them
 alone; a copy set aside with nothing in its place goes back. Words from the other machine are cleaned of control
-characters before they are shown. No listener takes these paths; both audit logs have each step but
-the reads. Only Claude agents move for now.
+characters before they are shown. No listener takes these paths. Both audit logs have the plan, the
+first export ask and the done step. A read of the archive and an `"again"` ask write no line on
+either machine when they run as asked; the machine the agent leaves decides that from the call it
+decoded, and any of them refused or failed (an answer of 300 or more) writes its lines. A body that
+gives a key twice is refused (`400`). Instead, the machine the
+agent left writes one line when the export ends: how much of the archive was sent, of its size, and
+how it ended (handed over, cancelled, expired, packing failed, or the agent resumed there). Only
+Claude agents move for now.
 
 **Viewing another machine.** A machine can let the other machines of its workspace view it: its
 dashboard, its agents and its settings, as it sees them. That needs a **view password**, set on the
@@ -1978,7 +2017,7 @@ admin package checks this table against its own routes (`TestDocsListEveryCall`)
 | GET | `/admin/v1/agents` | – | `{"tools": [{"id", "name", "found", "on", "agents", "state", "detail", "note"}], "accounts": [{"name", "color", "default", "agents", "costUsd"}], "colors"}` |
 | POST | `/admin/v1/agents/{id}/restart` | `{"force", "dry"}` (both optional) | `202` `{"id", "title", "result": "restarting"}`: the agent's Claude quits (a clean `/exit`; killed after 10 s, or at once with `force`) and **resumes the same conversation** (`claude --resume <its session id>`) in the same tmux session and slot, with the same id, title, folder, account and hat, so its connectors and tools load again. It runs detached, a second after the answer, so an agent can restart itself. **It never starts a new conversation**: `422` `"failed", "reason": "no session to resume"` (no session id or transcript) before anything is touched; a resume that fails (Claude quits on `--resume`, or comes up on another session) leaves the agent ended on its session, resumable, and its result is `failed`. `409` `"skipped"` for a working agent or one waiting on a question (unless `force`), an ended or lost one (`/resume` and `/v1/restore` bring those back), a shell, Codex (not yet), a simulated agent or a session the deck didn't start; `404` no such agent; `200` `"would restart"` with `dry`. Each outcome is in the audit log. Another machine's agent (`<id>@<tag>`) restarts on its machine, over the link (see "Restarting another machine's agent"); `503` while it is out of reach |
 | GET | `/admin/v1/agents/{id}/restart` | – | the agent's latest restart: `{"id", "title", "result", "reason"}`, `result` `restarting` while it runs, then `restarted` or `failed`; `""` if it never restarted (`agentctl restart` waits on this) |
-| POST | `/admin/v1/agents/{id}/handover` | `{"folder", "account", "force", "yes"}` (a `folder`, or `yes` to take its project's folder here) | `200` `{"id", "from", "work", "left"}`: another machine's Claude agent (`{id}` is `<id>@<tag>`) moves here: its conversation over the link, its work through git (see "Handing an agent over to another machine"). `400` for an agent of this machine, no folder given and no `yes`, no folder of its project here, or a folder that isn't a full path; `409` while its work isn't pushed (unless `force`), while it is being handed over already, for a folder an agent here works in, or a conversation already on this machine; `422` for an agent that can't move (not a Claude agent the deck started, no conversation yet, a symbolic link in it); `503` while that machine is out of reach; `501` in no workspace. Admin, this computer only |
+| POST | `/admin/v1/agents/{id}/handover` | `{"folder", "account", "force", "yes", "plan"}` (a `folder`, or `yes` to take its project's folder here; `plan` alone moves nothing) | `200` `{"id", "from", "work", "left"}`: another machine's Claude agent (`{id}` is `<id>@<tag>`) moves here: its conversation over the link, packed in one archive, its work through git (see "Handing an agent over to another machine"). With `plan`: `200` `{"from", "plan"}`, what the move would do and every reason it would be refused (`plan.refused`), nothing stopped or moved. `400` for an agent of this machine, no folder given and no `yes`, no folder of its project here, or a folder that isn't a full path; `409` while its work isn't pushed (unless `force`), while it is being handed over already, for a folder an agent here works in, or a conversation already on this machine; `422` for an agent that can't move (not a Claude agent the deck started, no conversation yet, a symbolic link in it, over 20000 files or 4 GB); `507` when this machine's disk has less free than the conversation and 1 GB more; `503` while that machine is out of reach; `501` in no workspace. Admin, this computer only |
 | POST | `/admin/v1/agents/restart-idle` | `{"dry"}` (optional) | `{"results": [{"id", "title", "result", "reason"}]}`: every idle agent that can restart is `restarting`, one at a time 3 s apart; the rest `skipped` or `failed` with why. One failing doesn't stop the others |
 | POST | `/admin/v1/accounts/{name}/color` | `{"color"}` | `204`; `409` on a demo deck, which never changes your accounts |
 | POST | `/admin/v1/accounts/{name}/default` | – | `204`: new agents start in this account, as `agentctl accounts default <name>` does; `404` for an account that isn't set up; `409` on a demo deck |

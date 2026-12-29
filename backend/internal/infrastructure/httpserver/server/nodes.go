@@ -193,9 +193,23 @@ func (s *Server) machineService() *machinesvc.Service {
 // listeners write it. It never goes on to a third machine.
 func (s *Server) runFromMachine(from devices.Device, c machines.Call) (int, []byte) {
 	action := c.Method + " " + c.Path
-	s.Audit.Log(devices.AuditEntry{Device: from.Name, Action: action, Detail: "from " + from.Name + ", asked by " + c.By + ", key " + c.Key})
+	asked := devices.AuditEntry{Device: from.Name, Action: action, Detail: "from " + from.Name + ", asked by " + c.By + ", key " + c.Key}
+	// A part of a handover's archive, or an ask whether it is packed yet,
+	// writes no lines when it runs as asked: the export's end writes one.
+	// Whether it is one is said by the command decoded (Answer.Quiet), so
+	// the line saying who asked waits for the answer, with its own time;
+	// a refusal or a failure writes both lines.
+	wait := mayBeQuiet(c.Path)
+	if wait {
+		asked.Time = time.Now().UTC()
+	} else {
+		s.Audit.Log(asked)
+	}
 	a, err := s.machineService().Admit(from, c)
 	if err != nil {
+		if wait {
+			s.Audit.Log(asked)
+		}
 		detail := "not run: not a call for an agent"
 		var refused *bus.RefusedError
 		switch {
@@ -228,7 +242,14 @@ func (s *Server) runFromMachine(from devices.Device, c machines.Call) (int, []by
 	} else if call, ok := nodeCall(a.Route); ok {
 		ans = call(ctx, s.Commands(), by, a.AgentID, a.QueueID, bytes.NewReader(a.Body))
 	}
-	if logged {
+	quiet := wait && ans.Quiet && ans.Code < 300
+	if wait && !quiet {
+		s.Audit.Log(asked)
+	}
+	switch {
+	case logged && quiet:
+		s.trafficAfter(by.String(), c.Method, c.Path, ans.Code) // counted, with no line
+	case logged:
 		s.LogCall(by.String(), c.Method, c.Path, ans.Code, ans.Note)
 	}
 	if ans.Body == nil {

@@ -239,6 +239,23 @@ func TestHandoverAcrossMachines(t *testing.T) {
 			t.Errorf("audit misses %s:\nstudio:\n%s\nattic:\n%s", step, logA, logB)
 		}
 	}
+	// No line per part of the archive or per ask whether it is packed, on
+	// either machine; attic says once how the export ended.
+	for name, log := range map[string][]byte{"studio": logA, "attic": logB} {
+		if strings.Contains(string(log), "handover/read") || strings.Contains(string(log), `\"again\":true`) {
+			t.Errorf("%s logs the reads:\n%s", name, log)
+		}
+	}
+	if !strings.Contains(string(logB), "handover of k3f9a2 ended") || !strings.Contains(string(logB), "handed over: ") ||
+		!strings.Contains(string(logB), "archive sent to studio") {
+		t.Errorf("attic has no line for the export's end:\n%s", logB)
+	}
+	// attic's archive went with the move.
+	if d := b.s.archives(); d != "" {
+		if ents, _ := os.ReadDir(d); len(ents) != 0 {
+			t.Errorf("attic kept %v", ents)
+		}
+	}
 	// Done once: the agent is no longer being handed over on attic.
 	if _, err := moveHere(t, a, agenthandover.MoveHereCommand{AgentID: "k3f9a2@a", Folder: folderA, Caller: adminHere()}); err == nil {
 		t.Error("a second handover of the same agent passed")
@@ -278,6 +295,34 @@ func TestHandoverRefusals(t *testing.T) {
 	act := access.Caller{Kind: access.KindLocal}.Holding(access.Act, access.Local)
 	if _, err := moveHere(t, a, agenthandover.MoveHereCommand{AgentID: "k3f9a2@a", Folder: folderA, Caller: act}); err == nil {
 		t.Error("act scope handed an agent over")
+	}
+}
+
+// The plan says the folder, the conversation's size and what would stop
+// the move, over the link, and stops nothing on attic.
+func TestHandoverPlanAcrossMachines(t *testing.T) {
+	a, _, ca, cb, folderA := handoverPair(t)
+	res, err := moveHere(t, a, agenthandover.MoveHereCommand{AgentID: "k3f9a2@a", Folder: folderA, Plan: true, Caller: adminHere()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	pl := res.Plan
+	if pl == nil || pl.From != "attic" || pl.Folder != folderA || pl.Files != 2 || pl.Bytes < 1<<20 || pl.Estimate <= 0 || pl.Estimate > pl.Bytes ||
+		pl.Work.Branch != "feature" || len(pl.Refused) != 0 {
+		t.Fatalf("plan: %+v", pl)
+	}
+	must(t, os.WriteFile(filepath.Join(cb.cwd, "c.txt"), []byte("three\n"), 0o600))
+	git(t, cb.cwd, "add", "c.txt")
+	git(t, cb.cwd, "commit", "--quiet", "-m", "three, not pushed")
+	res, err = moveHere(t, a, agenthandover.MoveHereCommand{AgentID: "k3f9a2@a", Folder: folderA, Plan: true, Caller: adminHere()})
+	if err != nil || res.Plan == nil || len(res.Plan.Refused) != 1 || !strings.Contains(res.Plan.Refused[0], "not pushed") {
+		t.Fatalf("unpushed: %+v %v", res.Plan, err)
+	}
+	if stopped, _, _ := cb.seenMoves(); len(stopped) != 0 {
+		t.Fatalf("a plan stopped the agent: %v", stopped)
+	}
+	if _, _, arrived := ca.seenMoves(); len(arrived) != 0 {
+		t.Fatal("a plan moved it")
 	}
 }
 

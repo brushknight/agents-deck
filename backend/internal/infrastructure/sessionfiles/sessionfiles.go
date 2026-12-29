@@ -1,17 +1,16 @@
-// Package sessionfiles reads a Claude conversation's files for another
-// machine of the workspace, and writes one another machine sent
-// (domain/handover). Every read and write goes through an os.Root on the
-// account's projects folder, so no path, and no symbolic link, reaches
-// out of it; a symbolic link in the conversation refuses the move.
+// Package sessionfiles packs a Claude conversation's files for another
+// machine of the workspace, and unpacks one another machine sent
+// (domain/handover). Every read and write of the conversation goes
+// through an os.Root on the account's projects folder, so no path, and no
+// symbolic link, reaches out of it; a symbolic link in the conversation
+// refuses the move.
 package sessionfiles
 
 import (
+	"context"
 	"crypto/rand"
-	"crypto/sha256"
 	"encoding/hex"
 	"errors"
-	"fmt"
-	"io"
 	"io/fs"
 	"os"
 	"path"
@@ -59,48 +58,6 @@ func (s Source) disk(p string) string {
 	return filepath.Join(s.project(), filepath.FromSlash(p))
 }
 
-// Files lists the conversation for session: the transcript, then the
-// regular files of the folder beside it, each with its size and hash.
-// A symbolic link anywhere, or more than the caps, refuses it.
-func (s Source) Files(session string) ([]handover.File, error) {
-	root, err := os.OpenRoot(s.Dir)
-	if err != nil {
-		return nil, err
-	}
-	defer root.Close()
-	var out []handover.File
-	var total int64
-	add := func(p string) error {
-		f, err := file(root, s.disk(p), p)
-		if err != nil {
-			return err
-		}
-		total += f.Size
-		if len(out) >= handover.MaxFiles || total > handover.MaxBytes {
-			return fmt.Errorf("the conversation is over %d files or %d MB, more than one move carries", handover.MaxFiles, handover.MaxBytes>>20)
-		}
-		out = append(out, f)
-		return nil
-	}
-	if err := add(""); err != nil {
-		return nil, err
-	}
-	side := filepath.Join(s.project(), session)
-	fi, err := root.Lstat(side)
-	switch {
-	case errors.Is(err, fs.ErrNotExist):
-		return out, nil
-	case err != nil:
-		return nil, err
-	case fi.Mode()&fs.ModeSymlink != 0:
-		return nil, errSymlink
-	case !fi.IsDir():
-		return out, nil
-	}
-	err = walk(root, side, session, add)
-	return out, err
-}
-
 var errSymlink = errors.New("the conversation has a symbolic link in it, so it doesn't move")
 
 // walk calls add for each regular file under dir (on disk, under root),
@@ -131,57 +88,6 @@ func walk(root *os.Root, dir, rel string, add func(string) error) error {
 		}
 	}
 	return nil
-}
-
-// file is the manifest entry for the regular file at name under root.
-func file(root *os.Root, name, p string) (handover.File, error) {
-	fi, err := root.Lstat(name)
-	if err != nil {
-		return handover.File{}, err
-	}
-	if !fi.Mode().IsRegular() {
-		return handover.File{}, errSymlink
-	}
-	f, err := root.Open(name)
-	if err != nil {
-		return handover.File{}, err
-	}
-	defer f.Close()
-	h := sha256.New()
-	n, err := io.Copy(h, io.LimitReader(f, handover.MaxBytes+1))
-	if err != nil {
-		return handover.File{}, err
-	}
-	return handover.File{Path: p, Size: n, SHA256: hex.EncodeToString(h.Sum(nil))}, nil
-}
-
-// Read is up to handover.Chunk bytes of the file f of the conversation,
-// from off. The file is listed again first, so only a file of this
-// conversation, as it is now, is read.
-func (s Source) Read(f handover.File, off int64) ([]byte, error) {
-	if off < 0 || off > f.Size {
-		return nil, errors.New("no such part of the file")
-	}
-	root, err := os.OpenRoot(s.Dir)
-	if err != nil {
-		return nil, err
-	}
-	defer root.Close()
-	name := s.disk(f.Path)
-	if fi, err := root.Lstat(name); err != nil || !fi.Mode().IsRegular() {
-		return nil, errSymlink
-	}
-	r, err := root.Open(name)
-	if err != nil {
-		return nil, err
-	}
-	defer r.Close()
-	buf := make([]byte, handover.Chunk)
-	n, err := r.ReadAt(buf, off)
-	if err != nil && !errors.Is(err, io.EOF) {
-		return nil, err
-	}
-	return buf[:n], nil
 }
 
 // Staged files and backups live beside the session, in its project
@@ -248,24 +154,34 @@ var ErrExists = errors.New("a conversation with this session id is already on th
 // folder dir, for the working folder cwd: under dir/<ProjectDir(cwd)>. It
 // refuses a session that is here already (ErrExists; names compared
 // without case). See WriteBack.
-func Write(dir, cwd string, m handover.Manifest, fetch func(i int, off int64) ([]byte, error)) (string, error) {
+func Write(dir, cwd string, m handover.Manifest, fetch func(off int64) ([]byte, error)) (string, error) {
 	return write(dir, cwd, m, false, fetch)
 }
 
 // WriteBack is Write for an agent moving back to a machine it left: a
 // copy of the session already here is moved aside first (Undo puts it
 // back, Keep drops it).
-func WriteBack(dir, cwd string, m handover.Manifest, fetch func(i int, off int64) ([]byte, error)) (string, error) {
+func WriteBack(dir, cwd string, m handover.Manifest, fetch func(off int64) ([]byte, error)) (string, error) {
 	return write(dir, cwd, m, true, fetch)
 }
 
-// write fetches every file into a staging folder beside the session, each
-// checked against its size and hash, and only when all arrived renames
-// them into place; nothing that was here is touched before that. It gives
-// the transcript's path.
-func write(dir, cwd string, m handover.Manifest, back bool, fetch func(i int, off int64) ([]byte, error)) (string, error) {
+// diskFree is Free, a variable for tests.
+var diskFree = Free
+
+// write fetches the archive into a staging folder beside the session,
+// checks its hash, unpacks it there, each file checked against its size
+// and hash, and only when all arrived whole renames them into place;
+// nothing that was here is touched before that. A disk without room for
+// the conversation, its archive beside it and handover.Spare more is
+// refused before anything is fetched. It gives the transcript's path.
+func write(dir, cwd string, m handover.Manifest, back bool, fetch func(off int64) ([]byte, error)) (string, error) {
 	if err := handover.Check(m); err != nil {
 		return "", err
+	}
+	if free, err := diskFree(dir); err == nil {
+		if err := handover.Room(m.Bytes+m.Archive.Size, free); err != nil {
+			return "", err
+		}
 	}
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return "", err
@@ -296,11 +212,15 @@ func write(dir, cwd string, m handover.Manifest, back bool, fetch func(i int, of
 		return "", err
 	}
 	defer dropLocked(root, stage, lk)
-	in := Source{Dir: dir, Rel: filepath.Join(stage, m.SessionID+".jsonl")}
-	for i, f := range m.Files {
-		if err := arrive(root, in.disk(f.Path), stage, f, func(off int64) ([]byte, error) { return fetch(i, off) }); err != nil {
-			return "", err
-		}
+	archive := filepath.Join(stage, archiveName)
+	if err := fetchArchive(root, archive, m, fetch); err != nil {
+		return "", err
+	}
+	if err := unpack(root, archive, stage, m); err != nil {
+		return "", err
+	}
+	if err := root.Remove(archive); err != nil {
+		return "", err
 	}
 	// Every file is here and whole: the old copy aside (a move back),
 	// then the new one into place.
@@ -340,44 +260,6 @@ func write(dir, cwd string, m handover.Manifest, back bool, fetch func(i int, of
 		}
 	}
 	return filepath.Join(dir, proj, m.SessionID+".jsonl"), nil
-}
-
-// arrive fetches the file f into name (under stage), checking it.
-func arrive(root *os.Root, name, stage string, f handover.File, fetch func(off int64) ([]byte, error)) error {
-	if err := mkdirs(root, filepath.Dir(name), stage); err != nil {
-		return err
-	}
-	out, err := root.OpenFile(name, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
-	if err != nil {
-		return err
-	}
-	h := sha256.New()
-	var got int64
-	for got < f.Size {
-		b, err := fetch(got)
-		if err == nil && len(b) == 0 {
-			err = errors.New("the other machine sent less than it listed")
-		}
-		if err == nil && got+int64(len(b)) > f.Size {
-			err = errors.New("the other machine sent more than it listed")
-		}
-		if err == nil {
-			_, err = out.Write(b)
-		}
-		if err != nil {
-			out.Close()
-			return err
-		}
-		h.Write(b)
-		got += int64(len(b))
-	}
-	if err := out.Close(); err != nil {
-		return err
-	}
-	if hex.EncodeToString(h.Sum(nil)) != f.SHA256 {
-		return errors.New("a file of the conversation didn't arrive whole (its hash differs)")
-	}
-	return nil
 }
 
 // present names what the project folder proj holds of session: its
@@ -621,32 +503,42 @@ func mkdirs(root *os.Root, name, base string) error {
 // Files is this package as the agent service asks for it (agent.SessionFiles).
 type Files struct{}
 
-// List lists the conversation of session whose transcript is transcript,
-// under the projects folder dir.
-func (Files) List(dir, transcript, session string) ([]handover.File, error) {
+// Size is the size of the conversation of session whose transcript is
+// transcript, under the projects folder dir (Source.Size).
+func (Files) Size(dir, transcript, session string) (files int, bytes, estimate int64, err error) {
 	s, err := Locate(dir, transcript, session)
 	if err != nil {
-		return nil, err
+		return 0, 0, 0, err
 	}
-	return s.Files(session)
+	return s.Size(session)
 }
 
-// Read reads a part of the file f of the conversation at transcript.
-func (Files) Read(dir, transcript string, f handover.File, off int64) ([]byte, error) {
-	rel, err := filepath.Rel(dir, transcript)
-	if err != nil || !filepath.IsLocal(rel) {
-		return nil, errors.New("the transcript isn't in the account's projects folder")
+// Pack packs that conversation into a new archive in the folder into
+// (Source.Pack).
+func (Files) Pack(ctx context.Context, dir, transcript, session, into string) (string, handover.Packed, error) {
+	s, err := Locate(dir, transcript, session)
+	if err != nil {
+		return "", handover.Packed{}, err
 	}
-	return Source{Dir: dir, Rel: rel}.Read(f, off)
+	return s.Pack(ctx, session, into)
 }
+
+// ReadArchive reads a part of an archive Pack made (ReadArchive).
+func (Files) ReadArchive(path string, off int64) ([]byte, error) { return ReadArchive(path, off) }
+
+// DropArchive removes an archive Pack made.
+func (Files) DropArchive(path string) { _ = os.Remove(path) }
+
+// Free is the disk space free at dir (Free).
+func (Files) Free(dir string) (int64, error) { return Free(dir) }
 
 // Write writes a conversation another machine sent (Write).
-func (Files) Write(dir, cwd string, m handover.Manifest, fetch func(i int, off int64) ([]byte, error)) (string, error) {
+func (Files) Write(dir, cwd string, m handover.Manifest, fetch func(off int64) ([]byte, error)) (string, error) {
 	return Write(dir, cwd, m, fetch)
 }
 
 // WriteBack writes a conversation coming back to this machine (WriteBack).
-func (Files) WriteBack(dir, cwd string, m handover.Manifest, fetch func(i int, off int64) ([]byte, error)) (string, error) {
+func (Files) WriteBack(dir, cwd string, m handover.Manifest, fetch func(off int64) ([]byte, error)) (string, error) {
 	return WriteBack(dir, cwd, m, fetch)
 }
 

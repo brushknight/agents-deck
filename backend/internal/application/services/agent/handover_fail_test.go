@@ -74,7 +74,7 @@ func TestHandoverManifestRefused(t *testing.T) {
 	here, _, hm, sm, hf, _ := hoPairWith(t, func(id, rest string, body []byte) (int, []byte, bool) {
 		c.saw(id, rest, body)
 		if rest == "handover/export" {
-			b, _ := json.Marshal(handover.Manifest{SessionID: "../../etc", Files: []handover.File{{Size: 1, SHA256: strings.Repeat("a", 64)}}})
+			b, _ := json.Marshal(handover.Manifest{SessionID: "../../etc", Files: 1, Bytes: 1, Archive: hoArchive})
 			return 200, b, true
 		}
 		if rest == "handover/done" {
@@ -102,7 +102,7 @@ func TestHandoverTwoArrivalsOfOneConversation(t *testing.T) {
 			return 0, nil, false
 		}
 		if rest == "handover/export" {
-			b, _ := json.Marshal(handover.Manifest{SessionID: hoSession, Files: []handover.File{{Size: 6, SHA256: strings.Repeat("a", 64)}}})
+			b, _ := json.Marshal(handover.Manifest{SessionID: hoSession, Files: 1, Bytes: 6, Archive: hoArchive})
 			return 200, b, true
 		}
 		return 200, []byte(`{}`), true
