@@ -62,6 +62,10 @@ type outboxes struct {
 	// outbox's file names when first asked (or after a call left it), so
 	// a count never reads the calls themselves. Under omu.
 	queued map[string]int
+	// reading is how many repeatable calls (parts of an archive) each
+	// machine has running here now, at most MaxReads. Under readMu.
+	readMu  sync.Mutex
+	reading map[string]int
 	// seenFailed: the last save of which calls from a machine ran failed
 	// (said once, until one works). Under rmu.
 	seenFailed map[string]bool
@@ -397,8 +401,15 @@ func (m *Manager) ServeAct(w http.ResponseWriter, r *http.Request, from devices.
 	var err error
 	if machinerule.Repeatable(c.Path) {
 		// A part of an archive: run at once, beside other calls, and kept
-		// nowhere (it is safe to run twice).
+		// nowhere (it is safe to run twice); at most MaxReads at a time
+		// from one machine, so it can't fill this one's memory.
+		if !m.startRead(from.Name) {
+			b, _ := json.Marshal(map[string]string{"error": m.Name + " is sending " + from.Name + " as many parts as it can now: try again in a moment"})
+			writeJSON(w, http.StatusOK, machines.Answer{Key: c.Key, Code: http.StatusServiceUnavailable, Body: b, At: m.clock().UTC()})
+			return
+		}
 		a, err = m.runRepeatable(from, c)
+		m.endRead(from.Name)
 	} else {
 		m.rmu.Lock()
 		var seen map[string]machines.Answer
@@ -512,6 +523,34 @@ func (m *Manager) runRepeatable(from devices.Device, c machines.Call) (machines.
 	return a, nil
 }
 
+// MaxReads is the most repeatable calls (parts of an archive, up to
+// handover.MaxChunk each) one machine may have running here at once.
+// One more is answered 503, and the machine asking tries again.
+const MaxReads = 4
+
+// startRead takes one of machine's MaxReads places; false: none is free.
+func (m *Manager) startRead(machine string) bool {
+	m.readMu.Lock()
+	defer m.readMu.Unlock()
+	if m.reading[machine] >= MaxReads {
+		return false
+	}
+	if m.reading == nil {
+		m.reading = map[string]int{}
+	}
+	m.reading[machine]++
+	return true
+}
+
+// endRead gives back a place startRead took.
+func (m *Manager) endRead(machine string) {
+	m.readMu.Lock()
+	defer m.readMu.Unlock()
+	if m.reading[machine]--; m.reading[machine] <= 0 {
+		delete(m.reading, machine)
+	}
+}
+
 // unsure is the answer to a call this machine was running when it stopped.
 func (m *Manager) unsure(key string) machines.Answer {
 	b, _ := json.Marshal(map[string]string{"error": m.Name + " stopped while it ran this call, so it may have run: it was not run again"})
@@ -521,10 +560,23 @@ func (m *Manager) unsure(key string) machines.Answer {
 // ActTimeout is how long a live call waits for the other machine's answer.
 var ActTimeout = 30 * time.Second
 
-// MaxActAnswer is the most a live call's answer may take: the largest
-// part of a handover's archive (handover.MaxChunk), base64 in JSON in the
-// answer, with room to spare. A longer answer doesn't read.
-const MaxActAnswer = handover.MaxChunk/3*4 + 2<<20
+// MaxActAnswer is the most the answer to a part of a handover's archive
+// (machinerule.Repeatable) may take: the largest part
+// (handover.MaxChunk), base64 in JSON in the answer, with room to spare.
+// Every other live call's answer takes at most MaxCallAnswer. A longer
+// answer doesn't read.
+const (
+	MaxActAnswer  = handover.MaxChunk/3*4 + 2<<20
+	MaxCallAnswer = 1 << 20
+)
+
+// answerLimit is the most the answer to a live call to path may take.
+func answerLimit(path string) int64 {
+	if machinerule.Repeatable(path) {
+		return MaxActAnswer
+	}
+	return MaxCallAnswer
+}
 
 // Forward runs a call on another machine: now, over this machine's dial,
 // when it is reachable. When it isn't (or the live call doesn't run), a
@@ -597,7 +649,7 @@ func (m *Manager) act(ctx context.Context, machine string, call machines.Call) (
 		return a, false, machinerule.Away
 	}
 	defer resp.Body.Close()
-	body, err := io.ReadAll(io.LimitReader(resp.Body, MaxActAnswer))
+	body, err := io.ReadAll(io.LimitReader(resp.Body, answerLimit(call.Path)))
 	switch {
 	case err != nil:
 		return a, false, machinerule.NoAnswer

@@ -138,6 +138,7 @@ func New(st *store.Store, cfg Config, agentctl string) (*Daemon, error) {
 	if err := os.WriteFile(paths.HooksFile(), b, 0o600); err != nil {
 		return nil, err
 	}
+	d.freshExitedClocks(time.Now())
 	d.startLimits()
 	d.startPeers()
 	return d, nil
@@ -509,6 +510,25 @@ func setSubagents(e *sessions.Entry, since time.Time) bool {
 // until the move is done, cancelled or expires.
 func (d *Daemon) leavesBoard(e *sessions.Entry) bool {
 	return !e.A.Lost && e.MovingTo == "" && d.exitedTTL() > 0 && time.Since(e.A.StatusSince) > d.exitedTTL()
+}
+
+// freshExitedClocks gives each exited agent still within its time on the
+// board (exitedTTL) the whole time again, from now: a deck that restarts
+// doesn't take an agent off the board sooner than it said. An agent
+// stopped for a move that the restart cut keeps its place while the
+// machine it went to can still find it there.
+func (d *Daemon) freshExitedClocks(now time.Time) {
+	ttl := d.exitedTTL()
+	if ttl <= 0 {
+		return
+	}
+	d.Store.Each(func(e *sessions.Entry) bool {
+		if e.A.Status != model.Exited || e.A.Lost || e.A.StatusSince.IsZero() || now.Sub(e.A.StatusSince) > ttl {
+			return false
+		}
+		e.A.StatusSince = now
+		return true
+	})
 }
 
 // exitedTTL is how long an exited agent stays on the board, resumable, before

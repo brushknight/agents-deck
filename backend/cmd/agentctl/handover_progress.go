@@ -15,14 +15,19 @@ type moveProgress struct {
 	Sent, Total       int64
 }
 
-// progressEvery is how often agentctl asks how far a move has got.
-var progressEvery = 3 * time.Second
+// progressEvery is how often agentctl asks how far a move has got;
+// receivedEvery is how often at most it says how much arrived, unless
+// another whole tenth of it arrived since.
+var (
+	progressEvery = 3 * time.Second
+	receivedEvery = 10 * time.Second
+)
 
-// watchHandover prints how far the move of agent has got, every few
-// seconds, to w, until done gives the move's end.
+// watchHandover prints how far the move of agent has got to w, until
+// done gives the move's end.
 func watchHandover(agent string, done <-chan error, w io.Writer) error {
-	var last moveProgress
-	lastAt := time.Now()
+	var said moveProgress // the last progress a line was printed for
+	saidAt := time.Now()
 	for {
 		select {
 		case err := <-done:
@@ -38,16 +43,18 @@ func watchHandover(agent string, done <-chan error, w io.Writer) error {
 				continue
 			}
 			now := time.Now()
-			if line := progressLine(last, p, now.Sub(lastAt)); line != "" {
+			if line := progressLine(said, p, now.Sub(saidAt)); line != "" {
 				fmt.Fprintln(w, line)
+				said, saidAt = p, now
 			}
-			last, lastAt = p, now
 		}
 	}
 }
 
-// progressLine is a line saying how far a move has got, from prev to p in
-// took; "" when there is nothing new to say.
+// progressLine is a line saying how far a move has got, p, since the
+// last line said prev, took ago; "" when there is nothing new to say.
+// While the archive arrives, a line comes at most every receivedEvery,
+// or when another whole tenth of it arrived.
 func progressLine(prev, p moveProgress, took time.Duration) string {
 	switch p.Step {
 	case "packing":
@@ -56,6 +63,9 @@ func progressLine(prev, p moveProgress, took time.Duration) string {
 		}
 		return "  packing the conversation on " + shown(p.From)
 	case "sending":
+		if prev.Step == "sending" && took < receivedEvery && !(p.Total > 0 && p.Sent*10/p.Total > prev.Sent*10/p.Total) {
+			return ""
+		}
 		if p.Total <= 0 {
 			return "  received " + handover.Size(p.Sent)
 		}

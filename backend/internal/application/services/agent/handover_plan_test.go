@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/brushknight/agents-deck/backend/internal/application/apperrors"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/in/commands/agenthandover"
 	"github.com/brushknight/agents-deck/backend/internal/domain/access"
 	"github.com/brushknight/agents-deck/backend/internal/domain/handover"
@@ -113,7 +114,12 @@ func planPair(sf, hf *sizedFiles, git GitWork) (here, src *Moves, hm, sm *hoMove
 		}
 		if err != nil {
 			b, _ := json.Marshal(map[string]string{"error": err.Error()})
-			return "attic", 409, b, nil
+			code := 409
+			var r *apperrors.Refusal
+			if errors.As(err, &r) {
+				code = r.Status
+			}
+			return "attic", code, b, nil
 		}
 		b, _ := json.Marshal(out)
 		return "attic", 200, b, nil

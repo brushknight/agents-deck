@@ -8,6 +8,7 @@ import (
 	"github.com/brushknight/agents-deck/backend/internal/application/apperrors"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/out/sessions"
 	"github.com/brushknight/agents-deck/backend/internal/domain/agent"
+	"github.com/brushknight/agents-deck/backend/internal/domain/model"
 )
 
 // MoveCheck is an agent as a move to another machine reads it: only a
@@ -66,7 +67,9 @@ func (d *Lifecycle) MoveEnded(id string, handed bool) {
 			return false
 		}
 		x.MovingTo = ""
-		if !handed {
+		// Only an agent still ended gets its time on the board again; one
+		// resumed meanwhile runs, and stays as it is.
+		if !handed && x.A.Status == model.Exited {
 			x.A.Resumable = true
 			x.A.StatusSince = d.Now()
 		}

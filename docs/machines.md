@@ -95,8 +95,8 @@ through git: the folder here is fast-forwarded to the agent's branch and commit.
 - A conversation moves when it has at most 20000 files and 4 GB. This machine needs room for the
   conversation and its packed copy plus 1 GB to spare, and the other machine room for the packed copy
   plus 1 GB. Long conversations take a few minutes: the other machine packs them first. While it
-  moves, agentctl prints how far it has got every few seconds: packing there, how much has arrived
-  and how fast, then unpacking and starting here.
+  moves, agentctl prints how far it has got: packing there, how much has arrived (every 10 seconds,
+  or at each whole 10%) and how fast, then unpacking and starting here.
 - Work that isn't committed and pushed doesn't move. The handover is refused until you push it, unless
   you add `--force`, which moves the conversation and leaves that work behind.
 - A folder here that has changes of its own is left alone. So is one that can't be fast-forwarded. The
@@ -106,7 +106,9 @@ through git: the folder here is fast-forwarded to the agent's branch and commit.
 
 Until the move is done, the agent stays on the board of the machine it left, ended and resumable, however
 long the move takes. If something fails, it stays there as the same agent, and `agentctl resume
-<id>@<tag>` brings it back with its title and links; the error says so. Only Claude agents move for now.
+<id>@<tag>` brings it back with its title and links; the error says so. If that machine's deck restarted
+in the middle of the move, the error asks you to check `agentctl ls` there instead. A move ends after 6
+hours at the most. Only Claude agents move for now.
 
 ## Choose where new agents start
 

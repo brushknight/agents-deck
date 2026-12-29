@@ -57,3 +57,33 @@ func TestCleanupKeepsAnAgentBeingMoved(t *testing.T) {
 		t.Error("its time on the board wasn't counted again from the move's end")
 	}
 }
+
+// A deck that restarts gives each exited agent still within its time on
+// the board the whole time again: one stopped for a move the restart cut
+// stays while the machine it went to can still find it. One past its
+// time, a running one and a lost one keep their clocks.
+func TestRestartGivesExitedAgentsTheirWholeTime(t *testing.T) {
+	home := t.TempDir()
+	st := store.New(filestore.AgentFile{Path: filepath.Join(home, "agents.json")}, "test", "0")
+	now := time.Now()
+	ago := map[string]time.Duration{"recent": 8 * time.Minute, "past": time.Hour, "running": 8 * time.Minute, "lost": 8 * time.Minute}
+	for id := range ago {
+		status := model.Exited
+		if id == "running" {
+			status = model.Running
+		}
+		st.Add(&sessions.Entry{Session: sessions.Tmux("a-" + id), A: model.Agent{ID: id, Title: id, Tool: "claude", Status: status, Lost: id == "lost"}})
+	}
+	for id, d := range ago {
+		st.Update(id, func(e *sessions.Entry) bool { e.A.StatusSince = now.Add(-d); return true })
+	}
+	d := &Daemon{Store: st}
+	d.freshExitedClocks(now)
+	for id, was := range ago {
+		e, _ := st.Get(id)
+		fresh := e.A.StatusSince.Equal(now)
+		if fresh != (id == "recent") {
+			t.Errorf("%s (exited %v ago): clock fresh=%v", id, was, fresh)
+		}
+	}
+}

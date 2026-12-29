@@ -15,7 +15,7 @@ import (
 )
 
 // The machine asking asks again at once while an archive is packed.
-func init() { packPoll = time.Millisecond }
+func init() { packPoll, readBusyWait = time.Millisecond, time.Millisecond }
 
 type fakeMover struct {
 	dismissed []string

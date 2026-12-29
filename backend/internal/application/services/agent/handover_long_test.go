@@ -9,11 +9,13 @@ import (
 	"errors"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/brushknight/agents-deck/backend/internal/application/apperrors"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/in/commands/agenthandover"
+	"github.com/brushknight/agents-deck/backend/internal/domain/access"
 )
 
 // testClock is a clock a test moves on.
@@ -75,6 +77,71 @@ func TestSlowMoveDoesntExpire(t *testing.T) {
 	// It stays on the board, as the same agent, resumable.
 	if e := sm.ends(); len(e) != 1 || e[0] {
 		t.Errorf("move ends told: %v", e)
+	}
+}
+
+// A machine that asks "again" every 5 minutes and never finishes: the
+// export still ends 6 hours after it was asked for, with its archive
+// and the agent's moving mark, and the refusal says why.
+func TestExportEndsAfterSixHours(t *testing.T) {
+	clock := &testClock{now: time.Unix(1_800_000_000, 0)}
+	sm := &hoMover{}
+	m := NewMoves(func() MoveParts { return MoveParts{Mover: sm, Files: &sizedFiles{files: 1, bytes: 6}, Now: clock.Now} })
+	packedExport(t, m)
+	again := func() error {
+		_, err := m.Export(context.Background(), agenthandover.ExportCommand{AgentID: "k3f9a2", Again: true, Archive: true, Caller: studioMachine()})
+		return err
+	}
+	for gone := time.Duration(0); gone+5*time.Minute <= exportMax; {
+		clock.add(5 * time.Minute)
+		gone += 5 * time.Minute
+		if err := again(); err != nil {
+			t.Fatalf("again, %v in: %v", gone, err)
+		}
+	}
+	clock.add(5 * time.Minute)
+	err := again()
+	if err == nil || !strings.Contains(err.Error(), "expired: ran over its time") {
+		t.Fatalf("past 6 hours: %v", err)
+	}
+	if e := sm.ends(); len(e) != 1 || e[0] {
+		t.Errorf("move ends told: %v", e)
+	}
+	m.mu.Lock()
+	_, held := m.exported["k3f9a2"]
+	m.mu.Unlock()
+	if held {
+		t.Error("the export is still held")
+	}
+}
+
+// The machine the agent leaves restarts in the middle of the move: it no
+// longer holds the export and refuses the read with a plain 409. The
+// refusal here doesn't promise the agent stays there; it says where to
+// look.
+func TestLeavingDeckRestartsMidMove(t *testing.T) {
+	sf := &sizedFiles{files: 2, bytes: 100}
+	hf := &sizedFiles{free: 40 << 30}
+	hf.fetch = true
+	here, src, _, _ := planPair(sf, hf, nil)
+	here.parts = func(p func() MoveParts) func() MoveParts {
+		return func() MoveParts {
+			mp := p()
+			remote := mp.Remote
+			mp.Remote = func(ctx context.Context, c access.Caller, id, rest string, body []byte) (string, int, []byte, error) {
+				if rest == "handover/read" { // a restart: nothing held, nothing remembered
+					src.mu.Lock()
+					src.exported, src.ended = map[string]exported{}, map[string]string{}
+					src.mu.Unlock()
+				}
+				return remote(ctx, c, id, rest, body)
+			}
+			return mp
+		}
+	}(here.parts)
+	_, err := hoHere(here, "/w/shop")
+	if err == nil || !strings.Contains(err.Error(), "check agentctl ls on attic for k3f9a2@a") || strings.Contains(err.Error(), "stays on") {
+		t.Fatalf("said: %v", err)
 	}
 }
 
@@ -187,5 +254,47 @@ func TestMoveProgress(t *testing.T) {
 	hf.writing <- struct{}{}
 	if err := <-done; err != nil {
 		t.Fatal(err)
+	}
+}
+
+// A second move of the same agent, refused at once, leaves the first
+// move's progress as it was.
+func TestSecondMoveKeepsTheFirstsProgress(t *testing.T) {
+	m := NewMoves(func() MoveParts { return MoveParts{} })
+	first, second := m.stepper("k3f9a2@a"), m.stepper("k3f9a2@a")
+	first(func(g *Progress) { g.Step, g.Sent = stepSending, 40 })
+	second(func(g *Progress) { g.Step = stepAsking })
+	second(nil)
+	if p := m.Progress(); len(p) != 1 || p[0].Sent != 40 || p[0].Step != stepSending {
+		t.Fatalf("progress: %+v", p)
+	}
+}
+
+// The machine the agent leaves is busy sending parts (503) for the first
+// asks: this machine asks again after a short wait, and the move lands.
+func TestBusyReadsAreAskedAgain(t *testing.T) {
+	sf := &sizedFiles{files: 2, bytes: 100}
+	hf := &sizedFiles{free: 40 << 30}
+	hf.fetch = true
+	here, _, hm, _ := planPair(sf, hf, nil)
+	var busy atomic.Int32
+	here.parts = func(p func() MoveParts) func() MoveParts {
+		return func() MoveParts {
+			mp := p()
+			remote := mp.Remote
+			mp.Remote = func(ctx context.Context, c access.Caller, id, rest string, body []byte) (string, int, []byte, error) {
+				if rest == "handover/read" && busy.Add(1) <= 3 {
+					return "attic", 503, []byte(`{"error":"attic is sending as many parts as it can now"}`), nil
+				}
+				return remote(ctx, c, id, rest, body)
+			}
+			return mp
+		}
+	}(here.parts)
+	if _, err := hoHere(here, "/w/shop"); err != nil || hm.arrived != 1 {
+		t.Fatalf("arrived %d: %v", hm.arrived, err)
+	}
+	if busy.Load() < 4 {
+		t.Errorf("reads: %d", busy.Load())
 	}
 }
