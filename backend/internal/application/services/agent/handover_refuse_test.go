@@ -106,7 +106,10 @@ type stealMover struct {
 	onStop func()
 }
 
-func (m *stealMover) StopForMove(id string) error { m.onStop(); return m.hoMover.StopForMove(id) }
+func (m *stealMover) StopForMove(id, to string) error {
+	m.onStop()
+	return m.hoMover.StopForMove(id, to)
+}
 
 // An export whose hold went while it was checked doesn't overwrite the
 // export that took its place.

@@ -24,8 +24,11 @@ func (d *Daemon) Leaving(id string) (controller.Leaving, error) {
 		Cwd: e.A.Cwd, Title: e.A.Title, AITitle: e.A.AITitle, LastPrompt: e.A.LastPrompt}, nil
 }
 
-// StopForMove stops agent id's Claude for a move.
-func (d *Daemon) StopForMove(id string) error { return d.lifecycle().StopForMove(id) }
+// StopForMove stops agent id's Claude for a move to machine to.
+func (d *Daemon) StopForMove(id, to string) error { return d.lifecycle().StopForMove(id, to) }
+
+// MoveEnded clears agent id's moving mark (Lifecycle.MoveEnded).
+func (d *Daemon) MoveEnded(id string, handed bool) { d.lifecycle().MoveEnded(id, handed) }
 
 // ArriveIn is the projects folder of the account a moved conversation goes in.
 func (d *Daemon) ArriveIn(account string) (string, string, error) {
@@ -58,13 +61,18 @@ type errNoAccount string
 func (e errNoAccount) Error() string { return "no Claude account named " + string(e) + " here" }
 
 // StillEnded: agent id is here, ended, with no Claude running (it wasn't
-// resumed or restarted since it was stopped for a move).
-func (d *Daemon) StillEnded(id string) bool {
+// resumed or restarted since it was stopped for a move); else why not.
+func (d *Daemon) StillEnded(id string) (bool, string) {
 	e, ok := d.Store.Get(id)
-	if !ok || e.A.Status != model.Exited {
-		return false
+	switch {
+	case !ok:
+		return false, "the agent was taken off this deck"
+	case e.A.Status != model.Exited:
+		return false, "the agent was resumed or restarted here"
+	case e.TmuxName != "" && d.lifecycle().Server.PanePID(e.TmuxName) > 0:
+		return false, "a Claude runs in the agent's terminal again"
 	}
-	return e.TmuxName == "" || d.lifecycle().Server.PanePID(e.TmuxName) <= 0
+	return true, ""
 }
 
 // HasSession: an agent on this deck, in any state, holds session.

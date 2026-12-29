@@ -55,7 +55,7 @@ func TestHandoverPartFailsMidTransfer(t *testing.T) {
 	hf.fetch = true
 	_, err := hoHere(here, "/w/shop")
 	if err == nil || !strings.Contains(err.Error(), "didn't arrive") || !strings.Contains(err.Error(), "the disk went away") ||
-		!strings.Contains(err.Error(), "resumable") {
+		!strings.Contains(err.Error(), "agentctl resume k3f9a2@a brings it back there") {
 		t.Fatalf("said: %v", err)
 	}
 	if hm.arrived != 0 || len(sm.dismissed) != 0 || len(c.list()) != 1 {
@@ -83,7 +83,7 @@ func TestHandoverManifestRefused(t *testing.T) {
 		return 0, nil, false
 	})
 	_, err := hoHere(here, "/w/shop")
-	if err == nil || !strings.Contains(err.Error(), "refuses: not a session id") || !strings.Contains(err.Error(), "resumable") {
+	if err == nil || !strings.Contains(err.Error(), "refuses: not a session id") || !strings.Contains(err.Error(), "agentctl resume k3f9a2@a brings it back there") {
 		t.Fatalf("said: %v", err)
 	}
 	if hf.plain+hf.back != 0 || hm.arrived != 0 || len(sm.dismissed) != 0 || len(c.list()) != 1 {

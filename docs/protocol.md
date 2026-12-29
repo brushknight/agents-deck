@@ -1265,7 +1265,12 @@ order, a key each) until that machine is reachable (24 hours at most, see "When 
 reach"), then goes out, oldest first, in batches of 50 over
 `POST /node/v1/outbox`. Calls survive a restart; a call can be taken back until it goes. The other
 machine runs each call at most once: it keeps a call's key on disk before the call runs and its
-answer after (for 7 days), so a call sent again after a dropped connection gets its first answer. A
+answer after (for 7 days), so a call sent again after a dropped connection gets its first answer.
+The one exception is a read of a handover's archive, which changes nothing and is safe to run twice:
+it is kept nowhere, so the archive never lands in that file. At most 4 reads from one machine run at
+once; one more is answered `503`, and the machine asking tries again a moment later. The answer to a
+read may take up to about 7.5 MB (a 4 MB part of an archive, base64 in JSON); the answer to any other
+live call, up to 1 MB. A longer one doesn't read. A
 call that machine was running when it stopped is not run again: its answer is `409` "<machine>
 stopped while it ran this call, so it may have run: it was not run again". Answers are kept for their
 caller for a day.
@@ -1699,13 +1704,22 @@ never waits for one out of reach:
    with `"again": true` (which never starts an export) and then gets the manifest: the file count, the
    size unpacked, the archive's size and SHA-256, and the branch, commit and upstream it was on. At
    most 20000 files and 4 GB unpacked. The export belongs to the machine that asked: only it reads
-   the archive and finishes it. While one holds (10 minutes after the last call for it, and only while
-   the agent is still ended there), another export of the same agent is refused (`409`); the agent
-   resumed or restarted there ends it. An export that ends removes its archive; archives left by a
+   the archive and finishes it. While one holds (10 minutes after the last call for it, 6 hours after
+   it was asked for at the most, and only while the agent is still ended there), another export of the
+   same agent is refused (`409`); the agent resumed or restarted there ends it, and one that runs over
+   6 hours ends with "expired: ran over its time". An export that ends removes its archive; archives left by a
    deck that stopped are removed when it starts.
-2. `POST /v1/agents/<id>/handover/read` `{"archive": true, "offset"}`: the archive, 512 KB at a
-   time, by offset, never by a path. A read without `"archive": true` (a machine from before the
-   archive) is refused (`400`).
+2. `POST /v1/agents/<id>/handover/read` `{"archive": true, "offset", "max"}`: the archive, by
+   offset, never by a path, at most `max` bytes at a time (64 KB to 4 MB; 512 KB when `max` is left
+   out, as a machine from before sizes asks). This machine asks for 4 MB parts. A read changes
+   nothing, so the machine the agent leaves runs it at once, beside other calls, and keeps neither
+   its key nor its answer (unlike other calls from a machine, see "The outbox"): a part is never
+   written to its disk. Every read keeps the export for another 10 minutes, so however long the
+   transfer takes, it can't run out while it moves (up to its 6 hours); while this machine unpacks and
+   starts the agent, it sends an `"again"` ask every minute for the same. A read answered `503` (that
+   machine sends as many parts as it can now) is asked again after a quarter of a second, 40 times at
+   most. A read without `"archive": true` (a machine
+   from before the archive) is refused (`400`).
 3. This machine checks the manifest (a session id, the caps, an archive no bigger than such a
    conversation packs into, a branch and commit git takes only as names) and refuses (`507`) when its
    disk has less free than the conversation's size plus the archive's size plus 1 GB, naming both,
@@ -1756,10 +1770,23 @@ The answer is `{"id", "from", "work", "left"}`: the agent's id here, the machine
 happened to the folder, and (when step 4 failed) that it still shows there, ended. With `"plan":
 true` it is `{"from", "plan": {"from", "folder", "files", "bytes", "estimate", "free", "work",
 "refused"}}`, and `refused` lists every reason the move would be refused (empty when it would run).
-Until step 4 the agent stays on the machine it left, ended and resumable. A handover that fails after
-the export takes out the files it placed here (the staging folder and the archive in it) and tells the
-other machine (`handover/done` with `{"cancel": true}`), which drops the export and removes its
-archive; `agentctl resume` there brings the agent back. Work that wasn't pushed stays
+Until step 4 the agent stays on the machine it left, ended and resumable, under its own id: while its
+export holds it is never taken off the board there, whatever the time an ended agent stays
+(`exitedTTLSeconds`). A handover that fails after the export takes out the files it placed here (the
+staging folder and the archive in it) and tells the other machine (`handover/done` with
+`{"cancel": true}`), which drops the export and removes its archive. The agent stays on that machine's
+board as it was stopped, under the same id, for an ended agent's whole time counted from then, and
+`agentctl resume <id>@<tag>` brings it back with its title and links; the error says so. When the agent
+went in the middle of the move (taken off that deck, or resumed there), that machine answers `410`
+with what happened, and the error says that instead. The machine the agent leaves keeps why its last
+export of each agent ended, so a late call for it is told (`409` with the reason, or that `410`). A
+plain `409` (that machine no longer holds the move, say because its deck restarted) makes the error
+say to check `agentctl ls` on that machine instead of promising the agent stays there. A deck that
+restarts gives each ended agent still within its time on the board the whole time again, counted
+from the restart.
+While the move runs, `GET /admin/v1/handovers` says how far it has got, and agentctl prints it: packing
+there, then the bytes received of the archive's size and how fast (every 10 seconds, or at each whole
+10%), then unpacking and starting here. Work that wasn't pushed stays
 on the machine it left, and moves only with `--force`, which leaves it behind. Staged files left by a
 crash are removed when the service starts. A handover still running holds a lock on its staging
 folder and on a copy it set aside, so a deck starting meanwhile on the same Claude account leaves them
@@ -1770,7 +1797,9 @@ either machine when they run as asked; the machine the agent leaves decides that
 decoded, and any of them refused or failed (an answer of 300 or more) writes its lines. A body that
 gives a key twice is refused (`400`). Instead, the machine the
 agent left writes one line when the export ends: how much of the archive was sent, of its size, and
-how it ended (handed over, cancelled, expired, packing failed, or the agent resumed there). Only
+how it ended, as it happened: handed over, cancelled (the move failed on the other machine), expired
+(that machine sent no call for 10 minutes), packing failed, or ended (the agent was taken off this
+deck, resumed or restarted here, or a Claude runs in its terminal again). Only
 Claude agents move for now.
 
 **Viewing another machine.** A machine can let the other machines of its workspace view it: its
@@ -2018,6 +2047,7 @@ admin package checks this table against its own routes (`TestDocsListEveryCall`)
 | POST | `/admin/v1/agents/{id}/restart` | `{"force", "dry"}` (both optional) | `202` `{"id", "title", "result": "restarting"}`: the agent's Claude quits (a clean `/exit`; killed after 10 s, or at once with `force`) and **resumes the same conversation** (`claude --resume <its session id>`) in the same tmux session and slot, with the same id, title, folder, account and hat, so its connectors and tools load again. It runs detached, a second after the answer, so an agent can restart itself. **It never starts a new conversation**: `422` `"failed", "reason": "no session to resume"` (no session id or transcript) before anything is touched; a resume that fails (Claude quits on `--resume`, or comes up on another session) leaves the agent ended on its session, resumable, and its result is `failed`. `409` `"skipped"` for a working agent or one waiting on a question (unless `force`), an ended or lost one (`/resume` and `/v1/restore` bring those back), a shell, Codex (not yet), a simulated agent or a session the deck didn't start; `404` no such agent; `200` `"would restart"` with `dry`. Each outcome is in the audit log. Another machine's agent (`<id>@<tag>`) restarts on its machine, over the link (see "Restarting another machine's agent"); `503` while it is out of reach |
 | GET | `/admin/v1/agents/{id}/restart` | – | the agent's latest restart: `{"id", "title", "result", "reason"}`, `result` `restarting` while it runs, then `restarted` or `failed`; `""` if it never restarted (`agentctl restart` waits on this) |
 | POST | `/admin/v1/agents/{id}/handover` | `{"folder", "account", "force", "yes", "plan"}` (a `folder`, or `yes` to take its project's folder here; `plan` alone moves nothing) | `200` `{"id", "from", "work", "left"}`: another machine's Claude agent (`{id}` is `<id>@<tag>`) moves here: its conversation over the link, packed in one archive, its work through git (see "Handing an agent over to another machine"). With `plan`: `200` `{"from", "plan"}`, what the move would do and every reason it would be refused (`plan.refused`), nothing stopped or moved. `400` for an agent of this machine, no folder given and no `yes`, no folder of its project here, or a folder that isn't a full path; `409` while its work isn't pushed (unless `force`), while it is being handed over already, for a folder an agent here works in, or a conversation already on this machine; `422` for an agent that can't move (not a Claude agent the deck started, no conversation yet, a symbolic link in it, over 20000 files or 4 GB); `507` when this machine's disk has less free than the conversation and 1 GB more; `503` while that machine is out of reach; `501` in no workspace. Admin, this computer only |
+| GET | `/admin/v1/handovers` | – | `{"moves": [{"agent", "from", "step", "sent", "total", "since"}]}`: the handovers arriving here now, oldest first: the agent (`<id>@<tag>`), the machine it leaves, the step (`asking`, `packing`, `sending`, `unpacking`, `starting`), and the bytes of its archive received of its size. agentctl handover prints it while a move runs. Admin, this computer only |
 | POST | `/admin/v1/agents/restart-idle` | `{"dry"}` (optional) | `{"results": [{"id", "title", "result", "reason"}]}`: every idle agent that can restart is `restarting`, one at a time 3 s apart; the rest `skipped` or `failed` with why. One failing doesn't stop the others |
 | POST | `/admin/v1/accounts/{name}/color` | `{"color"}` | `204`; `409` on a demo deck, which never changes your accounts |
 | POST | `/admin/v1/accounts/{name}/default` | – | `204`: new agents start in this account, as `agentctl accounts default <name>` does; `404` for an account that isn't set up; `409` on a demo deck |

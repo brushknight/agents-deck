@@ -32,7 +32,12 @@ const (
 	// conversation's size: with less, the move is refused before anything
 	// is written.
 	Spare = 1 << 30
-	Chunk = 512 << 10 // one part of the archive on the link
+	// Chunk is one part of the archive on the link when the machine asking
+	// names no size (a machine from before sizes), and MaxChunk the most
+	// one part may be: one live call between machines carries it, base64
+	// in JSON, under the link's answer limit for a part (node.MaxActAnswer).
+	Chunk    = 512 << 10
+	MaxChunk = 4 << 20
 	// MaxList is the most the file list in the archive may take.
 	MaxList = 16 << 20
 	maxRel  = 255
@@ -178,6 +183,21 @@ func Needs(bytes, estimate int64) int64 {
 		return 2 * bytes
 	}
 	return bytes + estimate
+}
+
+// ChunkOf is the size of one part of the archive for a read that asks for
+// at most max bytes: Chunk when it names none, never more than MaxChunk
+// nor less than 64 KB.
+func ChunkOf(max int) int {
+	switch {
+	case max <= 0:
+		return Chunk
+	case max > MaxChunk:
+		return MaxChunk
+	case max < 64<<10:
+		return 64 << 10
+	}
+	return max
 }
 
 // Size is n bytes as people read it: "512 KB", "749 MB", "1.2 GB".

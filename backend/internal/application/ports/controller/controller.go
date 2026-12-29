@@ -219,9 +219,15 @@ type Mover interface {
 	// Claude agent the deck started, with a session and a transcript.
 	Leaving(id string) (Leaving, error)
 	// StopForMove stops agent id's Claude and waits for it to finish
-	// writing; the agent stays on the deck, ended and resumable, until
+	// writing; the agent stays on the deck, ended and resumable, marked as
+	// moving to machine to (never taken off the board meanwhile), until
 	// the move is done (then Dismiss) or for good if it fails.
-	StopForMove(id string) error
+	StopForMove(id, to string) error
+	// MoveEnded clears agent id's moving mark as its export ends; a move
+	// that didn't hand it over (handed false) leaves it on the board,
+	// ended and resumable under the same id, for an ended agent's whole
+	// time from now.
+	MoveEnded(id string, handed bool)
 	// ArriveIn is the projects folder of the Claude account a moved
 	// conversation goes in (account by name; "" the default) and the
 	// account's name.
@@ -231,8 +237,9 @@ type Mover interface {
 	// Dismiss takes agent id off this deck (a move is done).
 	Dismiss(id string) error
 	// StillEnded: agent id is here, ended, with no Claude running (not
-	// resumed or restarted since it was stopped for a move).
-	StillEnded(id string) bool
+	// resumed or restarted since it was stopped for a move). When it
+	// isn't, why says what happened to it, as words for the audit log.
+	StillEnded(id string) (ok bool, why string)
 	// HasSession: an agent of this deck, in any state, holds session.
 	HasSession(session string) bool
 	// Busy: an agent of this deck that isn't ended works in folder's

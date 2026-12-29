@@ -6,14 +6,17 @@ import (
 	"errors"
 	"fmt"
 	"path/filepath"
+	"sort"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/brushknight/agents-deck/backend/internal/application/apperrors"
 	"github.com/brushknight/agents-deck/backend/internal/application/bus"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/controller"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/in/commands/agenthandover"
+	"github.com/brushknight/agents-deck/backend/internal/application/ports/in/queries/handoverget"
 	"github.com/brushknight/agents-deck/backend/internal/domain/access"
 	"github.com/brushknight/agents-deck/backend/internal/domain/handover"
 )
@@ -96,7 +99,7 @@ type SessionFiles interface {
 	// Pack packs it into a new archive in the folder into, and gives the
 	// archive's path; ctx stops it.
 	Pack(ctx context.Context, dir, transcript, session, into string) (string, handover.Packed, error)
-	ReadArchive(path string, off int64) ([]byte, error)
+	ReadArchive(path string, off int64, n int) ([]byte, error)
 	DropArchive(path string)
 	// Free is the disk space free at the folder dir.
 	Free(dir string) (int64, error)
@@ -130,6 +133,19 @@ type Moves struct {
 	// promised is the disk the moves arriving here now take, each the
 	// conversation and its archive: a move fits in what they leave free.
 	promised int64
+	// progress is how far each move arriving here now has got, by a token
+	// of its own (moves): a second move of the same agent, refused, never
+	// takes the first one's progress with it.
+	progress map[uint64]Progress
+	moves    uint64 // the last move token
+	// ended is why the last export of each agent that left here ended
+	// (one entry an agent, until its next export), so a late call for it
+	// is told what happened.
+	ended map[string]string
+	// keepAlive is how often the machine asking tells the machine the
+	// agent leaves that the move still runs, while it unpacks and starts
+	// the agent (no read touches the export then): well inside exportFor.
+	keepAlive time.Duration
 	// expireEvery is how often an export no one asks about is checked.
 	expireEvery time.Duration
 }
@@ -146,8 +162,14 @@ type exported struct {
 	until           time.Time
 	stopped         bool // its Claude is stopped: false while Export still checks
 	packed          bool
-	sent            int64 // bytes of the archive read so far
+	sent            int64     // bytes of the archive read so far
+	born            time.Time // when it was asked for: it ends exportMax after, whatever
 }
+
+// exportMax is the longest an export lives from when it was asked for,
+// however often it is asked about: far more than the largest
+// conversation takes to cross.
+const exportMax = 6 * time.Hour
 
 // Timings of a move, variables for tests.
 var (
@@ -157,11 +179,74 @@ var (
 	// archive is being made, and packWait how long it asks at most.
 	packPoll = 2 * time.Second
 	packWait = time.Hour
+	// readBusyWait is how long the machine asking waits before it asks
+	// again for a part the other machine was too busy to send (503), and
+	// readTries how many times it asks for one part at most.
+	readBusyWait = 250 * time.Millisecond
+	readTries    = 40
 )
+
+// Progress is how far a move arriving here has got: the agent (as asked,
+// <id>@<tag>), the machine it leaves, the step (asking, packing, sending,
+// unpacking, starting), and of the archive, the bytes fetched of its size.
+type Progress struct {
+	Agent string    `json:"agent"`
+	From  string    `json:"from"`
+	Step  string    `json:"step"`
+	Sent  int64     `json:"sent"`
+	Total int64     `json:"total"`
+	Since time.Time `json:"since"`
+}
+
+// Steps of a move arriving here (Progress.Step).
+const (
+	stepAsking    = "asking"
+	stepPacking   = "packing"
+	stepSending   = "sending"
+	stepUnpacking = "unpacking"
+	stepStarting  = "starting"
+)
+
+// Progress is the moves arriving here now, oldest first.
+func (m *Moves) Progress() []Progress {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	out := make([]Progress, 0, len(m.progress))
+	for _, p := range m.progress {
+		out = append(out, p)
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].Since.Before(out[j].Since) })
+	return out
+}
+
+// stepper is how one move arriving here tells how far it has got: a
+// change of f to its progress (nil: the move ended). Each move has its
+// own token, so moves of the same agent never touch each other's.
+func (m *Moves) stepper(agent string) func(f func(*Progress)) {
+	m.mu.Lock()
+	m.moves++
+	tok := m.moves
+	m.mu.Unlock()
+	return func(f func(*Progress)) {
+		now := m.now() // zero without a clock
+		m.mu.Lock()
+		defer m.mu.Unlock()
+		if f == nil {
+			delete(m.progress, tok)
+			return
+		}
+		p, ok := m.progress[tok]
+		if !ok {
+			p = Progress{Agent: agent, Since: now}
+		}
+		f(&p)
+		m.progress[tok] = p
+	}
+}
 
 // NewMoves is the moves over the parts parts gives when one runs.
 func NewMoves(parts func() MoveParts) *Moves {
-	return &Moves{parts: parts, exported: map[string]exported{}, arriving: map[string]bool{}, expireEvery: time.Minute}
+	return &Moves{parts: parts, exported: map[string]exported{}, arriving: map[string]bool{}, progress: map[uint64]Progress{}, ended: map[string]string{}, keepAlive: time.Minute, expireEvery: time.Minute}
 }
 
 // RegisterMoveCalls puts the calls another machine sends on b (plan,
@@ -189,6 +274,18 @@ func RegisterMoveHere(b *bus.Bus, m func() *Moves) {
 		}
 		return mv.Here(ctx, c)
 	})
+	bus.Register(b, func(_ context.Context, _ handoverget.HandoverGetQuery) (Arriving, error) {
+		mv := m()
+		if mv == nil {
+			return Arriving{}, errNoMoves
+		}
+		return Arriving{Moves: mv.Progress()}, nil
+	})
+}
+
+// Arriving is the moves arriving here now, and how far each has got.
+type Arriving struct {
+	Moves []Progress `json:"moves"`
 }
 
 var errNoMoves = apperrors.Refuse(501, "moving agents between machines isn't available here (no workspace)")
@@ -200,11 +297,13 @@ func (m *Moves) now() time.Time {
 	return time.Time{} // no clock: an export is readable until it is done
 }
 
-// stillEnded: agent id hasn't been resumed or restarted here.
-func stillEnded(p MoveParts, id string) bool { return p.Mover.StillEnded(id) }
+// Why an export ends, as the audit line and the receiving machine say it.
+const (
+	endHanded = "handed over"
+)
 
 // live is the export of agent id, while it holds: not past its time and
-// the agent still ended (else it is dropped).
+// the agent still ended (else it is dropped, with what happened).
 func (m *Moves) live(p MoveParts, id string) (exported, bool) {
 	m.mu.Lock()
 	x, ok := m.exported[id]
@@ -212,13 +311,22 @@ func (m *Moves) live(p MoveParts, id string) (exported, bool) {
 	if !ok {
 		return x, false
 	}
-	if now := m.now(); !now.IsZero() && now.After(x.until) {
-		m.drop(p, id, x, "expired: no call for it in "+exportFor.String())
+	now := m.now()
+	if !now.IsZero() && now.After(x.until) {
+		m.drop(p, id, x, "expired: "+x.by+" sent no call for it in "+exportFor.String())
 		return x, false
 	}
-	if x.stopped && !stillEnded(p, id) {
-		m.drop(p, id, x, "ended: the agent was resumed or restarted here")
+	if !now.IsZero() && !x.born.IsZero() && now.Sub(x.born) > exportMax {
+		// However often it is asked about, an export ends: its archive and
+		// the agent's moving mark don't stay for good.
+		m.drop(p, id, x, "expired: ran over its time ("+exportMax.String()+")")
 		return x, false
+	}
+	if x.stopped {
+		if ok, why := p.Mover.StillEnded(id); !ok {
+			m.drop(p, id, x, "ended: "+why)
+			return x, false
+		}
 	}
 	return x, true
 }
@@ -254,7 +362,17 @@ func (m *Moves) drop(p MoveParts, id string, x exported, why string) {
 	if y.archive != "" && p.Files != nil {
 		p.Files.DropArchive(y.archive)
 	}
-	if y.stopped && p.Ended != nil {
+	if !y.stopped {
+		return
+	}
+	m.mu.Lock()
+	m.ended[id] = why
+	m.mu.Unlock()
+	// Its Claude was stopped for the move: the agent stays on the board
+	// until here, then goes (handed over) or stays, ended and resumable as
+	// the same agent.
+	p.Mover.MoveEnded(id, why == endHanded)
+	if p.Ended != nil {
 		p.Ended(id, y.by, y.sent, y.manifest.Archive.Size, why)
 	}
 }
@@ -275,6 +393,23 @@ func (m *Moves) expire(id string, tok uint64) {
 }
 
 var errNotMoving = apperrors.Refuse(409, "this agent isn't being handed over to this machine now")
+
+// notMoving is the refusal of a call for agent id's export when none
+// holds, with why the last one ended: 410 when the agent itself went
+// (taken off this deck, or resumed here), so the machine asking doesn't
+// say it stays here ended; else 409.
+func (m *Moves) notMoving(id string) error {
+	m.mu.Lock()
+	why := m.ended[id]
+	m.mu.Unlock()
+	switch {
+	case why == "":
+		return errNotMoving
+	case strings.HasPrefix(why, "ended: "):
+		return apperrors.Refuse(410, "this agent's handover ended here: "+strings.TrimPrefix(why, "ended: "))
+	}
+	return apperrors.Refuse(409, "this agent isn't being handed over to this machine now (its handover "+why+")")
+}
 
 // PlanExport: what moving the agent would carry, changing nothing here
 // (move/plan).
@@ -353,7 +488,7 @@ func (m *Moves) Export(ctx context.Context, c agenthandover.ExportCommand) (hand
 		return m.status(p, c.AgentID, x)
 	}
 	if c.Again {
-		return handover.Manifest{}, errNotMoving
+		return handover.Manifest{}, m.notMoving(c.AgentID)
 	}
 	// The export is held from now, so a second one waits its turn.
 	m.mu.Lock()
@@ -362,15 +497,16 @@ func (m *Moves) Export(ctx context.Context, c agenthandover.ExportCommand) (hand
 		return handover.Manifest{}, apperrors.Refuse(409, "this agent is being handed over already")
 	}
 	m.seq++
-	hold := exported{tok: m.seq, by: c.Caller.Name, until: m.now().Add(exportFor)}
+	hold := exported{tok: m.seq, by: c.Caller.Name, until: m.now().Add(exportFor), born: m.now()}
 	m.exported[c.AgentID] = hold
+	delete(m.ended, c.AgentID)
 	m.mu.Unlock()
 	x, err := m.export(ctx, p, c)
 	if err != nil {
 		m.drop(p, c.AgentID, hold, "refused")
 		return handover.Manifest{}, err
 	}
-	x.tok = hold.tok
+	x.tok, x.born = hold.tok, hold.born
 	pctx, cancel := context.WithCancel(context.WithoutCancel(ctx))
 	x.cancel = cancel
 	m.mu.Lock()
@@ -379,6 +515,9 @@ func (m *Moves) Export(ctx context.Context, c agenthandover.ExportCommand) (hand
 		// to store, whatever took its place.
 		m.mu.Unlock()
 		cancel()
+		if !ok {
+			p.Mover.MoveEnded(c.AgentID, false) // stopped for this export, which isn't stored, and no other holds it
+		}
 		return handover.Manifest{}, apperrors.Refuse(409, "this agent's handover ran out of time while it was being checked: ask again")
 	}
 	m.exported[c.AgentID] = x
@@ -415,7 +554,7 @@ func (m *Moves) export(ctx context.Context, p MoveParts, c agenthandover.ExportC
 	if err := packRoom(p, bytes, estimate); err != nil {
 		return exported{}, apperrors.Refuse(507, err.Error())
 	}
-	if err := p.Mover.StopForMove(c.AgentID); err != nil {
+	if err := p.Mover.StopForMove(c.AgentID, c.Caller.Name); err != nil {
 		return exported{}, err
 	}
 	mf := handover.Manifest{SessionID: l.SessionID, Title: l.Title, AITitle: l.AITitle, LastPrompt: l.LastPrompt,
@@ -482,12 +621,15 @@ func (m *Moves) Read(_ context.Context, c agenthandover.ReadCommand) (Chunk, err
 	}
 	x, ok := m.live(p, c.AgentID)
 	if !ok || !x.packed || x.by != c.Caller.Name {
+		if !ok {
+			return Chunk{}, m.notMoving(c.AgentID)
+		}
 		return Chunk{}, errNotMoving
 	}
 	if c.Offset < 0 || c.Offset > x.manifest.Archive.Size {
 		return Chunk{}, apperrors.Refuse(400, "no such part of the archive")
 	}
-	b, err := p.Files.ReadArchive(x.archive, c.Offset)
+	b, err := p.Files.ReadArchive(x.archive, c.Offset, c.Max)
 	if err != nil {
 		return Chunk{}, apperrors.Refuse(422, err.Error())
 	}
@@ -504,9 +646,12 @@ func (m *Moves) Done(_ context.Context, c agenthandover.DoneCommand) (struct{}, 
 	}
 	x, ok := m.live(p, c.AgentID)
 	if !ok || !x.stopped || x.by != c.Caller.Name || !c.Cancel && !x.packed {
+		if !ok {
+			return struct{}{}, m.notMoving(c.AgentID)
+		}
 		return struct{}{}, errNotMoving
 	}
-	why := "handed over"
+	why := endHanded
 	if c.Cancel {
 		why = "cancelled: the move failed on " + c.Caller.Name
 	}
@@ -716,6 +861,9 @@ func (m *Moves) Here(ctx context.Context, c agenthandover.MoveHereCommand) (Move
 	if err != nil {
 		return Moved{}, apperrors.Refuse(400, err.Error())
 	}
+	step := m.stepper(c.AgentID)
+	step(func(g *Progress) { g.From, g.Step, g.Total = pl.From, stepAsking, pl.Estimate })
+	defer step(nil)
 	body, _ := json.Marshal(map[string]bool{"force": c.Force, "archive": true})
 	from, code, out, err := p.Remote(ctx, c.Caller, c.AgentID, "handover/export", body)
 	if err != nil {
@@ -725,24 +873,55 @@ func (m *Moves) Here(ctx context.Context, c agenthandover.MoveHereCommand) (Move
 		return Moved{}, apperrors.Refuse(code, from+": "+remoteError(out))
 	}
 	// From here, a move that fails tells the other machine, which drops
-	// its export and its archive; the agent stays there, ended and
-	// resumable.
+	// its export and its archive; the agent stays on its deck under the
+	// same id, ended and resumable.
 	cancel := func() {
 		b, _ := json.Marshal(map[string]bool{"cancel": true})
 		_, _, _, _ = p.Remote(context.WithoutCancel(ctx), c.Caller, c.AgentID, "handover/done", b)
 	}
-	stays := "; the agent stays ended on " + from + ", resumable"
+	// What the refusal says of the agent there: it stays there, unless
+	// that machine refused a call for the move. 410: its handover ended
+	// there (taken off its deck, or resumed there), nothing to add. 409:
+	// that machine no longer holds the move (it restarted, or the export
+	// expired), so whether the agent is still there is for it to say.
+	var refused atomic.Int32
+	stays := func() string {
+		switch refused.Load() {
+		case 410:
+			return ""
+		case 409:
+			return "; check agentctl ls on " + from + " for " + c.AgentID
+		}
+		return "; the agent stays on " + from + "'s deck as " + c.AgentID + ", ended: agentctl resume " + c.AgentID + " brings it back there"
+	}
 	var mf handover.Manifest
 	if err := json.Unmarshal(out, &mf); err != nil {
 		cancel()
-		return Moved{}, apperrors.Refuse(502, from+" sent a move this machine can't read"+stays)
+		return Moved{}, apperrors.Refuse(502, from+" sent a move this machine can't read"+stays())
 	}
+	step(func(g *Progress) { g.Step = stepPacking })
 	// The archive is being made there: ask again until it is ready.
 	again, _ := json.Marshal(map[string]bool{"force": c.Force, "archive": true, "again": true})
+	// Until the move ends, the other machine hears from this one at least
+	// every keepAlive, so its export can't run out while this machine
+	// unpacks or starts the agent (reads keep it while they run).
+	alive, stopAlive := context.WithCancel(ctx)
+	every := m.keepAlive
+	defer stopAlive()
+	go func() {
+		for {
+			select {
+			case <-alive.Done():
+				return
+			case <-time.After(every):
+				_, _, _, _ = p.Remote(alive, c.Caller, c.AgentID, "handover/export", again)
+			}
+		}
+	}()
 	for waited := time.Duration(0); mf.Packing; waited += packPoll {
 		if waited >= packWait {
 			cancel()
-			return Moved{}, apperrors.Refuse(504, from+" took too long to pack the conversation"+stays)
+			return Moved{}, apperrors.Refuse(504, from+" took too long to pack the conversation"+stays())
 		}
 		select {
 		case <-ctx.Done():
@@ -753,6 +932,7 @@ func (m *Moves) Here(ctx context.Context, c agenthandover.MoveHereCommand) (Move
 		_, code, out, err := p.Remote(ctx, c.Caller, c.AgentID, "handover/export", again)
 		if err == nil && code != 200 {
 			err = errors.New(from + ": " + remoteError(out))
+			refused.Store(int32(code))
 		}
 		mf = handover.Manifest{}
 		if err == nil && json.Unmarshal(out, &mf) != nil {
@@ -760,12 +940,12 @@ func (m *Moves) Here(ctx context.Context, c agenthandover.MoveHereCommand) (Move
 		}
 		if err != nil {
 			cancel()
-			return Moved{}, apperrors.Refuse(502, err.Error()+stays)
+			return Moved{}, apperrors.Refuse(502, err.Error()+stays())
 		}
 	}
 	if err := handover.Check(mf); err != nil {
 		cancel()
-		return Moved{}, apperrors.Refuse(502, from+" sent a move this machine refuses: "+err.Error()+stays)
+		return Moved{}, apperrors.Refuse(502, from+" sent a move this machine refuses: "+err.Error()+stays())
 	}
 	// The conversation unpacked and its archive beside it, held until this
 	// move ends, so two moves arriving at once can't each pass alone.
@@ -773,7 +953,7 @@ func (m *Moves) Here(ctx context.Context, c agenthandover.MoveHereCommand) (Move
 		release, err := m.reserve(mf.Bytes+mf.Archive.Size, free)
 		if err != nil {
 			cancel()
-			return Moved{}, apperrors.Refuse(507, err.Error()+stays)
+			return Moved{}, apperrors.Refuse(507, err.Error()+stays())
 		}
 		defer release()
 	}
@@ -789,14 +969,14 @@ func (m *Moves) Here(ctx context.Context, c agenthandover.MoveHereCommand) (Move
 	}
 	if folder == "" {
 		cancel()
-		return Moved{}, apperrors.Refuse(400, fmt.Sprintf("%s has no folder here: give the folder here with --folder%s", clean(mf.Project, "its project"), stays))
+		return Moved{}, apperrors.Refuse(400, fmt.Sprintf("%s has no folder here: give the folder here with --folder%s", clean(mf.Project, "its project"), stays()))
 	}
 
 	m.mu.Lock()
 	if m.arriving[mf.SessionID] {
 		m.mu.Unlock()
 		cancel()
-		return Moved{}, apperrors.Refuse(409, "this conversation is arriving here already"+stays)
+		return Moved{}, apperrors.Refuse(409, "this conversation is arriving here already"+stays())
 	}
 	m.arriving[mf.SessionID] = true
 	m.mu.Unlock()
@@ -805,7 +985,7 @@ func (m *Moves) Here(ctx context.Context, c agenthandover.MoveHereCommand) (Move
 	here := state.HasSession(mf.SessionID)
 	if here {
 		cancel()
-		return Moved{}, apperrors.Refuse(409, "an agent here holds this conversation already"+stays)
+		return Moved{}, apperrors.Refuse(409, "an agent here holds this conversation already"+stays())
 	}
 	fb := p.Files
 	write := p.Files.Write
@@ -813,24 +993,43 @@ func (m *Moves) Here(ctx context.Context, c agenthandover.MoveHereCommand) (Move
 		write = fb.WriteBack // moving back: this machine's old copy is set aside
 	}
 	fetch := func(off int64) ([]byte, error) {
-		b, _ := json.Marshal(map[string]any{"archive": true, "offset": off})
+		b, _ := json.Marshal(map[string]any{"archive": true, "offset": off, "max": handover.MaxChunk})
 		_, code, out, err := p.Remote(ctx, c.Caller, c.AgentID, "handover/read", b)
+		// 503: that machine sends as many parts as it can now (it limits
+		// how many run at once); ask again after a short wait.
+		for tries := 1; err == nil && code == 503 && tries < readTries; tries++ {
+			select {
+			case <-ctx.Done():
+				return nil, ctx.Err()
+			case <-time.After(readBusyWait):
+			}
+			_, code, out, err = p.Remote(ctx, c.Caller, c.AgentID, "handover/read", b)
+		}
 		if err != nil {
 			return nil, err
 		}
 		if code != 200 {
+			refused.Store(int32(code))
 			return nil, errors.New(from + ": " + remoteError(out))
 		}
 		var ch Chunk
-		if err := json.Unmarshal(out, &ch); err != nil || len(ch.Data) > handover.Chunk {
+		if err := json.Unmarshal(out, &ch); err != nil || len(ch.Data) > handover.MaxChunk {
 			return nil, errors.New(from + " sent a part this machine can't read")
 		}
+		got := off + int64(len(ch.Data))
+		step(func(g *Progress) {
+			g.Sent, g.Step = got, stepSending
+			if got >= mf.Archive.Size {
+				g.Step = stepUnpacking
+			}
+		})
 		return ch.Data, nil
 	}
+	step(func(g *Progress) { g.Step, g.Total = stepSending, mf.Archive.Size })
 	transcript, err := write(dir, folder, mf, fetch)
 	if err != nil {
 		cancel()
-		return Moved{}, apperrors.Refuse(502, "the conversation didn't arrive ("+err.Error()+")"+stays)
+		return Moved{}, apperrors.Refuse(502, "the conversation didn't arrive ("+err.Error()+")"+stays())
 	}
 	undo := func() {
 		_ = fb.Undo(dir, folder, mf.SessionID)
@@ -841,13 +1040,14 @@ func (m *Moves) Here(ctx context.Context, c agenthandover.MoveHereCommand) (Move
 	release, ok := p.Mover.Land(folder)
 	if !ok {
 		undo()
-		return Moved{}, apperrors.Refuse(409, "another handover is putting an agent in "+folder+" now"+stays)
+		return Moved{}, apperrors.Refuse(409, "another handover is putting an agent in "+folder+" now"+stays())
 	}
 	defer release()
 	if state.Busy(folder) {
 		undo()
-		return Moved{}, apperrors.Refuse(409, "an agent here is working in "+folder+" now: stop it first, or give another folder"+stays)
+		return Moved{}, apperrors.Refuse(409, "an agent here is working in "+folder+" now: stop it first, or give another folder"+stays())
 	}
+	step(func(g *Progress) { g.Step = stepStarting })
 	work := ""
 	if p.Work != nil {
 		// Checked again before each git run: git stops if an agent got in.
@@ -857,7 +1057,7 @@ func (m *Moves) Here(ctx context.Context, c agenthandover.MoveHereCommand) (Move
 		Title: clean(mf.Title, ""), AITitle: clean(mf.AITitle, ""), LastPrompt: clean(mf.LastPrompt, "")})
 	if err != nil {
 		undo()
-		return Moved{}, apperrors.Refuse(500, "Claude didn't start on the conversation here ("+err.Error()+"), so its files here were taken out again"+stays)
+		return Moved{}, apperrors.Refuse(500, "Claude didn't start on the conversation here ("+err.Error()+"), so its files here were taken out again"+stays())
 	}
 	_ = fb.Keep(dir, folder, mf.SessionID)
 	if p.Away != nil {

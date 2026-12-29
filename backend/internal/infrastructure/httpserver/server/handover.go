@@ -276,14 +276,15 @@ func handoverCall(route string) (httpapi.Call, bool) {
 			var in struct {
 				Archive bool  `json:"archive"`
 				Offset  int64 `json:"offset"`
+				Max     int   `json:"max"`
 			}
 			if !readSmall(body, &in) {
-				return httpapi.BadBody(`a read's body is {"archive": true, "offset": n}`)
+				return httpapi.BadBody(`a read's body is {"archive": true, "offset": n, "max": n}`)
 			}
 			if !in.Archive {
 				return httpapi.BadBody("this machine sends a conversation as one archive: update agents deck on the machine it moves to")
 			}
-			ch, err := bus.Send[agenthandover.ReadCommand, agentsvc.Chunk](ctx, b, agenthandover.ReadCommand{AgentID: id, Offset: in.Offset, Caller: by})
+			ch, err := bus.Send[agenthandover.ReadCommand, agentsvc.Chunk](ctx, b, agenthandover.ReadCommand{AgentID: id, Offset: in.Offset, Max: in.Max, Caller: by})
 			if err != nil {
 				return httpapi.Acted(err)
 			}

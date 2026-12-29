@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"net/url"
+	"os"
 	"path/filepath"
 	"strings"
 	"time"
@@ -86,7 +87,9 @@ func handoverCmd(args []string) error {
 	fmt.Printf("Moving it: its Claude stops on %s first. A long conversation takes a few minutes.\n", shown(pl.From))
 	var res struct{ ID, From, Work, Left string }
 	body = map[string]any{"folder": pl.Folder, "account": h.account, "force": h.force, "yes": true}
-	if err := callTimeout("POST", path, body, &res, handoverTimeout); err != nil {
+	done := make(chan error, 1)
+	go func() { done <- callTimeout("POST", path, body, &res, handoverTimeout) }()
+	if err := watchHandover(a.ID, done, os.Stdout); err != nil {
 		return err
 	}
 	fmt.Printf("%s is here now as %s (from %s)\n", shown(a.ID), shown(res.ID), shown(res.From))

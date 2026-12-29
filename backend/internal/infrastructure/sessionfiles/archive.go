@@ -227,9 +227,9 @@ func (s Source) packOne(ctx context.Context, root *os.Root, tw *tar.Writer, sess
 	return handover.File{Path: e.path, Size: e.size, SHA256: hex.EncodeToString(h.Sum(nil))}, nil
 }
 
-// ReadArchive is up to handover.Chunk bytes of the archive at path, from
-// off.
-func ReadArchive(path string, off int64) ([]byte, error) {
+// ReadArchive is up to max bytes of the archive at path (handover.ChunkOf),
+// from off.
+func ReadArchive(path string, off int64, max int) ([]byte, error) {
 	if off < 0 {
 		return nil, errors.New("no such part of the archive")
 	}
@@ -238,7 +238,7 @@ func ReadArchive(path string, off int64) ([]byte, error) {
 		return nil, err
 	}
 	defer f.Close()
-	buf := make([]byte, handover.Chunk)
+	buf := make([]byte, handover.ChunkOf(max))
 	n, err := f.ReadAt(buf, off)
 	if err != nil && !errors.Is(err, io.EOF) {
 		return nil, err

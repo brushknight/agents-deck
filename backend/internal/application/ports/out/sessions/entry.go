@@ -34,6 +34,7 @@ type Entry struct {
 	CompactToIdle  bool        `json:"-"`                  // the running compaction started between turns: idle again after it
 	LiveTTY        string      `json:"-"`                  // a watched hand-started session: its terminal
 	LiveAttach     string      `json:"-"`                  // a watched background session: its `claude attach` id
+	MovingTo       string      `json:"-"`                  // the machine it is being handed over to, while that export holds: never taken off the board meanwhile
 
 	// Where it runs and how far the deck has read its transcript, one part
 	// per adapter (session.go). Its fields read as the entry's own

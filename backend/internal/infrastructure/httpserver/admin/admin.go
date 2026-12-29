@@ -238,6 +238,7 @@ func (a *Admin) Handler() http.Handler {
 	mux.HandleFunc("GET /admin/v1/agents", a.agents)
 	mux.HandleFunc("POST /admin/v1/agents/{id}/restart", a.restartAgent)
 	mux.HandleFunc("POST /admin/v1/agents/{id}/handover", a.handover)
+	mux.HandleFunc("GET /admin/v1/handovers", a.handovers)
 	mux.HandleFunc("GET /admin/v1/agents/{id}/restart", a.restartStatus)
 	mux.HandleFunc("POST /admin/v1/agents/restart-idle", a.restartIdle)
 	mux.HandleFunc("POST /admin/v1/accounts/{name}/color", a.accountColor)

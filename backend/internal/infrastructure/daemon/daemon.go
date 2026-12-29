@@ -138,6 +138,7 @@ func New(st *store.Store, cfg Config, agentctl string) (*Daemon, error) {
 	if err := os.WriteFile(paths.HooksFile(), b, 0o600); err != nil {
 		return nil, err
 	}
+	d.freshExitedClocks(time.Now())
 	d.startLimits()
 	d.startPeers()
 	return d, nil
@@ -301,7 +302,7 @@ func (d *Daemon) tick(n int) {
 			e.Apply(agent.Ended)
 			died = append(died, e.A.ID)
 			changed = true
-		case !alive && e.A.Status == model.Exited && !e.A.Lost && d.exitedTTL() > 0 && time.Since(e.A.StatusSince) > d.exitedTTL():
+		case !alive && e.A.Status == model.Exited && d.leavesBoard(e):
 			gone = append(gone, store.Copy(e))
 		case alive && e.A.Status == model.Exited:
 			e.Apply(agent.Done) // e.g. the daemon restarted while tmux was briefly unreachable
@@ -500,6 +501,34 @@ func lookedAt(e *sessions.Entry, focused bool) bool {
 // setSubagents reads the session's working subagents into the agent.
 func setSubagents(e *sessions.Entry, since time.Time) bool {
 	return claude.PutSubagents(e, claude.Subagents(e.Transcript, since, time.Now()))
+}
+
+// leavesBoard: the exited agent e has been on the board, resumable, its
+// whole time (exitedTTL) and moves to the history now. Never one that was
+// lost with the tmux server, nor one being handed over to another
+// machine (MovingTo): its Claude was stopped for the move, and it stays
+// until the move is done, cancelled or expires.
+func (d *Daemon) leavesBoard(e *sessions.Entry) bool {
+	return !e.A.Lost && e.MovingTo == "" && d.exitedTTL() > 0 && time.Since(e.A.StatusSince) > d.exitedTTL()
+}
+
+// freshExitedClocks gives each exited agent still within its time on the
+// board (exitedTTL) the whole time again, from now: a deck that restarts
+// doesn't take an agent off the board sooner than it said. An agent
+// stopped for a move that the restart cut keeps its place while the
+// machine it went to can still find it there.
+func (d *Daemon) freshExitedClocks(now time.Time) {
+	ttl := d.exitedTTL()
+	if ttl <= 0 {
+		return
+	}
+	d.Store.Each(func(e *sessions.Entry) bool {
+		if e.A.Status != model.Exited || e.A.Lost || e.A.StatusSince.IsZero() || now.Sub(e.A.StatusSince) > ttl {
+			return false
+		}
+		e.A.StatusSince = now
+		return true
+	})
 }
 
 // exitedTTL is how long an exited agent stays on the board, resumable, before

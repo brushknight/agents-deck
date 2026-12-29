@@ -524,7 +524,9 @@ func (Files) Pack(ctx context.Context, dir, transcript, session, into string) (s
 }
 
 // ReadArchive reads a part of an archive Pack made (ReadArchive).
-func (Files) ReadArchive(path string, off int64) ([]byte, error) { return ReadArchive(path, off) }
+func (Files) ReadArchive(path string, off int64, n int) ([]byte, error) {
+	return ReadArchive(path, off, n)
+}
 
 // DropArchive removes an archive Pack made.
 func (Files) DropArchive(path string) { _ = os.Remove(path) }

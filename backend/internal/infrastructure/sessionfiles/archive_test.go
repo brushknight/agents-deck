@@ -72,7 +72,7 @@ func fileOf(p string, body []byte) handover.File {
 
 // fetchFrom reads the archive at path as the other machine sends it.
 func fetchFrom(path string) func(int64) ([]byte, error) {
-	return func(off int64) ([]byte, error) { return ReadArchive(path, off) }
+	return func(off int64) ([]byte, error) { return ReadArchive(path, off, 0) }
 }
 
 // The conversation packs whole: its files, each hashed, then the list;

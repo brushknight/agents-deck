@@ -37,6 +37,17 @@ var nodeCalls = map[string]bool{
 // machine sends (nodeCalls).
 func NodeCall(rest string) bool { return nodeCalls[rest] }
 
+// Repeatable says whether path (/v1/agents/<id>/<call>) is a call another
+// machine sends that changes nothing and gives the same answer when run
+// twice: a part of a handover's archive. The receiving machine runs it
+// without keeping its key and answer (they would be the archive itself,
+// hundreds of parts kept on disk for a week), and at once, beside other
+// calls.
+func Repeatable(path string) bool {
+	_, rest, ok := Received(path)
+	return ok && rest == "handover/read"
+}
+
 // AgentCall says whether rest is one of the API's calls for an agent,
 // written as the deck writes it: no "?", "#", "%", "..", empty part or
 // other route.

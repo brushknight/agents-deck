@@ -7,6 +7,7 @@ import (
 
 	"github.com/brushknight/agents-deck/backend/internal/application/bus"
 	"github.com/brushknight/agents-deck/backend/internal/application/ports/in/commands/agenthandover"
+	"github.com/brushknight/agents-deck/backend/internal/application/ports/in/queries/handoverget"
 	agentsvc "github.com/brushknight/agents-deck/backend/internal/application/services/agent"
 )
 
@@ -32,6 +33,15 @@ func (a *Admin) handover(w http.ResponseWriter, r *http.Request) {
 	}
 	m.Folder, m.Account, m.Force, m.Yes, m.Plan = body.Folder, body.Account, body.Force, body.Yes, body.Plan
 	if res, ok := send[agenthandover.MoveHereCommand, agentsvc.Moved](a, w, r, m); ok {
+		writeJSON(w, http.StatusOK, res)
+	}
+}
+
+// handovers: GET /admin/v1/handovers: the moves arriving here now, each
+// with its step and the bytes of its archive fetched so far.
+func (a *Admin) handovers(w http.ResponseWriter, r *http.Request) {
+	q := handoverget.HandoverGetQuery{Caller: a.caller(r)}
+	if res, ok := ask[handoverget.HandoverGetQuery, agentsvc.Arriving](a, w, r, q); ok {
 		writeJSON(w, http.StatusOK, res)
 	}
 }
