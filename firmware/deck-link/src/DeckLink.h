@@ -61,7 +61,8 @@ public:
 
 	// The DeckLink that owns a core context (in callbacks).
 	static DeckLink *from(deck_link_t *ctx) { return static_cast<DeckLink *>(deck_link_user(ctx)); }
-	// A stable board id: the chip's MAC as "AA:BB:CC:DD:EE:FF" (ESP32), or "unknown".
+	// A stable board id: the chip's MAC as "AA:BB:CC:DD:EE:FF" (ESP32), the
+	// flash's unique id as eight such bytes (RP2040, RP2350), or "unknown".
 	static const char *chipId();
 
 private:

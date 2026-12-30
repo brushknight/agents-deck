@@ -525,6 +525,7 @@ static void certIssued(uint32_t seq, const agentsdeck_link_v1_CertIssued* in) {
 }
 
 static void result(uint32_t seq, uint32_t code) {
+  (void)code;   // only in the log
   if (pairing.seq && seq == pairing.seq) {
     NET_LOG("net: pairing refused (%u)", (unsigned)code);
     deck_pair_cancel(&pairing);
@@ -681,7 +682,11 @@ static void touchPressed(bool down) {
 static void begin(deck_link_t* usbCore, const deck_link_config_t& cfg, const Hooks& h) {
   usb = usbCore;
   hooks = h;
+#if defined(ESP_PLATFORM)
   kvOk = deck_kv_nvs_open(&kv, "decklink");
+#else
+  kvOk = false;   // no NVS (the RP2350): nothing kept, USB only
+#endif
   if (kvOk) {
     (void)deck_store_load_cert(&kv, &cert);
     (void)deck_store_load_wifi(&kv, &wifi);

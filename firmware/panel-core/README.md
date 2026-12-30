@@ -11,6 +11,7 @@ under [`../devices`](../devices) holds only its board's drivers (display, touch,
 | Waveshare ESP32-S3-LCD-1.47B, 320×172 | `layout_147.h`: one agent in detail and a mini-board | `devices/waveshare-lcd-147` |
 | Waveshare ESP32-S3-Touch-LCD-4, 480×480 | `layout_big.h`, `specBig480()`: the Flutter desk panel's grid at 2/3; the boards' own card and prompt | `devices/waveshare-touch-lcd-4` |
 | Waveshare ESP32-S3-Touch-AMOLED-1.8, 368×448 | `layout_square.h`, `specAmoled18()`: 2×2 tiles in one scrolling list | `devices/waveshare-touch-amoled-18` |
+| Waveshare RP2350-Touch-AMOLED-1.8, 368×448 | the same; 16 agents, USB only (arduino-pico, no PSRAM) | `devices/waveshare-rp2350-amoled-18` |
 | LilyGO T4-S3, 2.41″ AMOLED, 450×600 | `layout_square.h`, `specT4S3()`: the 1.8″'s UI with 2×3 tiles on screen, bigger critters, the card's numbers one to a line | `devices/lilygo-t4-s3` |
 | Waveshare ESP32-S3-Touch-LCD-2.8C, 480×480 round | `layout_spring.h`, `layoutSpring28()`: the spring carousel, nine to a turn | `devices/waveshare-touch-lcd-28c` |
 | Waveshare ESP32-S3-Touch-LCD-2.1, 480×480 round | `layout_spring.h`, `layoutSpring21()`: the spring carousel, seven to a turn | `devices/waveshare-touch-lcd-21` |
@@ -34,6 +35,7 @@ under [`../devices`](../devices) holds only its board's drivers (display, touch,
 | `src/layout_big.h`, `src/font_big.h` | the big panel layout (`BigPanel`): the Flutter desk panel's grid at a scale (`BigSpec`; 2/3 for 480×480), and the agent's card and prompt in the boards' design (sharp corners, the pet on its baseline, square buttons; an egg ready to hatch says "tap to hatch"); its fonts (`tools/make_font_big.py`) |
 | `src/layout_square.h` | the square boards' layout (`SquarePanel`), one system with per-board numbers (`SquareSpec`): home, card, prompt, notices, touch and scrolling |
 | `src/grid_app.h` | the firmware of a touch board minus its drivers (Arduino) |
+| `src/panel_port.h` | what `grid_app.h` needs from the chip (memory, restart), on ESP32 and RP2350 |
 | `src/round_geom.h` | circle geometry: polar placement, arcs, discs, pills, the round mask, hit tests, the rim drag |
 | `src/round_view.h` | the round boards' screens and touch: home, detail, prompt, featured agent, timeout (`RoundLayout`) |
 | `src/round_ui.h`, `src/font_round.h` | what the round layouts share: notices (the Wi-Fi ones too), toasts, the detail, the prompt; 30 and 35 px fonts (`tools/make_font_round.py`) |
